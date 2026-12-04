@@ -74,11 +74,14 @@ fun PlayerRoute(
             }
             !MediaFiles.isPlayable(MediaFiles.extensionOf(context, item)) -> PlayerTarget.Unsupported(item)
             else -> {
-                // "Show video": the same item is playing audio-only, so bring the picture back, no restart.
-                if (shouldReattach(controller.nowPlaying.value?.item?.id, controller.video.value.audioOnly, item.id)) {
-                    controller.setAudioOnly(false)
-                } else {
-                    controller.playVideo(item)
+                // Mini player tap or "Show video": the same item is still loaded, so reattach, no restart.
+                val now = controller.nowPlaying.value
+                when (reopenAction(now?.item?.id, controller.video.value.ended, item.id)) {
+                    ReopenAction.Reattach -> {
+                        controller.setAudioOnly(false)
+                        if (now?.isPlaying != true) controller.togglePlayPause()
+                    }
+                    ReopenAction.PlayVideo -> controller.playVideo(item)
                 }
                 PlayerTarget.Video(item)
             }
@@ -100,7 +103,7 @@ fun PlayerRoute(
                 controller.setAudioOnly(true)
                 onOpenNowPlaying()
             },
-            onClose = onClose,
+            onMinimize = onClose,
         )
     }
 }
@@ -108,12 +111,16 @@ fun PlayerRoute(
 /** Hidden items only play when opened from Hidden items (the route's fromHidden flag). */
 internal fun playerRefuses(isHidden: Boolean, fromHidden: Boolean): Boolean = isHidden && !fromHidden
 
+/** How the Player route opens a video: keep the current playback, or (re)start it. */
+enum class ReopenAction { Reattach, PlayVideo }
+
 /**
- * True when opening [itemId] should just re-enable the picture of the current playback (the "Show video" handoff:
- * same item, audio-only). Otherwise the video is (re)started via playVideo, which resumes where it was left.
+ * [ReopenAction.Reattach] when [itemId] is the item already loaded and not ended (mini player tap, "Show video"
+ * after Audio): the screen just shows the picture again, same position and subtitles. Otherwise
+ * [ReopenAction.PlayVideo] (re)starts it, resuming where it was left per the resume policy.
  */
-internal fun shouldReattach(nowPlayingId: Long?, audioOnly: Boolean, itemId: Long): Boolean =
-    nowPlayingId == itemId && audioOnly
+fun reopenAction(nowPlayingId: Long?, ended: Boolean, itemId: Long): ReopenAction =
+    if (nowPlayingId == itemId && !ended) ReopenAction.Reattach else ReopenAction.PlayVideo
 
 /** Audio items play as a gapless queue: the chosen item, then the rest of the visible music library. */
 private suspend fun musicQueue(library: LibraryDao, item: LibraryItem): List<LibraryItem> {

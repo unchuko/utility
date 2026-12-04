@@ -149,6 +149,6 @@ fun UnchukoRoot(pendingRoute: Any? = null, onRouteConsumed: () -> Unit = {}) {
     AppShell(
         pendingRoute = pendingRoute,
         onRouteConsumed = onRouteConsumed,
-        miniPlayer = { openNowPlaying -> PlayerMiniBar(onOpen = openNowPlaying) },
+        miniPlayer = { open -> PlayerMiniBar(onOpen = open) },
     )
 }

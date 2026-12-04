@@ -1,18 +1,37 @@
 package app.unchuko.player
 
+import app.unchuko.data.entities.MediaKind
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
 
 class PlayerRouteTest {
     @Test
-    fun reattachesOnlyForTheSameItemPlayingAudioOnly() {
-        // "Show video" handoff: same item, audio-only → re-enable the picture, no restart.
-        assertTrue(shouldReattach(nowPlayingId = 7, audioOnly = true, itemId = 7))
-        // Same item but the video was left (paused/ended with picture on) → playVideo resumes it.
-        assertFalse(shouldReattach(nowPlayingId = 7, audioOnly = false, itemId = 7))
-        // Another item, or nothing playing → playVideo.
-        assertFalse(shouldReattach(nowPlayingId = 8, audioOnly = true, itemId = 7))
-        assertFalse(shouldReattach(nowPlayingId = null, audioOnly = true, itemId = 7))
+    fun reopenActionSameItemReattaches() {
+        // Mini player tap, or "Show video" after Audio: same item still playing → reattach, no restart.
+        assertEquals(ReopenAction.Reattach, reopenAction(nowPlayingId = 7, ended = false, itemId = 7))
+    }
+
+    @Test
+    fun reopenActionEndedPlaysVideo() {
+        assertEquals(ReopenAction.PlayVideo, reopenAction(nowPlayingId = 7, ended = true, itemId = 7))
+    }
+
+    @Test
+    fun reopenActionOtherItemPlaysVideo() {
+        assertEquals(ReopenAction.PlayVideo, reopenAction(nowPlayingId = 8, ended = false, itemId = 7))
+    }
+
+    @Test
+    fun reopenActionNothingPlayingPlaysVideo() {
+        assertEquals(ReopenAction.PlayVideo, reopenAction(nowPlayingId = null, ended = false, itemId = 7))
+    }
+
+    @Test
+    fun miniPlayerShowsVideoOnlyForVideoWithPicture() {
+        assertTrue(showsMiniVideo(MediaKind.Video, audioOnly = false))
+        assertFalse(showsMiniVideo(MediaKind.Video, audioOnly = true))
+        assertFalse(showsMiniVideo(MediaKind.Audio, audioOnly = false))
     }
 }

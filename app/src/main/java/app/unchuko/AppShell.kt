@@ -45,6 +45,7 @@ import app.unchuko.music.NowPlayingScreen
 import app.unchuko.music.showVideoRoute
 import app.unchuko.player.PlayerController
 import app.unchuko.player.PlayerRoute
+import app.unchuko.player.showsMiniVideo
 import app.unchuko.nav.About
 import app.unchuko.nav.Appearance
 import app.unchuko.nav.Downloads
@@ -80,12 +81,14 @@ import org.koin.compose.koinInject
 /**
  * Root of the main app: NavHost, the glass tab bar overlay and the mini-player slot above it (Ruling R19).
  * @param pendingRoute an external route (from [app.unchuko.nav.parseExternalRoute]) to open once.
+ * @param miniPlayer the mini-player slot; its `open` callback goes to the video screen for a minimized video,
+ *   else to Now Playing.
  */
 @Composable
 fun AppShell(
     pendingRoute: Any? = null,
     onRouteConsumed: () -> Unit = {},
-    miniPlayer: (@Composable (openNowPlaying: () -> Unit) -> Unit)? = null,
+    miniPlayer: (@Composable (open: () -> Unit) -> Unit)? = null,
 ) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
@@ -225,7 +228,18 @@ fun AppShell(
                 SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
                 if (tab != null) {
                     Column(Modifier.onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }) {
-                        miniPlayer?.invoke { nav.navigate(NowPlaying) { launchSingleTop = true } }
+                        miniPlayer?.let { slot ->
+                            val controller: PlayerController = koinInject()
+                            slot {
+                                // A minimized video reopens its screen (reattach, no restart); audio → Now Playing.
+                                val item = controller.nowPlaying.value?.item
+                                if (item != null && showsMiniVideo(item.kind, controller.video.value.audioOnly)) {
+                                    nav.navigate(showVideoRoute(item)) { launchSingleTop = true }
+                                } else {
+                                    nav.navigate(NowPlaying) { launchSingleTop = true }
+                                }
+                            }
+                        }
                         UTabBar(selected = tab, onSelect = { nav.selectTab(it) })
                     }
                 }
