@@ -71,7 +71,8 @@ internal fun VideoControls(
     onFullscreen: () -> Unit,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float?) -> Unit,
-    onMinimize: (() -> Unit)?,
+    onLeave: () -> Unit,
+    minimizes: Boolean,
 ) {
     Box(
         Modifier.fillMaxSize().background(
@@ -85,16 +86,15 @@ internal fun VideoControls(
             // Fullscreen: the gradient stays edge to edge, the controls keep clear of cutouts and revealed bars.
             .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier),
     ) {
-        // ⌄ minimize: back to the app with the video playing in the mini player (hidden when it can't show).
-        if (onMinimize != null) {
-            Box(
-                Modifier.align(Alignment.TopStart).padding(6.dp).size(44.dp).clip(CircleShape)
-                    .clickable(onClick = onMinimize)
-                    .semantics { contentDescription = "Minimize" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(UIcons.ChevronDown, null, Modifier.size(26.dp), tint = Color.White)
-            }
+        // ⌄ minimize: back to the app with the video playing in the mini player. Where it can't show (Hidden
+        // items), ✕ closes the player instead, so there is always an on-screen way out.
+        Box(
+            Modifier.align(Alignment.TopStart).padding(6.dp).size(44.dp).clip(CircleShape)
+                .clickable(onClick = onLeave)
+                .semantics { contentDescription = if (minimizes) "Minimize" else "Close" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (minimizes) UIcons.ChevronDown else UIcons.Close, null, Modifier.size(26.dp), tint = Color.White)
         }
         Row(
             Modifier.align(Alignment.Center),
