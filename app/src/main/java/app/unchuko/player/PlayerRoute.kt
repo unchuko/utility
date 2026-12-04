@@ -1,0 +1,144 @@
+package app.unchuko.player
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.entities.LibraryItem
+import app.unchuko.data.entities.MediaKind
+import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.UButton
+import kotlinx.coroutines.flow.first
+import org.koin.compose.koinInject
+
+/** What the Player route resolved the item to. */
+private sealed interface PlayerTarget {
+    data object Loading : PlayerTarget
+    data object Missing : PlayerTarget
+    data object Hidden : PlayerTarget
+    data class Unsupported(val item: LibraryItem) : PlayerTarget
+    data class Video(val item: LibraryItem) : PlayerTarget
+}
+
+/**
+ * Player route: Audio items, and videos opened with [audioOnly], go to Now Playing; videos play on the same
+ * Media3 player in [VideoPlayerScreen]; anything else offers "Open with…".
+ */
+@Composable
+fun PlayerRoute(
+    itemId: Long,
+    audioOnly: Boolean,
+    onClose: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    fromHidden: Boolean = false,
+) {
+    val context = LocalContext.current
+    val library: LibraryDao = koinInject()
+    val controller: PlayerController = koinInject()
+    var target by remember { mutableStateOf<PlayerTarget>(PlayerTarget.Loading) }
+
+    LaunchedEffect(itemId, audioOnly) {
+        val item = library.byId(itemId)
+        target = when {
+            item == null -> PlayerTarget.Missing
+            playerRefuses(item.isHidden, fromHidden) -> PlayerTarget.Hidden
+            item.kind == MediaKind.Audio || audioOnly -> {
+                controller.play(item, audioOnly = audioOnly, queue = musicQueue(library, item))
+                onOpenNowPlaying()
+                return@LaunchedEffect
+            }
+            !MediaFiles.isPlayable(MediaFiles.extensionOf(context, item)) -> PlayerTarget.Unsupported(item)
+            else -> {
+                controller.playVideo(item)
+                PlayerTarget.Video(item)
+            }
+        }
+    }
+
+    when (val t = target) {
+        PlayerTarget.Loading -> Box(Modifier.fillMaxSize().background(Color.Black))
+        PlayerTarget.Missing -> PlayerMessageScreen("This item is no longer in your library", null, onClose)
+        PlayerTarget.Hidden -> PlayerMessageScreen("This item is hidden", null, onClose)
+        is PlayerTarget.Unsupported -> PlayerMessageScreen(
+            "Can't play this format here",
+            if (t.item.contentUri.startsWith("content://")) ({ openWith(context, t.item) }) else null,
+            onClose,
+        )
+        is PlayerTarget.Video -> VideoPlayerScreen(
+            item = t.item,
+            onAudioOnly = {
+                controller.setAudioOnly(true)
+                onOpenNowPlaying()
+            },
+            onClose = onClose,
+        )
+    }
+}
+
+/** Hidden items only play when opened from Hidden items (the route's fromHidden flag). */
+internal fun playerRefuses(isHidden: Boolean, fromHidden: Boolean): Boolean = isHidden && !fromHidden
+
+/** Audio items play as a gapless queue: the chosen item, then the rest of the visible music library. */
+private suspend fun musicQueue(library: LibraryDao, item: LibraryItem): List<LibraryItem> {
+    if (item.kind != MediaKind.Audio || item.isHidden) return listOf(item)
+    val all = library.observeVisible(MediaKind.Audio, null, null).first()
+    val index = all.indexOfFirst { it.id == item.id }
+    return if (index < 0) listOf(item) else all.drop(index) + all.take(index)
+}
+
+@Composable
+private fun PlayerMessageScreen(message: String, onOpenWith: (() -> Unit)?, onClose: () -> Unit) {
+    val colors = UnchukoTheme.colors
+    BackHandler(onBack = onClose)
+    Column(
+        Modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.safeDrawing).padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(message, style = UnchukoTheme.type.headline, color = colors.label, textAlign = TextAlign.Center)
+        if (onOpenWith != null) UButton(text = "Open with…", onClick = onOpenWith)
+    }
+}
+
+private fun openWith(context: Context, item: LibraryItem) {
+    val uri = Uri.parse(item.contentUri)
+    val view = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try {
+        context.startActivity(Intent.createChooser(view, "Open with…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: android.content.ActivityNotFoundException) {
+        // No app can open it; nothing more to offer.
+    }
+}
+
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

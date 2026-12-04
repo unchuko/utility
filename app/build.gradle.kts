@@ -131,9 +131,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
 
-    // Players: Media3 (music/background audio), WebView (HTML5 video), Palette (artwork tint)
+    // Players: Media3 (music, background audio and video; ui for SubtitleView), WebView (sign-in), Palette (artwork tint)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.palette)
     // Holds the splash until the saved theme + onboarding flag are loaded (no default-theme flash).

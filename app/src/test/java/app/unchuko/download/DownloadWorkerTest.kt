@@ -176,15 +176,7 @@ class DownloadWorkerTest {
         assertTrue(File(subsDir, "$itemId.en.vtt").isFile)
         assertEquals(listOf("en"), subtitles.languages(itemId))
 
-        val handler = app.unchuko.player.MediaPathHandler(
-            context.contentResolver, { libraryDao.byId(it) }, File(root, "hidden"), subsDir,
-        )
-        val response = handler.handleSubtitle("$itemId/en")
-        assertEquals(200, response.statusCode)
-        assertEquals("text/vtt", response.mimeType)
-        assertTrue(response.data.use { it.readBytes() }.decodeToString().contains("Hello"))
-        assertEquals(404, handler.handleSubtitle("$itemId/../../hidden").statusCode)
-        assertEquals(404, handler.handleSubtitle("${itemId + 99}/en").statusCode)
+        assertTrue(subtitles.file(itemId, "en")!!.readText().contains("Hello"))
 
         subtitles.delete(itemId)
         assertTrue(subtitles.languages(itemId).isEmpty())
