@@ -100,38 +100,46 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         }
     }
     val autoPipAspect = pipAspect(video.width, video.height)
-    // Set on minimize: the video keeps playing in the mini player, so leaving the screen must not pause.
-    var minimized by remember { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, video.ended, video.audioOnly, autoPipAspect, minimized) {
-        autoPip.update(autoPipEligible(!minimized, isPlaying && !video.ended, video.audioOnly), autoPipAspect, owner)
-    }
 
-    var inPip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
-    // Set when "Audio" hands playback to Now Playing: leaving the screen then must not pause.
-    var handedOff by remember { mutableStateOf(false) }
-    var leaving by remember { mutableStateOf(false) }
-    // ⌄ / swipe down / Back: minimize when the mini player will show, else close (dispose pauses).
-    fun leave() {
-        if (leaving) return
-        leaving = true
-        if (canMinimize) {
-            minimized = true
-            // Home during the exit animation must not auto-enter PiP for a screen that is going away.
-            autoPip.update(false, autoPip.aspect, owner)
-        }
-        onClose()
+    // The screen's mode: ONE state, changed only by [reduce] via [dispatch] (see PlayerScreenState.kt).
+    var screenState by remember {
+        mutableStateOf(PlayerScreenState(inPip = activity?.isInPictureInPictureMode == true))
     }
-    // ⛶ pressed: landscape locked + bars hidden. Rotating to landscape without it is fullscreen too (bars hidden).
-    var fullscreenRequested by remember { mutableStateOf(false) }
-    // Left fullscreen (⛶ or Back) while sideways: portrait is forced until the phone is held upright.
-    var holdPortrait by remember { mutableStateOf(false) }
     val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // 9:16 / square: the player stays portrait (⛶ only hides the bars); dispose restores UNSPECIFIED.
     val vertical = isVerticalVideo(video.width, video.height)
-    fun exitFullscreen() {
-        fullscreenRequested = false
-        holdPortrait = !vertical
+    // Everything but the layout's landscape, which BoxWithConstraints below fills in each composition.
+    val baseCtx = PlayerContext(
+        canMinimize = canMinimize,
+        vertical = vertical,
+        sideways = sideways,
+        isPlaying = isPlaying && !video.ended,
+        audioOnly = video.audioOnly,
+    )
+    val ctxState = remember { mutableStateOf(baseCtx) }
+    val onCloseNow by rememberUpdatedState(onClose)
+    val onAudioOnlyNow by rememberUpdatedState(onAudioOnly)
+    // Stable: reads the latest state, context and callbacks, so remembered gesture/lifecycle lambdas can call it.
+    val dispatch: (PlayerEvent) -> PlayerScreenState = remember(controller, autoPip, owner) {
+        { event ->
+            val t = reduce(screenState, event, ctxState.value)
+            screenState = t.state
+            t.effects.forEach { effect ->
+                when (effect) {
+                    PlayerEffect.Minimize, PlayerEffect.Close -> onCloseNow()
+                    PlayerEffect.HandOffToAudio -> onAudioOnlyNow()
+                    PlayerEffect.Pause -> controller.pause()
+                    is PlayerEffect.AutoPipEligible -> autoPip.update(effect.eligible, autoPip.aspect, owner)
+                }
+            }
+            t.state
+        }
     }
+    val pipEligible = autoPipEligible(screenState, baseCtx)
+    LaunchedEffect(pipEligible, autoPipAspect) {
+        autoPip.update(pipEligible, autoPipAspect, owner)
+    }
+    val inPip = screenState.inPip
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -159,17 +167,16 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         }
     }
 
-    // Back minimizes when it can (owner-approved behavior change); ✕ on the mini player is the explicit stop.
-    BackHandler { leave() }
-    // Registered later, so it wins while enabled: Back from fullscreen (⛶ or rotated) only leaves fullscreen.
-    BackHandler(enabled = !inPip && (fullscreenRequested || sideways)) { exitFullscreen() }
+    // Back: leaves fullscreen (⛶ or rotated) when not in PiP; otherwise minimizes when it can, else closes.
+    BackHandler { dispatch(PlayerEvent.Back) }
     // Leaving the player by any path restores the orientation and the system bars (owner effect above).
     // While portrait is forced, watch the sensor; once the phone is upright, hand rotation back to the system.
+    val holdPortrait = holdsPortrait(screenState)
     DisposableEffect(activity, holdPortrait) {
         if (activity == null || !holdPortrait) return@DisposableEffect onDispose {}
         val listener = object : OrientationEventListener(activity) {
             override fun onOrientationChanged(degrees: Int) {
-                if (isUprightPortrait(degrees)) holdPortrait = false
+                if (isUprightPortrait(degrees)) dispatch(PlayerEvent.DeviceUpright)
             }
         }
         // No sensor: portrait stays forced until the screen is left (onDispose above restores UNSPECIFIED).
@@ -177,20 +184,18 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         onDispose { listener.disable() }
     }
 
-    // PiP: controls hidden. Leaving the app (not into PiP), or dismissing the PiP window, pauses.
+    // PiP: controls hidden. Leaving the app (not into PiP), or dismissing the PiP window, pauses (unless handed off).
     // The activity's lifecycle, not the nav entry's: popping the entry on "Audio" must not count as leaving the app.
     DisposableEffect(activity, lifecycleOwner) {
         val appLifecycle = (activity ?: lifecycleOwner).lifecycle
         val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
-            inPip = info.isInPictureInPictureMode
-            if (!info.isInPictureInPictureMode && !handedOff && !appLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                controller.pause()
-            }
+            val started = appLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            dispatch(PlayerEvent.PipChanged(info.isInPictureInPictureMode, appStarted = started))
         }
         activity?.addOnPictureInPictureModeChangedListener(pipListener)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && !handedOff && activity?.isInPictureInPictureMode != true) {
-                controller.pause()
+            if (event == Lifecycle.Event.ON_STOP) {
+                dispatch(PlayerEvent.AppStopped(inPip = activity?.isInPictureInPictureMode == true))
             }
         }
         appLifecycle.addObserver(observer)
@@ -201,7 +206,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     }
     // Leaving the screen any other way pauses; PlayerController saves the position on pause.
     DisposableEffect(Unit) {
-        onDispose { if (!handedOff && !minimized) controller.pause() }
+        onDispose { if (pausesOnDispose(screenState)) controller.pause() }
     }
 
     // Vertical swipes (YouTube-style): normal → down minimizes, up enters fullscreen; fullscreen → down exits.
@@ -211,17 +216,6 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     val infoScroll = rememberScrollState()
     var stageBottomPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val performSwipe by rememberUpdatedState { action: SwipeAction ->
-        when (action) {
-            SwipeAction.Minimize -> leave()
-            SwipeAction.EnterFullscreen -> {
-                fullscreenRequested = true
-                holdPortrait = false
-            }
-            SwipeAction.ExitFullscreen -> exitFullscreen()
-            SwipeAction.None -> Unit
-        }
-    }
     val canMinimizeNow by rememberUpdatedState(canMinimize)
 
     val playPause = {
@@ -231,37 +225,45 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val landscape = maxWidth > maxHeight
-        val fullscreen = inPip || landscape || fullscreenRequested
-        LaunchedEffect(activity, fullscreenRequested, vertical, holdPortrait, landscape) {
+        val ctx = baseCtx.copy(landscape = maxWidth > maxHeight)
+        ctxState.value = ctx
+        val fullscreen = fullscreenUi(screenState, ctx)
+        // The mode the window follows (also while the exit animation runs) plus the inputs it depends on.
+        val orientation = orientationFor(screenState, ctx)
+        val hideBars = barsHidden(screenState, ctx)
+        LaunchedEffect(activity, orientation, hideBars) {
             val a = activity ?: return@LaunchedEffect
             // A screen fading out (another video screen took over) leaves the window alone.
             if (!autoPip.isOwner(owner)) return@LaunchedEffect
-            a.requestedOrientation = videoOrientation(fullscreenRequested, vertical, holdPortrait)
+            a.requestedOrientation = orientation
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
-            a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
+            a.setSystemBarsHidden(hideBars)
         }
-        val fullscreenNow by rememberUpdatedState(fullscreen)
         val heightNow by rememberUpdatedState(constraints.maxHeight)
         val canClaimSwipe = remember {
             { down: Offset, downward: Boolean ->
-                if (fullscreenNow) {
-                    // Only down exits; edges are left to the transient system bars.
+                val state = screenState
+                val c = ctxState.value
+                if (!swipeClaimable(state, c, downward)) {
+                    false
+                } else if (fullscreenUi(state, c)) {
+                    // Edges are left to the transient system bars.
                     val edge = with(density) { SWIPE_EDGE_DP.dp.toPx() }
-                    downward && down.y > edge && down.y < heightNow - edge
-                } else if (down.y < stageBottomPx) {
-                    // Stage / controls: up → fullscreen; down → minimize only if it can.
-                    !downward || canMinimizeNow
+                    down.y > edge && down.y < heightNow - edge
                 } else {
-                    // Info area: only a down swipe while scrolled to the top (otherwise it scrolls).
-                    downward && canMinimizeNow && infoScroll.value == 0
+                    // Stage / controls: anything claimable. Info area: only down while scrolled to the top.
+                    down.y < stageBottomPx || (downward && canMinimizeNow && infoScroll.value == 0)
                 }
             }
         }
         val onSwipeRelease = remember {
             { drag: Float, velocity: Float, height: Float ->
-                swipeAction(drag, height, velocity, density.density, fullscreenNow, canMinimizeNow)
-                    .also { performSwipe(it) }
+                val event = when (swipeGesture(drag, height, velocity, density.density)) {
+                    SwipeGesture.Down -> PlayerEvent.SwipeDown
+                    SwipeGesture.Up -> PlayerEvent.SwipeUp
+                    SwipeGesture.None -> null
+                }
+                event != null && dispatch(event).mode is PlayerMode.Leaving
             }
         }
         Column(
@@ -334,12 +336,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                             onForward = { controller.seekBy(SEEK_STEP_MS); interacted() },
                             fullscreen = fullscreen,
                             onFullscreen = {
-                                if (fullscreen) {
-                                    exitFullscreen()
-                                } else {
-                                    fullscreenRequested = true
-                                    holdPortrait = false
-                                }
+                                dispatch(PlayerEvent.ToggleFullscreen)
                                 interacted()
                             },
                             onScrub = { scrub = it },
@@ -348,7 +345,9 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                                 scrub = null
                                 interacted()
                             },
-                            onLeave = ::leave,
+                            onLeave = {
+                                dispatch(if (canMinimize) PlayerEvent.MinimizeButton else PlayerEvent.CloseButton)
+                            },
                             minimizes = canMinimize,
                         )
                     }
@@ -366,10 +365,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                     },
                     onSubtitles = controller::cycleSubtitle,
                     onSpeed = controller::cycleSpeed,
-                    onAudio = {
-                        handedOff = true
-                        onAudioOnly()
-                    },
+                    onAudio = { dispatch(PlayerEvent.AudioTile) },
                     scrollState = infoScroll,
                     modifier = Modifier.weight(1f),
                 )

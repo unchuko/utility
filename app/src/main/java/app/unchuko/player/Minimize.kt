@@ -37,34 +37,21 @@ const val SWIPE_FLING_DP_PER_SEC = 1_000f
 /** In fullscreen, swipes starting this close to the top/bottom edge are left to the transient system bars. */
 const val SWIPE_EDGE_DP = 24
 
-/** What a released vertical swipe on the video screen does (YouTube-style). */
-enum class SwipeAction { None, Minimize, EnterFullscreen, ExitFullscreen }
+/** Which way a released vertical swipe counted; what it does depends on the screen mode ([reduce]). */
+enum class SwipeGesture { None, Up, Down }
 
 /**
  * Release decision. [dragPx] is signed (down > 0). A swipe counts when it went past [SWIPE_DRAG_FRACTION] of
  * [heightPx] or was flung faster than [SWIPE_FLING_DP_PER_SEC] in its direction, and wasn't flung back the other way.
- * Down: fullscreen → [SwipeAction.ExitFullscreen], else [SwipeAction.Minimize] if [canMinimize]. Up: not fullscreen →
- * [SwipeAction.EnterFullscreen]; up in fullscreen does nothing.
  */
-fun swipeAction(
-    dragPx: Float,
-    heightPx: Float,
-    velocityPxPerSec: Float,
-    density: Float,
-    fullscreen: Boolean,
-    canMinimize: Boolean,
-): SwipeAction {
+fun swipeGesture(dragPx: Float, heightPx: Float, velocityPxPerSec: Float, density: Float): SwipeGesture {
     val fling = SWIPE_FLING_DP_PER_SEC * density
     fun counts(distance: Float, speed: Float) =
         distance > 0f && speed >= -fling && (distance > heightPx * SWIPE_DRAG_FRACTION || speed > fling)
     return when {
-        counts(dragPx, velocityPxPerSec) -> when {
-            fullscreen -> SwipeAction.ExitFullscreen
-            canMinimize -> SwipeAction.Minimize
-            else -> SwipeAction.None
-        }
-        counts(-dragPx, -velocityPxPerSec) && !fullscreen -> SwipeAction.EnterFullscreen
-        else -> SwipeAction.None
+        counts(dragPx, velocityPxPerSec) -> SwipeGesture.Down
+        counts(-dragPx, -velocityPxPerSec) -> SwipeGesture.Up
+        else -> SwipeGesture.None
     }
 }
 
@@ -73,14 +60,14 @@ fun swipeAction(
  * so taps, the scrubber and buttons below cancel) once it is past touch slop, more vertical than horizontal, and
  * [canClaim] allows that direction for the down position. Until then children get every event. [offset] follows the
  * finger (fully downward, damped upward); on release [onRelease] gets (signed drag, velocity, height) and returns
- * the action it took; unless that was [SwipeAction.Minimize] (the screen leaves as is), [offset] animates back to 0.
+ * true if the screen is leaving (minimized: it leaves as is); otherwise [offset] animates back to 0.
  */
 fun Modifier.verticalSwipes(
     enabled: Boolean,
     offset: Animatable<Float, *>,
     scope: CoroutineScope,
     canClaim: (down: Offset, downward: Boolean) -> Boolean,
-    onRelease: (dragPx: Float, velocityPxPerSec: Float, heightPx: Float) -> SwipeAction,
+    onRelease: (dragPx: Float, velocityPxPerSec: Float, heightPx: Float) -> Boolean,
 ): Modifier = if (!enabled) this else pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -113,8 +100,8 @@ fun Modifier.verticalSwipes(
         }
         if (downward == null) return@awaitEachGesture
         val velocity = if (released) tracker.calculateVelocity().y else 0f
-        val action = if (released) onRelease(drag, velocity, size.height.toFloat()) else SwipeAction.None
-        if (action != SwipeAction.Minimize) scope.launch { offset.animateTo(0f) }
+        val left = released && onRelease(drag, velocity, size.height.toFloat())
+        if (!left) scope.launch { offset.animateTo(0f) }
     }
 }
 

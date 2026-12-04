@@ -53,44 +53,32 @@ class PlayerRouteTest {
     }
 
     // Screen 2000 px tall, density 2.5 (so 1000 dp/s = 2500 px/s; 25% = 500 px). Drag is signed, down > 0.
-    private fun act(drag: Float, velocity: Float, fullscreen: Boolean = false, canMinimize: Boolean = true) =
-        swipeAction(drag, heightPx = 2000f, velocityPxPerSec = velocity, density = 2.5f, fullscreen, canMinimize)
+    // What a counted swipe does per mode (minimize / fullscreen / exit) is covered in PlayerScreenStateTest.
+    private fun act(drag: Float, velocity: Float) =
+        swipeGesture(drag, heightPx = 2000f, velocityPxPerSec = velocity, density = 2.5f)
 
     @Test
-    fun swipeDownPastQuarterOrFastFlingMinimizes() {
-        assertEquals(SwipeAction.Minimize, act(drag = 600f, velocity = 0f))
-        assertEquals(SwipeAction.Minimize, act(drag = 80f, velocity = 3000f))
+    fun swipeDownPastQuarterOrFastFlingCounts() {
+        assertEquals(SwipeGesture.Down, act(drag = 600f, velocity = 0f))
+        assertEquals(SwipeGesture.Down, act(drag = 80f, velocity = 3000f))
     }
 
     @Test
     fun smallSlowSwipeDoesNothing() {
-        assertEquals(SwipeAction.None, act(drag = 200f, velocity = 500f))
-        assertEquals(SwipeAction.None, act(drag = -200f, velocity = -500f))
-        assertEquals(SwipeAction.None, act(drag = 0f, velocity = 0f))
+        assertEquals(SwipeGesture.None, act(drag = 200f, velocity = 500f))
+        assertEquals(SwipeGesture.None, act(drag = -200f, velocity = -500f))
+        assertEquals(SwipeGesture.None, act(drag = 0f, velocity = 0f))
     }
 
     @Test
     fun swipeFlungBackTheOtherWayDoesNothing() {
-        assertEquals(SwipeAction.None, act(drag = 600f, velocity = -3000f))
-        assertEquals(SwipeAction.None, act(drag = -600f, velocity = 3000f))
+        assertEquals(SwipeGesture.None, act(drag = 600f, velocity = -3000f))
+        assertEquals(SwipeGesture.None, act(drag = -600f, velocity = 3000f))
     }
 
     @Test
-    fun swipeDownWithoutMinimizeDoesNothing() {
-        assertEquals(SwipeAction.None, act(drag = 600f, velocity = 3000f, canMinimize = false))
-    }
-
-    @Test
-    fun swipeUpEntersFullscreen() {
-        assertEquals(SwipeAction.EnterFullscreen, act(drag = -600f, velocity = 0f))
-        assertEquals(SwipeAction.EnterFullscreen, act(drag = -80f, velocity = -3000f))
-        assertEquals(SwipeAction.EnterFullscreen, act(drag = -600f, velocity = 0f, canMinimize = false))
-    }
-
-    @Test
-    fun inFullscreenSwipeDownExitsAndSwipeUpDoesNothing() {
-        assertEquals(SwipeAction.ExitFullscreen, act(drag = 600f, velocity = 0f, fullscreen = true))
-        assertEquals(SwipeAction.ExitFullscreen, act(drag = 80f, velocity = 3000f, fullscreen = true, canMinimize = false))
-        assertEquals(SwipeAction.None, act(drag = -600f, velocity = -3000f, fullscreen = true))
+    fun swipeUpPastQuarterOrFastFlingCounts() {
+        assertEquals(SwipeGesture.Up, act(drag = -600f, velocity = 0f))
+        assertEquals(SwipeGesture.Up, act(drag = -80f, velocity = -3000f))
     }
 }
