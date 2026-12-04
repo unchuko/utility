@@ -30,39 +30,64 @@ import org.koin.compose.koinInject
  */
 fun canMinimize(previousRouteIsTab: Boolean): Boolean = previousRouteIsTab
 
-/** Releasing a swipe-down past this fraction of the screen height minimizes. */
-const val MINIMIZE_DRAG_FRACTION = 0.25f
-/** A downward fling faster than this minimizes regardless of distance (an upward one this fast cancels). */
-const val MINIMIZE_FLING_DP_PER_SEC = 1_000f
+/** Releasing a vertical swipe past this fraction of the screen height triggers its action. */
+const val SWIPE_DRAG_FRACTION = 0.25f
+/** A vertical fling faster than this triggers its action regardless of distance (a fling back the other way cancels). */
+const val SWIPE_FLING_DP_PER_SEC = 1_000f
+/** In fullscreen, swipes starting this close to the top/bottom edge are left to the transient system bars. */
+const val SWIPE_EDGE_DP = 24
 
-/** Release decision for swipe-down-to-minimize: far enough down, or flung down fast; an upward fling cancels. */
-fun shouldMinimizeOnRelease(dragPx: Float, heightPx: Float, velocityPxPerSec: Float, density: Float): Boolean {
-    if (dragPx <= 0f) return false
-    val fling = MINIMIZE_FLING_DP_PER_SEC * density
-    if (velocityPxPerSec < -fling) return false
-    return dragPx > heightPx * MINIMIZE_DRAG_FRACTION || velocityPxPerSec > fling
+/** What a released vertical swipe on the video screen does (YouTube-style). */
+enum class SwipeAction { None, Minimize, EnterFullscreen, ExitFullscreen }
+
+/**
+ * Release decision. [dragPx] is signed (down > 0). A swipe counts when it went past [SWIPE_DRAG_FRACTION] of
+ * [heightPx] or was flung faster than [SWIPE_FLING_DP_PER_SEC] in its direction, and wasn't flung back the other way.
+ * Down: fullscreen → [SwipeAction.ExitFullscreen], else [SwipeAction.Minimize] if [canMinimize]. Up: not fullscreen →
+ * [SwipeAction.EnterFullscreen]; up in fullscreen does nothing.
+ */
+fun swipeAction(
+    dragPx: Float,
+    heightPx: Float,
+    velocityPxPerSec: Float,
+    density: Float,
+    fullscreen: Boolean,
+    canMinimize: Boolean,
+): SwipeAction {
+    val fling = SWIPE_FLING_DP_PER_SEC * density
+    fun counts(distance: Float, speed: Float) =
+        distance > 0f && speed >= -fling && (distance > heightPx * SWIPE_DRAG_FRACTION || speed > fling)
+    return when {
+        counts(dragPx, velocityPxPerSec) -> when {
+            fullscreen -> SwipeAction.ExitFullscreen
+            canMinimize -> SwipeAction.Minimize
+            else -> SwipeAction.None
+        }
+        counts(-dragPx, -velocityPxPerSec) && !fullscreen -> SwipeAction.EnterFullscreen
+        else -> SwipeAction.None
+    }
 }
 
 /**
- * Swipe down anywhere on this element to minimize. Watches in the Initial pass and only claims the gesture (consuming
- * it, so taps, the scrubber and buttons below cancel) once it is past touch slop, downward and mostly vertical, and
- * [canClaim] allows it for the down position (e.g. the info area only when scrolled to the top). Until then children
- * get every event. [offset] follows the finger; release decides via [shouldMinimizeOnRelease] → [onMinimize], else
- * [offset] animates back to 0.
+ * Vertical swipes anywhere on this element. Watches in the Initial pass and only claims the gesture (consuming it,
+ * so taps, the scrubber and buttons below cancel) once it is past touch slop, more vertical than horizontal, and
+ * [canClaim] allows that direction for the down position. Until then children get every event. [offset] follows the
+ * finger (fully downward, damped upward); on release [onRelease] gets (signed drag, velocity, height) and returns
+ * the action it took; unless that was [SwipeAction.Minimize] (the screen leaves as is), [offset] animates back to 0.
  */
-fun Modifier.swipeDownToMinimize(
+fun Modifier.verticalSwipes(
     enabled: Boolean,
     offset: Animatable<Float, *>,
     scope: CoroutineScope,
-    canClaim: (Offset) -> Boolean,
-    onMinimize: () -> Unit,
+    canClaim: (down: Offset, downward: Boolean) -> Boolean,
+    onRelease: (dragPx: Float, velocityPxPerSec: Float, heightPx: Float) -> SwipeAction,
 ): Modifier = if (!enabled) this else pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val tracker = VelocityTracker()
         tracker.addPosition(down.uptimeMillis, down.position)
         var total = Offset.Zero
-        var claimed = false
+        var downward: Boolean? = null
         var drag = 0f
         var released = false
         while (true) {
@@ -73,24 +98,23 @@ fun Modifier.swipeDownToMinimize(
             }
             tracker.addPosition(change.uptimeMillis, change.position)
             val delta = change.positionChange()
-            if (!claimed) {
+            if (downward == null) {
                 total += delta
                 if (total.getDistance() < viewConfiguration.touchSlop) continue
-                // Past slop: ours only if clearly a downward vertical drag; otherwise leave the gesture alone.
-                if (total.y <= 0f || abs(total.y) <= abs(total.x) || !canClaim(down.position)) break
-                claimed = true
+                // Past slop: ours only if clearly vertical and allowed here; otherwise leave the gesture alone.
+                val isDown = total.y > 0f
+                if (abs(total.y) <= abs(total.x) || !canClaim(down.position, isDown)) break
+                downward = isDown
             }
             change.consume()
-            drag = (drag + delta.y).coerceAtLeast(0f)
-            scope.launch { offset.snapTo(drag) }
+            drag = if (downward == true) (drag + delta.y).coerceAtLeast(0f) else (drag + delta.y).coerceAtMost(0f)
+            val shown = if (drag > 0f) drag else drag * 0.3f
+            scope.launch { offset.snapTo(shown) }
         }
-        if (!claimed) return@awaitEachGesture
+        if (downward == null) return@awaitEachGesture
         val velocity = if (released) tracker.calculateVelocity().y else 0f
-        if (released && shouldMinimizeOnRelease(drag, size.height.toFloat(), velocity, density)) {
-            onMinimize()
-        } else {
-            scope.launch { offset.animateTo(0f) }
-        }
+        val action = if (released) onRelease(drag, velocity, size.height.toFloat()) else SwipeAction.None
+        if (action != SwipeAction.Minimize) scope.launch { offset.animateTo(0f) }
     }
 }
 

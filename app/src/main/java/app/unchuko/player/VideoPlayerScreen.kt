@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -67,8 +68,9 @@ private const val SEEK_HINT_MS = 500L
  * Video screen (Figma "06 Video Player"): renders the shared [PlaybackService] player into a [SurfaceView] and
  * draws the controls; [PlayerController] does the playing. Leaving the screen (not into PiP) pauses, except
  * after "Audio" ([onAudioOnly]), where playback continues in Now Playing, and on minimize, where it continues in
- * the [MiniVideoPlayer]. ⌄, swipe down and Back (when not fullscreen) minimize if [canMinimize] (the screen below
+ * the [MiniVideoPlayer]. ⌄ and Back (when not fullscreen) minimize if [canMinimize] (the screen below
  * is a tab screen, where the mini player shows); otherwise they close and pause. Both leave via [onClose].
+ * Vertical swipes: down minimizes (only if [canMinimize]), up enters fullscreen; in fullscreen down exits it.
  */
 @Composable
 fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () -> Unit, canMinimize: Boolean) {
@@ -199,14 +201,25 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         onDispose { if (!handedOff && !minimized) controller.pause() }
     }
 
-    // Swipe-down-to-minimize: the content follows the finger; the gesture reads these through stable lambdas.
+    // Vertical swipes (YouTube-style): normal → down minimizes, up enters fullscreen; fullscreen → down exits.
+    // The content follows the finger; the gesture reads current state through these stable lambdas.
     val swipeOffset = remember { Animatable(0f) }
     val swipeScope = rememberCoroutineScope()
     val infoScroll = rememberScrollState()
     var stageBottomPx by remember { mutableIntStateOf(0) }
-    val currentLeave by rememberUpdatedState { leave() }
-    // On the stage/controls always; in the info area only when it is scrolled to the top.
-    val canClaimSwipe = remember { { down: Offset -> down.y < stageBottomPx || infoScroll.value == 0 } }
+    val density = LocalDensity.current
+    val performSwipe by rememberUpdatedState { action: SwipeAction ->
+        when (action) {
+            SwipeAction.Minimize -> leave()
+            SwipeAction.EnterFullscreen -> {
+                fullscreenRequested = true
+                holdPortrait = false
+            }
+            SwipeAction.ExitFullscreen -> exitFullscreen()
+            SwipeAction.None -> Unit
+        }
+    }
+    val canMinimizeNow by rememberUpdatedState(canMinimize)
 
     val playPause = {
         if (video.ended) controller.seekTo(0)
@@ -223,15 +236,38 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
             a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
         }
+        val fullscreenNow by rememberUpdatedState(fullscreen)
+        val heightNow by rememberUpdatedState(constraints.maxHeight)
+        val canClaimSwipe = remember {
+            { down: Offset, downward: Boolean ->
+                if (fullscreenNow) {
+                    // Only down exits; edges are left to the transient system bars.
+                    val edge = with(density) { SWIPE_EDGE_DP.dp.toPx() }
+                    downward && down.y > edge && down.y < heightNow - edge
+                } else if (down.y < stageBottomPx) {
+                    // Stage / controls: up → fullscreen; down → minimize only if it can.
+                    !downward || canMinimizeNow
+                } else {
+                    // Info area: only a down swipe while scrolled to the top (otherwise it scrolls).
+                    downward && canMinimizeNow && infoScroll.value == 0
+                }
+            }
+        }
+        val onSwipeRelease = remember {
+            { drag: Float, velocity: Float, height: Float ->
+                swipeAction(drag, height, velocity, density.density, fullscreenNow, canMinimizeNow)
+                    .also { performSwipe(it) }
+            }
+        }
         Column(
             Modifier.fillMaxSize()
-                // Swipe down anywhere (stage, controls, info at its top) minimizes; not in fullscreen or PiP.
-                .swipeDownToMinimize(
-                    enabled = canMinimize && !fullscreen && !inPip,
+                // Vertical swipes anywhere on the player (stage, controls, info); not in PiP.
+                .verticalSwipes(
+                    enabled = !inPip,
                     offset = swipeOffset,
                     scope = swipeScope,
                     canClaim = canClaimSwipe,
-                    onMinimize = { currentLeave() },
+                    onRelease = onSwipeRelease,
                 )
                 .offset { IntOffset(0, swipeOffset.value.roundToInt()) }
                 .background(if (fullscreen) Color.Black else colors.bg),
