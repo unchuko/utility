@@ -37,6 +37,19 @@ internal fun Activity.setSystemBarsHidden(hidden: Boolean) {
     }
 }
 
+/**
+ * Orientation the video screen asks for. ⛶ locks landscape. Leaving fullscreen while the phone is still sideways
+ * ([holdPortrait]) forces portrait until the phone is held upright; then auto-rotate (UNSPECIFIED) is back.
+ */
+internal fun videoOrientation(fullscreenRequested: Boolean, holdPortrait: Boolean): Int = when {
+    fullscreenRequested -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    holdPortrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+}
+
+/** Degrees from `OrientationEventListener` (-1 = unknown/flat): true when the phone is held upright, ±30°. */
+internal fun isUprightPortrait(degrees: Int): Boolean = degrees in 0..30 || degrees in 330..359
+
 /** ⛶ — four corner brackets pointing out. Same grid/stroke as UIcons. */
 internal val FullscreenIcon: ImageVector by lazy {
     cornersIcon(

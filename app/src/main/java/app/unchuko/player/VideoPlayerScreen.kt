@@ -2,7 +2,9 @@ package app.unchuko.player
 
 import android.app.Activity
 import android.app.PictureInPictureParams
+import android.content.res.Configuration
 import android.util.Rational
+import android.view.OrientationEventListener
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -114,6 +117,13 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     var handedOff by remember { mutableStateOf(false) }
     // ⛶ pressed: landscape locked + bars hidden. Rotating to landscape without it is fullscreen too (bars hidden).
     var fullscreenRequested by remember { mutableStateOf(false) }
+    // Left fullscreen (⛶ or Back) while sideways: portrait is forced until the phone is held upright.
+    var holdPortrait by remember { mutableStateOf(false) }
+    val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    fun exitFullscreen() {
+        fullscreenRequested = false
+        holdPortrait = true
+    }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -142,11 +152,23 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     }
 
     BackHandler(onBack = onClose)
-    // Registered later, so it wins while enabled: Back from fullscreen only leaves fullscreen.
-    BackHandler(enabled = fullscreenRequested) { fullscreenRequested = false }
+    // Registered later, so it wins while enabled: Back from fullscreen (⛶ or rotated) only leaves fullscreen.
+    BackHandler(enabled = !inPip && (fullscreenRequested || sideways)) { exitFullscreen() }
     // Leaving the player by any path restores the orientation and the system bars.
     DisposableEffect(activity) {
         onDispose { activity?.setVideoFullscreen(false) }
+    }
+    // While portrait is forced, watch the sensor; once the phone is upright, hand rotation back to the system.
+    DisposableEffect(activity, holdPortrait) {
+        if (activity == null || !holdPortrait) return@DisposableEffect onDispose {}
+        val listener = object : OrientationEventListener(activity) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (isUprightPortrait(degrees)) holdPortrait = false
+            }
+        }
+        // No sensor: portrait stays forced until the screen is left (onDispose above restores UNSPECIFIED).
+        if (listener.canDetectOrientation()) listener.enable()
+        onDispose { listener.disable() }
     }
 
     // PiP: controls hidden. Leaving the app (not into PiP), or dismissing the PiP window, pauses.
@@ -185,11 +207,11 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val landscape = maxWidth > maxHeight
         val fullscreen = inPip || landscape || fullscreenRequested
-        LaunchedEffect(activity, fullscreenRequested, landscape) {
+        LaunchedEffect(activity, fullscreenRequested, holdPortrait, landscape) {
             val a = activity ?: return@LaunchedEffect
-            a.setVideoFullscreen(fullscreenRequested)
+            a.requestedOrientation = videoOrientation(fullscreenRequested, holdPortrait)
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
-            if (!fullscreenRequested && landscape) a.setSystemBarsHidden(true)
+            a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
         }
         Column(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else colors.bg)) {
             val stageModifier = if (fullscreen) {
@@ -249,7 +271,12 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                             onForward = { controller.seekBy(SEEK_STEP_MS); interacted() },
                             fullscreen = fullscreen,
                             onFullscreen = {
-                                fullscreenRequested = !fullscreen
+                                if (fullscreen) {
+                                    exitFullscreen()
+                                } else {
+                                    fullscreenRequested = true
+                                    holdPortrait = false
+                                }
                                 interacted()
                             },
                             onScrub = { scrub = it },
