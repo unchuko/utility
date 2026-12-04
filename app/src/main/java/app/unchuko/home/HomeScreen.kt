@@ -12,20 +12,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -56,6 +63,7 @@ import app.unchuko.ui.shortUrl
  * @param onOpenUrl opens the format sheet for a URL (Ruling R18).
  * @param readClipboard reads the clipboard text on an explicit user action (paste).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     vm: HomeViewModel,
@@ -66,6 +74,9 @@ fun HomeScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     var pasteDialog by rememberSaveable { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     val open: (String) -> Unit = { url ->
         vm.onOpened(url)
         onOpenUrl(url)
@@ -77,7 +88,23 @@ fun HomeScreen(
     val resumeGeneration = LocalResumeGeneration.current
     LaunchedEffect(resumeGeneration, focused) { if (focused) vm.checkClipboard(resumeGeneration) }
 
-    Column(
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = {
+            scope.launch {
+                isRefreshing = true
+                val startTime = System.currentTimeMillis()
+                vm.checkClipboard()
+                // Keep refreshing indicator visible for at least 600ms
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed < 600) {
+                    delay(600 - elapsed)
+                }
+                isRefreshing = false
+            }
+        },
+    ) {
+        Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
@@ -135,6 +162,7 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(LocalBottomInset.current))
+        }
     }
 
     if (pasteDialog) {
@@ -152,9 +180,22 @@ fun HomeScreen(
 
 @Composable
 private fun CardSection(title: String, items: List<LibraryItem>, onSeeAll: () -> Unit, onPlay: (Long) -> Unit) {
+    val listState = rememberLazyListState()
+    var previousFirstId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(items.firstOrNull()?.id) {
+        val newFirstId = items.firstOrNull()?.id
+        val wasAtStart = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 50
+        if (shouldJumpToStart(previousFirstId, newFirstId, wasAtStart)) {
+            listState.scrollToItem(0)
+        }
+        previousFirstId = newFirstId
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(title, action = "See all", onAction = onSeeAll)
         LazyRow(
+            state = listState,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(0.dp),
         ) {
@@ -163,6 +204,12 @@ private fun CardSection(title: String, items: List<LibraryItem>, onSeeAll: () ->
             }
         }
     }
+}
+
+internal fun shouldJumpToStart(previousFirstId: Long?, newFirstId: Long?, wasAtStart: Boolean): Boolean {
+    if (previousFirstId == null) return false
+    if (previousFirstId == newFirstId) return false
+    return wasAtStart
 }
 
 @Composable
