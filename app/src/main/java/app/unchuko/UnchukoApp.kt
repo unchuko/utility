@@ -10,6 +10,7 @@ import app.unchuko.download.DownloadPaths
 import app.unchuko.download.DownloadWorkerFactory
 import app.unchuko.download.EngineInitializer
 import app.unchuko.login.wipeWebViewCookies
+import app.unchuko.update.YtDlpDailyCheck
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,9 +40,11 @@ class UnchukoApp : Application(), Configuration.Provider {
             false
         }
         val engineInit = get<EngineInitializer>()
+        val dailyCheck = get<YtDlpDailyCheck>()
         appScope.launch {
             // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
             runCatching { engineInit.ensure() }
+            runCatching { dailyCheck.runIfDue() }
         }
     }
 

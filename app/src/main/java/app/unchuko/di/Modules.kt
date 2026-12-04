@@ -45,6 +45,10 @@ import app.unchuko.settings.ItemUnhider
 import app.unchuko.settings.YtDlpStatus
 import app.unchuko.update.UpdateChecker
 import app.unchuko.update.updateCheckerClient
+import app.unchuko.update.YtDlpDailyCheck
+import android.content.Context
+import android.net.ConnectivityManager
+import androidx.core.content.getSystemService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -136,6 +140,28 @@ val appModule = module {
     // Settings (Task 13)
     single { YtDlpStatus() }
     single { UpdateChecker(updateCheckerClient(), BuildConfig.VERSION_NAME) }
+    single {
+        val context = androidContext()
+        val prefs = context.getSharedPreferences("unchuko_prefs", Context.MODE_PRIVATE)
+        val updater = get<YtDlpUpdater>()
+        val status = get<YtDlpStatus>()
+        val settings = get<SettingsStore>()
+        YtDlpDailyCheck(
+            prefs = prefs,
+            update = { updater.updateIfNewer() },
+            record = status::record,
+            now = { System.currentTimeMillis() },
+            networkAllowed = {
+                val wifiOnly = settings.downloads.first().wifiOnly
+                if (!wifiOnly) {
+                    true
+                } else {
+                    val cm = context.getSystemService<ConnectivityManager>()
+                    cm?.isActiveNetworkMetered == false
+                }
+            }
+        )
+    }
     viewModel {
         val store = get<SettingsStore>()
         AppearanceViewModel(store.theme, { store.updateTheme(it) }, PackageManagerIconSwitcher(androidContext()))
