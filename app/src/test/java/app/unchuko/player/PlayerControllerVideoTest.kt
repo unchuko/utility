@@ -57,6 +57,7 @@ class PlayerControllerVideoTest {
         var fVideoSize: VideoSize = VideoSize.UNKNOWN
         var cues: CueGroup = CueGroup.EMPTY_TIME_ZERO
         var videoOutput: Any? = null
+        var firstFrame = false
         var setMediaItemsCalls = 0
         var lastSetMediaItemsCount = -1
 
@@ -86,6 +87,7 @@ class PlayerControllerVideoTest {
             .setTrackSelectionParameters(trackParams)
             .setVideoSize(fVideoSize)
             .setCurrentCues(cues)
+            .setNewlyRenderedFirstFrame(firstFrame)
             .build()
 
         override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
@@ -322,6 +324,33 @@ class PlayerControllerVideoTest {
 
         assertEquals(1920, controller.video.value.width)
         assertEquals(1080, controller.video.value.height)
+    }
+
+    @Test
+    fun playingAnotherItemDropsThePreviousVideoSize() {
+        controller.playVideo(video)
+        fake.update { fVideoSize = VideoSize(1920, 1080) }
+
+        controller.playVideo(libraryItem(8, "youtube.com", kind = MediaKind.Video, title = "Vertical"))
+        idle()
+
+        // No stale aspect from the previous item until the new one reports its size.
+        assertEquals(0, controller.video.value.width)
+        assertEquals(0, controller.video.value.height)
+    }
+
+    @Test
+    fun sameSizeNextItemGetsItsSizeOnFirstFrame() {
+        controller.playVideo(video)
+        fake.update { fVideoSize = VideoSize(1080, 1920) }
+        controller.playVideo(libraryItem(8, "youtube.com", kind = MediaKind.Video, title = "Also vertical"))
+        idle()
+
+        // Same size as before: no size change event, but the first frame re-reads it.
+        fake.update { firstFrame = true }
+
+        assertEquals(1080, controller.video.value.width)
+        assertEquals(1920, controller.video.value.height)
     }
 
     @Test

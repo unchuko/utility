@@ -117,8 +117,9 @@ class PlayerController(
             hasNext = index < list.lastIndex,
         )
         awaitingPlayback = true
-        // Every newly played item starts with subtitles off.
-        _video.update { it.copy(audioOnly = audioOnly, subtitle = null) }
+        // Every newly played item starts with subtitles off and no size (the previous item's aspect would
+        // otherwise drive the orientation lock until the new one reports its own).
+        _video.update { it.copy(audioOnly = audioOnly, subtitle = null, width = 0, height = 0) }
         withController { c ->
             saveCurrent(c)
             // Audio-only playback of a video: don't decode the picture at all.
@@ -280,6 +281,12 @@ class PlayerController(
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             _video.update { it.copy(width = videoSize.width, height = videoSize.height) }
+        }
+
+        // play() clears the size; an item the same size as the last one fires no size change, so re-read it here.
+        override fun onRenderedFirstFrame() {
+            val size = controller?.videoSize ?: return
+            if (size.width > 0 && size.height > 0) _video.update { it.copy(width = size.width, height = size.height) }
         }
 
         override fun onTracksChanged(tracks: Tracks) = updateSubtitles(tracks)
