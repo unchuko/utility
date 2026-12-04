@@ -1,0 +1,187 @@
+package app.unchuko.downloads
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.unchuko.data.entities.DownloadTask
+import app.unchuko.data.entities.TaskState
+import app.unchuko.data.settings.DownloadSettings
+import app.unchuko.design.components.ItemState
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.UpdateOutcome
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Side effects of the Downloads screen (queue, engine update, settings). */
+interface DownloadActions {
+    suspend fun pause(id: Long)
+    suspend fun resume(id: Long)
+    suspend fun retry(id: Long)
+    suspend fun cancel(id: Long)
+    suspend fun pauseAll()
+    suspend fun updateEngine(): UpdateOutcome
+    suspend fun setWifiOnly(on: Boolean)
+    suspend fun setWhileCharging(on: Boolean)
+}
+
+data class DownloadRow(
+    val id: Long,
+    val title: String,
+    val status: String,
+    val state: ItemState,
+    val progress: Float?,
+    val thumbnail: String?,
+    val site: String,
+    val errorKind: DownloadErrorKind?,
+    val libraryItemId: Long?,
+)
+
+data class DownloadsState(
+    val inProgress: List<DownloadRow> = emptyList(),
+    val attention: List<DownloadRow> = emptyList(),
+    val completed: List<DownloadRow> = emptyList(),
+    val wifiOnly: Boolean = true,
+    val whileCharging: Boolean = false,
+    val editing: Boolean = false,
+    val updatingIds: Set<Long> = emptySet(),
+    val storage: StorageStats? = null,
+)
+
+sealed interface DownloadsEvent {
+    /** NeedsLogin fix: open the login screen for this site key. */
+    data class OpenLogin(val siteKey: String) : DownloadsEvent
+    data class OpenPlayer(val itemId: Long) : DownloadsEvent
+    data class Message(val text: String) : DownloadsEvent
+}
+
+class DownloadsViewModel(
+    tasks: Flow<List<DownloadTask>>,
+    private val settings: Flow<DownloadSettings>,
+    videoBytes: Flow<Long>,
+    musicBytes: Flow<Long>,
+    private val deviceStorage: () -> DeviceStorage,
+    private val actions: DownloadActions,
+) : ViewModel() {
+    private val editing = MutableStateFlow(false)
+    private val updating = MutableStateFlow<Set<Long>>(emptySet())
+    private val device = MutableStateFlow<DeviceStorage?>(null)
+    private val _events = Channel<DownloadsEvent>(Channel.BUFFERED)
+    val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
+
+    private val storage = combine(device, videoBytes, musicBytes) { d, v, m ->
+        d?.let { StorageStats(it.usedBytes, it.totalBytes, v, m) }
+    }
+
+    val state: StateFlow<DownloadsState> = combine(
+        tasks, settings, editing, updating, storage,
+    ) { all, s, edit, upd, store ->
+        val rows = all.map(::toRow)
+        DownloadsState(
+            inProgress = rows.filter { it.state in IN_PROGRESS },
+            attention = rows.filter { it.state == ItemState.Failed },
+            completed = rows.filter { it.state == ItemState.Done },
+            wifiOnly = s.wifiOnly,
+            whileCharging = s.whileChargingOnly,
+            editing = edit,
+            updatingIds = upd,
+            storage = store,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadsState())
+
+    init {
+        refreshStorage()
+    }
+
+    fun refreshStorage() {
+        device.value = runCatching(deviceStorage).getOrNull()
+    }
+
+    fun toggleEditing() {
+        editing.value = !editing.value
+    }
+
+    // Read the stored value, not state.value: with WhileSubscribed the state may still be the default.
+    // The mutex makes a quick double tap read-then-write in order instead of both writing the same value.
+    private val settingsLock = Mutex()
+    fun toggleWifiOnly() = launch { settingsLock.withLock { actions.setWifiOnly(!settings.first().wifiOnly) } }
+    fun toggleWhileCharging() = launch {
+        settingsLock.withLock { actions.setWhileCharging(!settings.first().whileChargingOnly) }
+    }
+    fun pauseAll() = launch { actions.pauseAll() }
+    fun remove(id: Long) = launch { actions.cancel(id) }
+
+    /** The row's trailing action: pause/resume, open the fix for a failure, or play a finished item. */
+    fun onRowAction(row: DownloadRow) = launch {
+        when (row.state) {
+            ItemState.Downloading, ItemState.Queued -> actions.pause(row.id)
+            ItemState.Paused -> actions.resume(row.id)
+            ItemState.Done -> row.libraryItemId?.let { _events.send(DownloadsEvent.OpenPlayer(it)) }
+            ItemState.Failed -> fix(row)
+        }
+    }
+
+    private suspend fun fix(row: DownloadRow) {
+        when (row.errorKind) {
+            DownloadErrorKind.NeedsLogin -> _events.send(DownloadsEvent.OpenLogin(row.site))
+            DownloadErrorKind.ExtractorOutdated -> {
+                if (row.id in updating.value) return
+                updating.value += row.id
+                try {
+                    val outcome = actions.updateEngine()
+                    if (outcome is UpdateOutcome.Failed) _events.send(DownloadsEvent.Message("Couldn't update yt-dlp"))
+                    actions.retry(row.id)
+                } finally {
+                    updating.value -= row.id
+                }
+            }
+            else -> actions.retry(row.id)
+        }
+    }
+
+    private fun launch(block: suspend () -> Unit) {
+        viewModelScope.launch { block() }
+    }
+
+    private fun toRow(t: DownloadTask): DownloadRow {
+        val state = when (t.state) {
+            TaskState.Running -> ItemState.Downloading
+            TaskState.Queued -> ItemState.Queued
+            TaskState.Paused -> ItemState.Paused
+            TaskState.Done -> ItemState.Done
+            TaskState.Failed -> ItemState.Failed
+        }
+        val status = t.statusLine.ifBlank {
+            when (t.state) {
+                TaskState.Queued -> "Waiting"
+                TaskState.Paused -> "Paused"
+                TaskState.Running -> "Starting…"
+                TaskState.Done -> "Saved to Library"
+                TaskState.Failed -> "Something went wrong — tap for details"
+            }
+        }
+        return DownloadRow(
+            id = t.id,
+            title = t.title,
+            status = status,
+            state = state,
+            progress = t.progress.takeIf { state in IN_PROGRESS },
+            thumbnail = t.thumbnailUrl,
+            site = t.site,
+            errorKind = t.errorKind?.let { runCatching { DownloadErrorKind.valueOf(it) }.getOrNull() },
+            libraryItemId = t.libraryItemId,
+        )
+    }
+
+    private companion object {
+        val IN_PROGRESS = setOf(ItemState.Downloading, ItemState.Queued, ItemState.Paused)
+    }
+}

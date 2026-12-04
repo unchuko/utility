@@ -1,0 +1,116 @@
+package app.unchuko
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
+import app.unchuko.onboarding.WelcomeScreen
+import kotlinx.coroutines.flow.map
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.unchuko.data.settings.SettingsStore
+import app.unchuko.data.settings.ThemeSettings
+import app.unchuko.design.UnchukoTheme
+import app.unchuko.lock.LockController
+import app.unchuko.lock.LockGate
+import app.unchuko.lock.routeWhenUnlocked
+import app.unchuko.lock.secureWindowWhileLockEnabled
+import app.unchuko.nav.parseExternalRoute
+import app.unchuko.player.PlayerMiniBar
+import app.unchuko.ui.LocalResumeGeneration
+import org.koin.android.ext.android.inject
+
+/** FragmentActivity (a ComponentActivity) so BiometricPrompt can attach to it. */
+class MainActivity : FragmentActivity() {
+    companion object {
+        /** Deep-link route extra, e.g. "login:instagram.com" or "import-cookies". */
+        const val EXTRA_ROUTE = "route"
+        const val ROUTE_LOGIN_PREFIX = "login:"
+        const val ROUTE_IMPORT_COOKIES = "import-cookies"
+    }
+
+    private val settings: SettingsStore by inject()
+    private val lock: LockController by inject()
+    private var pendingRoute by mutableStateOf<Any?>(null)
+    private var resumeGeneration by mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        secureWindowWhileLockEnabled(settings.lock)
+        // Loaded once per activity; null until DataStore has answered (no default-theme flash).
+        val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
+        val onboardedState = settings.downloads.map { it.onboarded }.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
+        splash.setKeepOnScreenCondition { !shellReady(themeState.value, onboardedState.value) }
+        // On recreation the route was already opened; the restored back stack has it.
+        if (savedInstanceState == null) pendingRoute = parseExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
+        setContent {
+            val loadedTheme by themeState.collectAsStateWithLifecycle()
+            val onboarded by onboardedState.collectAsStateWithLifecycle()
+            val theme = loadedTheme
+            // Render nothing until both are loaded (the splash covers this).
+            if (theme == null || !shellReady(theme, onboarded)) return@setContent
+            UnchukoTheme(mode = theme.mode, accent = theme.accent, highContrast = theme.highContrast) {
+                val lockStatus by lock.status.collectAsStateWithLifecycle()
+                LockGate(lock) {
+                    if (onboarded != true) {
+                        // Ruling R29: Welcome until "Get Started"; a pending deep link waits until after it.
+                        WelcomeScreen()
+                    } else {
+                        CompositionLocalProvider(LocalResumeGeneration provides resumeGeneration) {
+                            // A deep link (login / cookie import) waits behind the lock until it is unlocked.
+                            UnchukoRoot(
+                                pendingRoute = routeWhenUnlocked(pendingRoute, lockStatus),
+                                onRouteConsumed = { pendingRoute = null },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lock.onForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) lock.onBackground()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeGeneration++
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parseExternalRoute(intent.getStringExtra(EXTRA_ROUTE))?.let { pendingRoute = it }
+    }
+}
+
+/** The UI (and splash dismissal) waits for both the saved theme and the onboarding flag. */
+fun shellReady(theme: ThemeSettings?, onboarded: Boolean?): Boolean = theme != null && onboarded != null
+
+@Composable
+fun UnchukoRoot(pendingRoute: Any? = null, onRouteConsumed: () -> Unit = {}) {
+    AppShell(
+        pendingRoute = pendingRoute,
+        onRouteConsumed = onRouteConsumed,
+        miniPlayer = { openNowPlaying -> PlayerMiniBar(onOpen = openNowPlaying) },
+    )
+}

@@ -1,0 +1,80 @@
+package app.unchuko.download
+
+import android.content.Context
+import androidx.work.ListenableWorker
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.TaskDao
+import app.unchuko.data.vault.CookieVault
+import app.unchuko.engine.MediaEngine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+
+/** Everything [DownloadWorker] needs; built by Koin in the app and by hand in tests. */
+class DownloadDeps(
+    val taskDao: TaskDao,
+    val libraryDao: LibraryDao,
+    val engine: MediaEngine,
+    val engineInit: EngineInitializer,
+    val vault: CookieVault,
+    val publisher: Publisher,
+    /** Per-task staging dirs live in `<stagingRoot>/<taskId>` so `--continue` resumes across runs. */
+    val stagingRoot: File,
+    /** Plain-text cookie files exist here only for the length of one yt-dlp run. */
+    val cookiesTmpDir: File,
+    /** Where `<base>.<lang>.vtt` sidecars go after a download (filesDir/subs); null skips them. */
+    val subtitles: SubtitleStore? = null,
+    /** Ruling R31: process-wide download slots (DownloadDeps is a Koin single). */
+    val downloadSlots: Semaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS),
+    /** Test seam: replaces the worker's setForeground (null = the real one). */
+    val foreground: (suspend (androidx.work.ForegroundInfo) -> Unit)? = null,
+)
+
+const val MAX_CONCURRENT_DOWNLOADS = 2
+
+object DownloadPaths {
+    fun stagingRoot(context: Context) = File(context.filesDir, "staging")
+    fun stagingDir(root: File, taskId: Long) = File(root, taskId.toString())
+    fun cookiesTmp(context: Context) = File(context.noBackupFilesDir, "cookies-tmp")
+    fun hiddenDir(context: Context) = File(context.filesDir, "hidden")
+    fun subsDir(context: Context) = File(context.filesDir, "subs")
+}
+
+/** Plain-text cookie temp files must not outlive a yt-dlp run, even across process death. */
+object CookieTmp {
+    /** Deletes everything inside [dir] (keeps the dir). Call synchronously at app start, before WorkManager. */
+    fun wipe(dir: File) {
+        dir.listFiles()?.forEach { it.deleteRecursively() }
+    }
+}
+
+/** Runs [MediaEngine.init] exactly once, shared by app start-up and the worker (whichever is first). */
+class EngineInitializer(private val engine: MediaEngine) {
+    private val mutex = Mutex()
+    @Volatile private var done = false
+
+    suspend fun ensure() {
+        if (done) return
+        mutex.withLock {
+            if (!done) {
+                engine.init()
+                done = true
+            }
+        }
+    }
+}
+
+/** Creates [DownloadWorker] with injected deps; returns null for other workers (default factory). */
+class DownloadWorkerFactory(private val deps: () -> DownloadDeps) : WorkerFactory() {
+    override fun createWorker(
+        appContext: Context,
+        workerClassName: String,
+        workerParameters: WorkerParameters,
+    ): ListenableWorker? = when (workerClassName) {
+        DownloadWorker::class.java.name -> DownloadWorker(appContext, workerParameters, deps())
+        else -> null
+    }
+}

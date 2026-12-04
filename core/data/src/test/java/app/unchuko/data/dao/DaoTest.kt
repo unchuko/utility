@@ -1,0 +1,189 @@
+package app.unchuko.data.dao
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import app.unchuko.data.database.UnchukoDatabase
+import app.unchuko.data.entities.LibraryItem
+import app.unchuko.data.entities.MediaKind
+import app.unchuko.data.entities.TaskState
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class DaoTest {
+    private lateinit var database: UnchukoDatabase
+    private lateinit var libraryDao: LibraryDao
+
+    @Before
+    fun setup() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(),
+            UnchukoDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        libraryDao = database.libraryDao()
+    }
+
+    @After
+    fun teardown() {
+        database.close()
+    }
+
+    @Test
+    fun hiddenItemsExcludedFromVisible() = runTest {
+        // Insert visible item
+        val visible = LibraryItem(
+            id = 0,
+            sourceUrl = "https://youtube.com/watch?v=abc",
+            mediaId = "abc",
+            title = "Visible Video",
+            uploader = "Creator",
+            site = "youtube.com",
+            kind = MediaKind.Video,
+            contentUri = "file:///data/video.mp4",
+            thumbnailUri = null,
+            durationSec = 120,
+            sizeBytes = 1000000,
+            formatLabel = "1080p",
+            addedAt = System.currentTimeMillis(),
+            isHidden = false
+        )
+
+        // Insert hidden item
+        val hidden = LibraryItem(
+            id = 0,
+            sourceUrl = "https://youtube.com/watch?v=xyz",
+            mediaId = "xyz",
+            title = "Hidden Video",
+            uploader = "Creator",
+            site = "youtube.com",
+            kind = MediaKind.Video,
+            contentUri = "file:///data/video2.mp4",
+            thumbnailUri = null,
+            durationSec = 60,
+            sizeBytes = 500000,
+            formatLabel = "720p",
+            addedAt = System.currentTimeMillis(),
+            isHidden = true
+        )
+
+        libraryDao.insert(visible)
+        libraryDao.insert(hidden)
+
+        val visibleItems = libraryDao.observeVisible(null, null, null).first()
+        assertEquals(1, visibleItems.size)
+        assertEquals("Visible Video", visibleItems[0].title)
+
+        val hiddenItems = libraryDao.observeHidden().first()
+        assertEquals(1, hiddenItems.size)
+        assertEquals("Hidden Video", hiddenItems[0].title)
+    }
+
+    @Test
+    fun observeVisibleFiltersBySiteAndQuery() = runTest {
+        val item1 = LibraryItem(
+            id = 0,
+            sourceUrl = "https://youtube.com/watch?v=abc",
+            mediaId = "abc",
+            title = "How rockets land themselves",
+            uploader = "SpaceX",
+            site = "youtube.com",
+            kind = MediaKind.Video,
+            contentUri = "file:///data/video1.mp4",
+            thumbnailUri = null,
+            durationSec = 300,
+            sizeBytes = 2000000,
+            formatLabel = "1080p",
+            addedAt = System.currentTimeMillis(),
+            isHidden = false
+        )
+
+        val item2 = LibraryItem(
+            id = 0,
+            sourceUrl = "https://youtube.com/watch?v=xyz",
+            mediaId = "xyz",
+            title = "Cooking pasta",
+            uploader = "Chef",
+            site = "youtube.com",
+            kind = MediaKind.Video,
+            contentUri = "file:///data/video2.mp4",
+            thumbnailUri = null,
+            durationSec = 180,
+            sizeBytes = 1500000,
+            formatLabel = "720p",
+            addedAt = System.currentTimeMillis(),
+            isHidden = false
+        )
+
+        val item3 = LibraryItem(
+            id = 0,
+            sourceUrl = "https://instagram.com/p/def",
+            mediaId = "def",
+            title = "Rocket launch",
+            uploader = "NASA",
+            site = "instagram.com",
+            kind = MediaKind.Video,
+            contentUri = "file:///data/video3.mp4",
+            thumbnailUri = null,
+            durationSec = 60,
+            sizeBytes = 800000,
+            formatLabel = "1080p",
+            addedAt = System.currentTimeMillis(),
+            isHidden = false
+        )
+
+        libraryDao.insert(item1)
+        libraryDao.insert(item2)
+        libraryDao.insert(item3)
+
+        // Filter by query "rocket" - should match both items with "rocket" in title
+        val rocketResults = libraryDao.observeVisible(null, null, "rocket").first()
+        assertEquals(2, rocketResults.size)
+        assertTrue(rocketResults.any { it.title == "How rockets land themselves" })
+        assertTrue(rocketResults.any { it.title == "Rocket launch" })
+
+        // Filter by site "youtube.com"
+        val youtubeResults = libraryDao.observeVisible(null, "youtube.com", null).first()
+        assertEquals(2, youtubeResults.size)
+
+        // Filter by site "youtube.com" and query "rocket"
+        val youtubeRocketResults = libraryDao.observeVisible(null, "youtube.com", "rocket").first()
+        assertEquals(1, youtubeRocketResults.size)
+        assertEquals("How rockets land themselves", youtubeRocketResults[0].title)
+    }
+
+    @Test
+    fun completedRowsExcludeHiddenAndMissing() = runTest {
+        val tasks = database.taskDao()
+        fun item(id: String, hidden: Boolean) = LibraryItem(
+            id = 0, sourceUrl = "https://youtube.com/watch?v=$id", mediaId = id, title = id, uploader = null,
+            site = "youtube.com", kind = MediaKind.Video, contentUri = "file:///$id.mp4", thumbnailUri = null,
+            durationSec = 1, sizeBytes = 1, formatLabel = "1080p", addedAt = 1L, isHidden = hidden,
+        )
+        val visibleId = libraryDao.insert(item("v", false))
+        val hiddenId = libraryDao.insert(item("h", true))
+        fun task(title: String, state: TaskState, itemId: Long?) = app.unchuko.data.entities.DownloadTask(
+            url = "u", title = title, site = "youtube.com", thumbnailUrl = null, requestJson = "{}",
+            state = state, libraryItemId = itemId, createdAt = 1L,
+        )
+        tasks.insert(task("doneVisible", TaskState.Done, visibleId))
+        tasks.insert(task("doneHidden", TaskState.Done, hiddenId))
+        tasks.insert(task("doneMissing", TaskState.Done, 999L))
+        tasks.insert(task("doneNull", TaskState.Done, null))
+        tasks.insert(task("queued", TaskState.Queued, null))
+        val titles = tasks.observeVisible().first().map { it.title }.toSet()
+        assertEquals(setOf("doneVisible", "queued"), titles)
+
+        tasks.deleteDoneForItem(visibleId)
+        assertEquals(setOf("queued"), tasks.observeAll().first().map { it.title }.toSet() - setOf("doneHidden", "doneMissing", "doneNull"))
+    }
+}

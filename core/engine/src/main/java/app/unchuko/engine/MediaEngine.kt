@@ -1,0 +1,161 @@
+package app.unchuko.engine
+
+import android.content.Context
+import app.unchuko.engine.model.MediaInfo
+import com.yausername.aria2c.Aria2c
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+interface MediaEngine {
+    suspend fun init()
+    suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo
+    suspend fun download(
+        taskKey: String,
+        request: DownloadRequest,
+        onProgress: (Float, String) -> Unit
+    ): Result<String>
+    fun cancel(taskKey: String)
+    fun ytDlpVersion(): String?
+}
+
+class EngineFailure(val kind: DownloadErrorKind, val raw: String) : Exception(raw)
+
+class YtDlpEngine(private val context: Context) : MediaEngine {
+
+    override suspend fun init() = withContext(Dispatchers.IO) {
+        YoutubeDL.getInstance().init(context)
+        FFmpeg.getInstance().init(context)
+        Aria2c.getInstance().init(context)
+    }
+
+    override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {
+        val request = YoutubeDLRequest(url)
+        request.addOption("-J")
+        request.addOption("--flat-playlist")
+
+        cookiesPath?.let { request.addOption("--cookies", it) }
+
+        try {
+            val response = YoutubeDL.getInstance().execute(request, null)
+            val json = response.out
+            MediaInfoParser.parse(json)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val stderr = e.message ?: ""
+            throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
+        }
+    }
+
+    override suspend fun download(
+        taskKey: String,
+        request: DownloadRequest,
+        onProgress: (Float, String) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            // Build arguments from YtDlpArgs
+            val args = YtDlpArgs.build(request)
+
+            // The URL is the last element
+            val url = args.last()
+
+            // Convert flat list to YoutubeDLRequest using addCommands
+            val ytdlRequest = YoutubeDLRequest(url)
+            ytdlRequest.addCommands(args.dropLast(1))
+            ytdlRequest.addOption("--progress") // --print implies quiet, so add --progress
+
+            var finalPath: String? = null
+
+            val response = YoutubeDL.getInstance().execute(
+                ytdlRequest,
+                taskKey
+            ) { progress, etaInSeconds, line ->
+                // Normalize progress: library uses 0-100 and starts at -1
+                val normalizedProgress = (progress / 100f).coerceIn(0f, 1f)
+
+                // Format status line
+                val statusLine = formatProgressLine(progress, line, etaInSeconds)
+
+                onProgress(normalizedProgress, statusLine)
+            }
+
+            // Parse the output to find the final file path from --print after_move:filepath
+            val output = response.out
+            val lines = output.lines()
+            for (line in lines) {
+                // The --print after_move:filepath line contains the final path
+                if (line.isNotBlank() && File(line).exists()) {
+                    finalPath = line
+                }
+            }
+
+            if (finalPath != null) {
+                Result.success(finalPath)
+            } else {
+                Result.failure(EngineFailure(DownloadErrorKind.Unknown, "Could not determine output file path"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val stderr = e.message ?: ""
+            Result.failure(EngineFailure(ErrorClassifier.classify(stderr), stderr))
+        }
+    }
+
+    override fun cancel(taskKey: String) {
+        YoutubeDL.getInstance().destroyProcessById(taskKey)
+    }
+
+    override fun ytDlpVersion(): String? {
+        val prefs = context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
+        return prefs.getString("dlpVersion", null)
+    }
+}
+
+/**
+ * Formats progress line in Figma style: "42% · 3.1 MB/s · 1:12 left"
+ * Omits unknown parts cleanly. Leaves out percent if progress is negative.
+ */
+fun formatProgressLine(progressPct: Float, line: String?, etaSec: Long?): String {
+    val parts = mutableListOf<String>()
+
+    // Add percent if progress >= 0
+    if (progressPct >= 0) {
+        parts.add("${progressPct.toInt()}%")
+    }
+
+    // Extract and format speed from line
+    line?.let {
+        // Parse speeds like "3.10MiB/s" or "512.0KiB/s" into "3.1 MB/s" or "512.0 KB/s"
+        val speedMatch = Regex("([0-9.]+)(Ki|Mi|Gi)?B/s").find(it)
+        speedMatch?.let { match ->
+            val value = match.groupValues[1].toFloatOrNull() ?: return@let
+            val unit = match.groupValues[2]
+
+            val formatted = when (unit) {
+                "Ki" -> String.format(Locale.ROOT, "%.1f KB/s", value)
+                "Mi" -> String.format(Locale.ROOT, "%.1f MB/s", value)
+                "Gi" -> String.format(Locale.ROOT, "%.1f GB/s", value)
+                else -> String.format(Locale.ROOT, "%.1f B/s", value)
+            }
+            parts.add(formatted)
+        }
+    }
+
+    // Format ETA
+    etaSec?.let { eta ->
+        if (eta > 0) {
+            val minutes = eta / 60
+            val seconds = eta % 60
+            parts.add("$minutes:${seconds.toString().padStart(2, '0')} left")
+        }
+    }
+
+    return parts.joinToString(" · ")
+}

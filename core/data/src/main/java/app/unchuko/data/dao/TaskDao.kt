@@ -1,0 +1,48 @@
+package app.unchuko.data.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import app.unchuko.data.entities.DownloadTask
+import app.unchuko.data.entities.TaskState
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TaskDao {
+    @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
+    fun observeAll(): Flow<List<DownloadTask>>
+
+    /** The Downloads list: Done rows only while their library item exists and is not hidden. */
+    @Query(
+        "SELECT * FROM download_tasks WHERE state != 'Done' OR libraryItemId IN " +
+            "(SELECT id FROM library_items WHERE isHidden = 0) ORDER BY createdAt DESC"
+    )
+    fun observeVisible(): Flow<List<DownloadTask>>
+
+    /** Hiding or deleting a library item drops its Done row(s) from Downloads. */
+    @Query("DELETE FROM download_tasks WHERE libraryItemId = :itemId AND state = 'Done'")
+    suspend fun deleteDoneForItem(itemId: Long)
+
+    /**
+     * → Running only if still Queued (a pause/cancel in between wins). A stale Running row (process died
+     * mid-download) is also re-run so --continue resumes. Returns rows changed.
+     */
+    @Query("UPDATE download_tasks SET state = 'Running', errorKind = NULL WHERE id = :id AND state IN ('Queued', 'Running')")
+    suspend fun markRunningIfQueued(id: Long): Int
+
+    @Query("SELECT * FROM download_tasks WHERE id = :id")
+    suspend fun byId(id: Long): DownloadTask?
+
+    @Insert
+    suspend fun insert(task: DownloadTask): Long
+
+    @Update
+    suspend fun update(task: DownloadTask)
+
+    @Query("UPDATE download_tasks SET progress = :progress, statusLine = :statusLine WHERE id = :id")
+    suspend fun setProgress(id: Long, progress: Float, statusLine: String)
+
+    @Query("DELETE FROM download_tasks WHERE id = :id")
+    suspend fun delete(id: Long)
+}

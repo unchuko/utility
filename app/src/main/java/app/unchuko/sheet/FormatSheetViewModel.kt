@@ -1,0 +1,363 @@
+package app.unchuko.sheet
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.unchuko.data.vault.CookieVault
+import app.unchuko.download.Enqueuer
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.DownloadRequest
+import app.unchuko.engine.EngineFailure
+import app.unchuko.engine.MediaEngine
+import app.unchuko.engine.Selection
+import app.unchuko.engine.TrimRange
+import app.unchuko.engine.extractFirstUrl
+import app.unchuko.engine.formatSize
+import app.unchuko.engine.model.MediaInfo
+import app.unchuko.engine.model.PlaylistEntry
+import app.unchuko.engine.siteDisplayName
+import app.unchuko.engine.siteKey
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+/**
+ * Runs a fetch with the site's cookies (plain-text temp file only for the length of the call), if any.
+ * Does blocking file/crypto work: call it off the main thread.
+ */
+class CookieSource(private val vault: CookieVault, private val tmpDir: File) {
+    suspend fun <T> withCookiesFor(key: String, block: suspend (cookiesPath: String?) -> T): T {
+        val domain = app.unchuko.engine.cookieDomainFor(key, vault.domains()) ?: return block(null)
+        return vault.withCookiesFile(setOf(domain), tmpDir) { block(it.path) }
+    }
+}
+
+class FormatSheetViewModel(
+    private val engine: MediaEngine,
+    private val presets: PresetResolver,
+    private val queue: Enqueuer,
+    private val freeSpace: () -> Long,
+    private val cookies: CookieSource? = null,
+    private val defaultSubtitleLang: suspend () -> String? = { null },
+    private val updateEngine: suspend () -> Unit = {},
+    /** Cold start: the app's background engine init may still be running; fetch waits for it. */
+    private val engineInit: app.unchuko.download.EngineInitializer? = null,
+    /** Vault decryption + temp cookie file + fetch run here (never on the main thread). */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
+    private val _state = MutableStateFlow(SheetState())
+    val state: StateFlow<SheetState> = _state.asStateFlow()
+
+    private var loadedText: String? = null
+    private var url: String? = null
+    private var fetchJob: Job? = null
+
+    /** Pulls the first URL out of [sharedText] and fetches its formats. Repeated calls with the same text are no-ops. */
+    fun load(sharedText: String) {
+        if (sharedText == loadedText) return
+        loadedText = sharedText
+        startFetch()
+    }
+
+    /** Re-fetches the current link ("Try again"). */
+    fun retry() = startFetch()
+
+    /** "Update & retry" for ExtractorOutdated: updates yt-dlp, then re-fetches. */
+    fun updateAndRetry() {
+        fetchJob?.cancel()
+        _state.update { it.copy(loading = true, error = null) }
+        fetchJob = viewModelScope.launch {
+            try {
+                updateEngine()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Update failed: the re-fetch below still reports the real state.
+            }
+            fetch()
+        }
+    }
+
+    private fun startFetch() {
+        fetchJob?.cancel()
+        fetchJob = viewModelScope.launch { fetch() }
+    }
+
+    private suspend fun fetch() {
+        val text = loadedText ?: return
+        val link = extractFirstUrl(text)
+        if (link == null) {
+            _state.value = SheetState(loading = false, error = DownloadErrorKind.Unsupported)
+            return
+        }
+        url = link
+        val key = siteKey(link)
+        val name = siteDisplayName(key)
+        _state.value = SheetState(loading = true, siteKey = key, siteName = name)
+        val info = try {
+            withContext(io) {
+                engineInit?.ensure()
+                cookies?.withCookiesFor(key) { engine.fetchInfo(link, it) } ?: engine.fetchInfo(link, null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: EngineFailure) {
+            _state.update { it.copy(loading = false, error = e.kind) }
+            return
+        } catch (e: Exception) {
+            _state.update { it.copy(loading = false, error = DownloadErrorKind.Unknown) }
+            return
+        }
+        val chips = presets.chipsFor(key)
+        val saved = presets.saved(key)
+        val chip = chips.firstOrNull { it.kind == PresetChip.Kind.MyUsual } ?: chips.first()
+        val wantedSubs = saved?.subtitlesLang ?: defaultSubtitleLang()
+        val subs = wantedSubs?.takeIf { it in info.subtitleLangs }
+        val base = SheetState(
+            loading = false,
+            info = info,
+            presetChips = chips,
+            activeChip = chip,
+            siteKey = key,
+            siteName = name,
+            subtitlesLang = subs,
+        )
+        _state.value = if (info.isPlaylist) {
+            base.copy(playlist = PlaylistState(selected = info.entries.indices.toSet()))
+        } else {
+            recompute(base.copy(selected = rowsFor(chip.selection, info)))
+        }
+    }
+
+    fun toggle(rowKey: String) = _state.update { s ->
+        val selected = if (rowKey in s.selected) s.selected - rowKey else s.selected + rowKey
+        recompute(s.copy(selected = selected, activeChip = null))
+    }
+
+    fun applyPreset(chip: PresetChip) = _state.update { s ->
+        val info = s.info ?: return@update s
+        if (info.isPlaylist) s.copy(activeChip = chip)
+        else recompute(s.copy(selected = rowsFor(chip.selection, info), activeChip = chip))
+    }
+
+    /** null = full video. A range covering the whole duration is stored as null. */
+    fun setTrim(t: TrimRange?) = _state.update { s ->
+        val duration = s.info?.durationSec
+        val normalized = t?.takeUnless { duration != null && it.startSec <= 0 && it.endSec >= duration }
+        recompute(s.copy(trim = normalized))
+    }
+
+    fun setSubtitles(lang: String?) = _state.update { it.copy(subtitlesLang = lang) }
+
+    /** Queues one task per selected row; remembers the choice as the site's preset. */
+    suspend fun download(): List<Long> {
+        val s = _state.value
+        val info = s.info ?: return emptyList()
+        val link = url ?: return emptyList()
+        if (!s.canDownload || s.submitting || info.isPlaylist) return emptyList()
+        val selections = orderedRows(info).filter { it in s.selected }.mapNotNull { selectionFor(it, info) }
+        if (selections.isEmpty()) return emptyList()
+        _state.update { it.copy(submitting = true) }
+        try {
+            val ids = selections.map { sel ->
+                queue.enqueue(info, DownloadRequest(url = link, selection = sel, subtitlesLang = s.subtitlesLang, trim = s.trim, outputDir = ""))
+            }
+            s.siteKey?.let { presets.remember(it, s.activeChip?.selection ?: selections.first(), s.subtitlesLang) }
+            return ids
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            enqueueFailed()
+            return emptyList()
+        } finally {
+            _state.update { it.copy(submitting = false) }
+        }
+    }
+
+    // --- Playlist picker ---
+
+    fun visibleEntries(): List<IndexedValue<PlaylistEntry>> {
+        val s = _state.value
+        val entries = s.info?.entries ?: return emptyList()
+        return entries.withIndex().filter { matches(it.value, s.playlist?.filter ?: PlaylistFilter.All) }
+    }
+
+    fun setPlaylistFilter(filter: PlaylistFilter) = _state.update { s ->
+        s.copy(playlist = s.playlist?.copy(filter = filter))
+    }
+
+    fun togglePlaylistEntry(index: Int) = _state.update { s ->
+        val p = s.playlist ?: return@update s
+        s.copy(playlist = p.copy(selected = if (index in p.selected) p.selected - index else p.selected + index))
+    }
+
+    /** Selects every visible entry, or clears them if all are already selected. */
+    fun selectAllVisible() {
+        val visible = visibleEntries().map { it.index }.toSet()
+        _state.update { s ->
+            val p = s.playlist ?: return@update s
+            val all = p.selected.containsAll(visible)
+            s.copy(playlist = p.copy(selected = if (all) p.selected - visible else p.selected + visible))
+        }
+    }
+
+    /** Number of selected entries that pass the current filter ("Download N videos"). */
+    fun playlistCount(): Int {
+        val selected = _state.value.playlist?.selected ?: return 0
+        return visibleEntries().count { it.index in selected }
+    }
+
+    /** Queues one task per selected (and visible) entry with the current preset; nothing is queued before this. */
+    suspend fun confirmPlaylist(): List<Long> {
+        val s = _state.value
+        val info = s.info ?: return emptyList()
+        val p = s.playlist ?: return emptyList()
+        if (s.submitting) return emptyList()
+        val selection = playlistSelection(s.activeChip?.selection)
+        val chosen = visibleEntries().filter { it.index in p.selected }.map { it.value }
+        _state.update { it.copy(submitting = true) }
+        try {
+            return chosen.map { entry ->
+                val entryInfo = MediaInfo(
+                    url = entry.url, id = "", title = entry.title, uploader = info.uploader, site = info.site,
+                    durationSec = entry.durationSec, thumbnailUrl = null,
+                    videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
+                )
+                queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = ""))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            enqueueFailed()
+            return emptyList()
+        } finally {
+            _state.update { it.copy(submitting = false) }
+        }
+    }
+
+    /** Queueing threw (e.g. database or WorkManager failure): show the error sheet, keep the sheet open. */
+    private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown) }
+
+    // --- Derivations ---
+
+    private fun recompute(s: SheetState): SheetState {
+        val info = s.info ?: return s
+        val n = s.selected.size
+        val summary = when (n) {
+            0 -> "No items selected"
+            1 -> "1 item selected"
+            else -> "$n items selected"
+        }
+        val fraction = trimFraction(s.trim, info.durationSec)
+        val sizes = s.selected.map { rowSize(it, info) }
+        val known = sizes.filterNotNull()
+        val needed = if (known.isEmpty()) null else (known.sum() * fraction).toLong()
+        val free = freeSpace()
+        val fits = needed == null || needed <= free
+        val sizeLine = if (!fits) "Not enough space — needs ${formatSize(needed)}, ${formatFree(free)} free"
+        else "${formatSize(needed)} · ${formatFree(free)} free"
+        return s.copy(summary = summary, sizeLine = sizeLine, canDownload = n > 0 && fits)
+    }
+
+    private fun trimFraction(trim: TrimRange?, duration: Int?): Double {
+        if (trim == null || duration == null || duration <= 0) return 1.0
+        return ((trim.endSec - trim.startSec).toDouble() / duration).coerceIn(0.0, 1.0)
+    }
+
+    companion object {
+        const val MP3_KBPS = 320
+
+        /**
+         * Ruling R15: a preset's concrete format id belongs to one video, so playlist entries only get the
+         * generic form: video/best → Best, any audio → MP3 320.
+         */
+        fun playlistSelection(preset: Selection?): Selection = when (preset) {
+            null, Selection.Best, is Selection.Video -> Selection.Best
+            is Selection.Audio, is Selection.AudioMp3 -> Selection.AudioMp3(MP3_KBPS)
+        }
+
+        /** Display order of rows: videos, audios, MP3. */
+        fun orderedRows(info: MediaInfo): List<String> =
+            info.videoFormats.map { RowKeys.video(it.formatId) } + info.audioFormats.map { RowKeys.audio(it.formatId) } + RowKeys.MP3
+
+        /** MP3 size estimate: 320 kbps × duration. */
+        fun mp3Size(info: MediaInfo): Long? = info.durationSec?.let { it.toLong() * MP3_KBPS * 1000 / 8 }
+
+        fun rowSize(key: String, info: MediaInfo): Long? = when {
+            key == RowKeys.MP3 -> mp3Size(info)
+            key.startsWith("v:") -> info.videoFormats.firstOrNull { RowKeys.video(it.formatId) == key }?.sizeBytes
+            key.startsWith("a:") -> info.audioFormats.firstOrNull { RowKeys.audio(it.formatId) == key }?.sizeBytes
+            else -> null
+        }
+
+        fun selectionFor(key: String, info: MediaInfo): Selection? = when {
+            key == RowKeys.MP3 -> Selection.AudioMp3(MP3_KBPS)
+            key.startsWith("v:") -> info.videoFormats.firstOrNull { RowKeys.video(it.formatId) == key }
+                ?.let { Selection.Video(it.formatId, it.height, it.ext) }
+            key.startsWith("a:") -> info.audioFormats.firstOrNull { RowKeys.audio(it.formatId) == key }
+                ?.let { Selection.Audio(it.formatId, it.ext) }
+            else -> null
+        }
+
+        /** Maps a preset onto this video's rows (format ids differ between videos and sites). */
+        fun rowsFor(selection: Selection, info: MediaInfo): Set<String> {
+            val videos = info.videoFormats
+            val audios = info.audioFormats
+            fun bestVideo() = videos.maxWithOrNull(compareBy({ it.height }, { it.sizeBytes ?: 0L }))
+            fun bestAudio() = audios.maxWithOrNull(compareBy({ it.abrKbps ?: 0 }, { it.sizeBytes ?: 0L }))
+            fun best(): Set<String> = bestVideo()?.let { setOf(RowKeys.video(it.formatId)) }
+                ?: bestAudio()?.let { setOf(RowKeys.audio(it.formatId)) }
+                ?: setOf(RowKeys.MP3)
+            return when (selection) {
+                Selection.Best -> best()
+                is Selection.AudioMp3 -> setOf(RowKeys.MP3)
+                is Selection.Video -> {
+                    val match = videos.firstOrNull { it.formatId == selection.formatId && it.height == selection.height }
+                        ?: videos.firstOrNull { it.height == selection.height && it.ext == selection.ext }
+                        ?: videos.firstOrNull { it.height == selection.height }
+                        ?: videos.filter { it.height < selection.height }.maxByOrNull { it.height }
+                    match?.let { setOf(RowKeys.video(it.formatId)) } ?: best()
+                }
+                is Selection.Audio -> {
+                    val match = audios.firstOrNull { it.formatId == selection.formatId && it.ext == selection.ext }
+                        ?: audios.filter { it.ext == selection.ext }.maxByOrNull { it.abrKbps ?: 0 }
+                        ?: bestAudio()
+                    match?.let { setOf(RowKeys.audio(it.formatId)) } ?: setOf(RowKeys.MP3)
+                }
+            }
+        }
+
+        fun matches(entry: PlaylistEntry, filter: PlaylistFilter): Boolean = when (filter) {
+            PlaylistFilter.All -> true
+            PlaylistFilter.Short -> entry.durationSec?.let { it < 600 } ?: false
+            PlaylistFilter.Long -> entry.durationSec?.let { it >= 600 } ?: false
+        }
+
+        /** Free space without the "~": "41 GB", "3.5 GB", "100 MB". */
+        fun formatFree(bytes: Long): String {
+            val gib = 1024.0 * 1024 * 1024
+            val mib = 1024.0 * 1024
+            return when {
+                bytes >= 10 * gib -> "${(bytes / gib).toLong()} GB"
+                bytes >= gib -> String.format(Locale.ROOT, "%.1f GB", bytes / gib)
+                else -> "${Math.round(bytes / mib)} MB"
+            }
+        }
+
+        /** Seconds as m:ss (or h:mm:ss). */
+        fun mss(sec: Int): String {
+            val h = sec / 3600
+            val m = (sec % 3600) / 60
+            val s = sec % 60
+            return if (h > 0) "%d:%02d:%02d".format(Locale.ROOT, h, m, s) else "%d:%02d".format(Locale.ROOT, m, s)
+        }
+    }
+}

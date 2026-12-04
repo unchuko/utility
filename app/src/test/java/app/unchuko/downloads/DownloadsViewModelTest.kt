@@ -1,0 +1,116 @@
+package app.unchuko.downloads
+
+import app.unchuko.data.entities.DownloadTask
+import app.unchuko.data.entities.TaskState
+import app.unchuko.data.settings.DownloadSettings
+import app.unchuko.design.components.ItemState
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.UpdateOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DownloadsViewModelTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private fun task(id: Long, state: TaskState, errorKind: String? = null) = DownloadTask(
+        id = id,
+        url = "https://youtu.be/$id",
+        title = "Video $id",
+        site = "youtube.com",
+        thumbnailUrl = null,
+        requestJson = "{}",
+        state = state,
+        errorKind = errorKind,
+        createdAt = 100 - id,
+    )
+
+    @Test
+    fun groupsTasksIntoSections() = runTest {
+        val tasks = MutableStateFlow(
+            listOf(
+                task(1, TaskState.Running),
+                task(2, TaskState.Queued),
+                task(3, TaskState.Paused),
+                task(4, TaskState.Failed, DownloadErrorKind.NeedsLogin.name),
+                task(5, TaskState.Done),
+            )
+        )
+        val vm = DownloadsViewModel(
+            tasks = tasks,
+            settings = flowOf(DownloadSettings(wifiOnly = true)),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { DeviceStorage(usedBytes = 10, totalBytes = 100) },
+            actions = NoopActions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} } // WhileSubscribed: needs a collector
+
+        val s = vm.state.value
+        assertEquals(listOf(1L, 2L, 3L), s.inProgress.map { it.id })
+        assertEquals(listOf(ItemState.Downloading, ItemState.Queued, ItemState.Paused), s.inProgress.map { it.state })
+        assertEquals(listOf(4L), s.attention.map { it.id })
+        assertEquals(DownloadErrorKind.NeedsLogin, s.attention.single().errorKind)
+        assertEquals(listOf(5L), s.completed.map { it.id })
+        assertEquals(true, s.wifiOnly)
+
+        tasks.value = listOf(task(1, TaskState.Done))
+        assertEquals(emptyList<Long>(), vm.state.value.inProgress.map { it.id })
+        assertEquals(listOf(1L), vm.state.value.completed.map { it.id })
+    }
+
+    private object NoopActions : DownloadActions {
+        override suspend fun pause(id: Long) {}
+        override suspend fun resume(id: Long) {}
+        override suspend fun retry(id: Long) {}
+        override suspend fun cancel(id: Long) {}
+        override suspend fun pauseAll() {}
+        override suspend fun updateEngine(): UpdateOutcome = UpdateOutcome.UpToDate
+        override suspend fun setWifiOnly(on: Boolean) {}
+        override suspend fun setWhileCharging(on: Boolean) {}
+    }
+
+    @Test
+    fun toggleWifiOnlyUsesStoredValueWithoutSubscriber() = runTest {
+        val stored = MutableStateFlow(DownloadSettings(wifiOnly = true, whileChargingOnly = true))
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun setWifiOnly(on: Boolean) {
+                stored.value = stored.value.copy(wifiOnly = on)
+            }
+            override suspend fun setWhileCharging(on: Boolean) {
+                stored.value = stored.value.copy(whileChargingOnly = on)
+            }
+        }
+        val vm = DownloadsViewModel(
+            tasks = flowOf(emptyList()),
+            settings = stored,
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { DeviceStorage(0, 1) },
+            actions = actions,
+        )
+        // No state collector: vm.state.value is the default, not the stored settings.
+
+        vm.toggleWifiOnly()
+        assertEquals(false, stored.value.wifiOnly)
+        vm.toggleWifiOnly()
+        assertEquals(true, stored.value.wifiOnly)
+
+        vm.toggleWhileCharging()
+        assertEquals(false, stored.value.whileChargingOnly)
+    }
+}

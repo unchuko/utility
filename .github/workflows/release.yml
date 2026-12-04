@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Decode keystore
+        env:
+          UNCHUKO_KEYSTORE_B64: ${{ secrets.UNCHUKO_KEYSTORE_B64 }}
+        run: |
+          echo "$UNCHUKO_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/unchuko.jks"
+          echo "UNCHUKO_KEYSTORE_FILE=$RUNNER_TEMP/unchuko.jks" >> $GITHUB_ENV
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Build release APKs
+        env:
+          UNCHUKO_KEYSTORE_FILE: ${{ env.UNCHUKO_KEYSTORE_FILE }}
+          UNCHUKO_KEYSTORE_PASSWORD: ${{ secrets.UNCHUKO_KEYSTORE_PASSWORD }}
+          UNCHUKO_KEY_ALIAS: ${{ secrets.UNCHUKO_KEY_ALIAS }}
+          UNCHUKO_KEY_PASSWORD: ${{ secrets.UNCHUKO_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Compute SHA256 checksums
+        run: |
+          cd app/build/outputs/apk/release
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          gh release create "$TAG_NAME" \
+            --title "$TAG_NAME" \
+            --notes "Release $TAG_NAME" \
+            app/build/outputs/apk/release/*.apk \
+            app/build/outputs/apk/release/SHA256SUMS.txt

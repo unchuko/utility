@@ -1,0 +1,486 @@
+package app.unchuko.download
+
+import android.app.Application
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.WorkManager
+import androidx.work.testing.SynchronousExecutor
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
+import androidx.work.workDataOf
+import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.TaskDao
+import app.unchuko.data.database.UnchukoDatabase
+import app.unchuko.data.entities.DownloadTask
+import app.unchuko.data.entities.MediaKind
+import app.unchuko.data.entities.TaskState
+import app.unchuko.data.settings.DownloadSettings
+import app.unchuko.data.vault.CookieVault
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.DownloadRequest
+import app.unchuko.engine.EngineFailure
+import app.unchuko.engine.FakeMediaEngine
+import app.unchuko.engine.MediaEngine
+import app.unchuko.engine.Selection
+import app.unchuko.engine.model.MediaInfo
+import app.unchuko.engine.siteDisplayName
+import app.unchuko.engine.siteKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], application = Application::class)
+class DownloadWorkerTest {
+    private lateinit var context: Context
+    private lateinit var database: UnchukoDatabase
+    private lateinit var taskDao: TaskDao
+    private lateinit var libraryDao: LibraryDao
+    private lateinit var engine: FakeMediaEngine
+    private lateinit var vault: CookieVault
+    private lateinit var settingsFlow: MutableStateFlow<DownloadSettings>
+    private lateinit var publisher: FakePublisher
+    private lateinit var root: File
+    private lateinit var stagingRoot: File
+    private lateinit var cookiesTmpDir: File
+    private lateinit var deps: DownloadDeps
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        database = Room.inMemoryDatabaseBuilder(context, UnchukoDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        taskDao = database.taskDao()
+        libraryDao = database.libraryDao()
+        engine = FakeMediaEngine()
+
+        root = File(context.cacheDir, "dl-test").apply { deleteRecursively(); mkdirs() }
+        stagingRoot = File(root, "staging").apply { mkdirs() }
+        cookiesTmpDir = File(root, "cookies-tmp").apply { mkdirs() }
+        vault = CookieVault(File(root, "vault"), TestKeyProvider())
+        settingsFlow = MutableStateFlow(DownloadSettings())
+        publisher = FakePublisher()
+
+        deps = DownloadDeps(
+            taskDao = taskDao,
+            libraryDao = libraryDao,
+            engine = engine,
+            engineInit = EngineInitializer(engine),
+            vault = vault,
+            publisher = publisher,
+            stagingRoot = stagingRoot,
+            cookiesTmpDir = cookiesTmpDir,
+        )
+    }
+
+    @After
+    fun teardown() {
+        database.close()
+        root.deleteRecursively()
+    }
+
+    private fun createWorker(taskId: Long): DownloadWorker =
+        TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { deps })
+            .build()
+
+    private suspend fun insertTask(
+        url: String,
+        site: String,
+        title: String = "Test Video",
+        selection: Selection = Selection.Best,
+    ): Long {
+        val request = DownloadRequest(url = url, selection = selection, outputDir = "/ignored")
+        return taskDao.insert(
+            DownloadTask(
+                url = url,
+                title = title,
+                site = site,
+                thumbnailUrl = "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                requestJson = Json.encodeToString(DownloadRequest.serializer(), request),
+                state = TaskState.Queued,
+                createdAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    private fun stagedFile(taskId: Long, name: String): File {
+        val dir = File(stagingRoot, taskId.toString()).apply { mkdirs() }
+        return File(dir, name).apply { writeText("fake media bytes") }
+    }
+
+    @Test
+    fun successInsertsLibraryItemAndMarksDone() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val staged = stagedFile(taskId, "Test Video [abc].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        val result = createWorker(taskId).doWork()
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        assertEquals(1f, task.progress)
+        val item = assertNotNull(libraryDao.byId(assertNotNull(task.libraryItemId)))
+        assertEquals("Test Video", item.title)
+        assertEquals("abc", item.mediaId)
+        assertEquals("youtube.com", item.site)
+        assertEquals(MediaKind.Video, item.kind)
+        assertEquals("Best · MP4", item.formatLabel)
+        assertEquals(publisher.nextResult, item.contentUri)
+        assertEquals(listOf(PublishCall(staged, MediaKind.Video, false)), publisher.publishCalls)
+        // Engine wrote into the stable per-task staging dir.
+        assertEquals(File(stagingRoot, taskId.toString()).absolutePath, engine.downloadCalls.single().request.outputDir)
+    }
+
+    @Test
+    fun subtitleSidecarMovedAndServed() = runTest {
+        val subsDir = File(root, "subs")
+        val subtitles = SubtitleStore(subsDir)
+        val subDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher,
+            stagingRoot, cookiesTmpDir, subtitles,
+        )
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val staged = stagedFile(taskId, "Test Video [abc].mp4")
+        File(staged.parentFile, "Test Video [abc].en.vtt").writeText("WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { subDeps })
+            .build()
+            .doWork()
+
+        val itemId = assertNotNull(taskDao.byId(taskId)?.libraryItemId)
+        assertTrue(File(subsDir, "$itemId.en.vtt").isFile)
+        assertEquals(listOf("en"), subtitles.languages(itemId))
+
+        val handler = app.unchuko.player.MediaPathHandler(
+            context.contentResolver, { libraryDao.byId(it) }, File(root, "hidden"), subsDir,
+        )
+        val response = handler.handleSubtitle("$itemId/en")
+        assertEquals(200, response.statusCode)
+        assertEquals("text/vtt", response.mimeType)
+        assertTrue(response.data.use { it.readBytes() }.decodeToString().contains("Hello"))
+        assertEquals(404, handler.handleSubtitle("$itemId/../../hidden").statusCode)
+        assertEquals(404, handler.handleSubtitle("${itemId + 99}/en").statusCode)
+
+        subtitles.delete(itemId)
+        assertTrue(subtitles.languages(itemId).isEmpty())
+    }
+
+    @Test
+    fun needsLoginMarksFailedWithKind() = runTest {
+        val taskId = insertTask("https://instagram.com/p/abc", "instagram.com", title = "Test Post")
+        engine.enqueueDownloadResult(
+            Result.failure(EngineFailure(DownloadErrorKind.NeedsLogin, "Sign in to confirm"))
+        )
+
+        val result = createWorker(taskId).doWork()
+
+        assertEquals(ListenableWorker.Result.failure(), result)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Failed, task.state)
+        assertEquals("NeedsLogin", task.errorKind)
+        assertEquals("Instagram needs sign-in — tap to fix", task.statusLine)
+        assertTrue(publisher.publishCalls.isEmpty())
+    }
+
+    @Test
+    fun networkErrorRetries() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=xyz", "youtube.com")
+        engine.enqueueDownloadResult(
+            Result.failure(EngineFailure(DownloadErrorKind.Network, "Network is unreachable"))
+        )
+
+        val result = createWorker(taskId).doWork()
+
+        assertEquals(ListenableWorker.Result.retry(), result)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state)
+        assertNull(task.errorKind)
+        assertEquals("Connection lost — will retry", task.statusLine)
+    }
+
+    @Test
+    fun finalNetworkFailureSaysTapToRetry() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=xyz", "youtube.com")
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Network, "Timed out")))
+        val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { deps })
+            .setRunAttemptCount(DownloadWorker.MAX_NETWORK_ATTEMPTS - 1)
+            .build()
+
+        assertEquals(ListenableWorker.Result.failure(), worker.doWork())
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Failed, task.state)
+        assertEquals("Connection lost — tap to retry", task.statusLine)
+    }
+
+    @Test
+    fun pausedBeforeStartIsNotOverwritten() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val queuedSnapshot = assertNotNull(taskDao.byId(taskId))
+        // The user pauses after the worker read the row but before it marks it Running.
+        taskDao.update(queuedSnapshot.copy(state = TaskState.Paused, statusLine = "Paused"))
+        var first = true
+        val racingDao = object : app.unchuko.data.dao.TaskDao by taskDao {
+            override suspend fun byId(id: Long): DownloadTask? =
+                if (first) { first = false; queuedSnapshot } else taskDao.byId(id)
+        }
+        val racingDeps = DownloadDeps(
+            racingDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+        )
+        val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { racingDeps })
+            .build()
+
+        worker.doWork()
+
+        assertEquals(TaskState.Paused, assertNotNull(taskDao.byId(taskId)).state)
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun onlyTwoDownloadsRunConcurrently() = runTest {
+        val active = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxActive = java.util.concurrent.atomic.AtomicInteger(0)
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowEngine = object : MediaEngine by engine {
+            override suspend fun download(
+                taskKey: String,
+                request: DownloadRequest,
+                onProgress: (Float, String) -> Unit,
+            ): Result<String> {
+                val now = active.incrementAndGet()
+                maxActive.updateAndGet { maxOf(it, now) }
+                try {
+                    gate.await()
+                } finally {
+                    active.decrementAndGet()
+                }
+                return Result.failure(EngineFailure(DownloadErrorKind.Unknown, "done"))
+            }
+        }
+        val sharedDeps = DownloadDeps(
+            taskDao, libraryDao, slowEngine, EngineInitializer(slowEngine), vault, publisher, stagingRoot, cookiesTmpDir,
+        )
+        val ids = (1..3).map { insertTask("https://youtube.com/watch?v=$it", "youtube.com", title = "T$it") }
+        val jobs = ids.map { id ->
+            val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
+                .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to id))
+                .setWorkerFactory(DownloadWorkerFactory { sharedDeps })
+                .build()
+            backgroundScope.launch(kotlinx.coroutines.Dispatchers.Default) { worker.doWork() }
+        }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(10_000) {
+                while (active.get() < 2 || taskDao.observeAll().first().none { it.statusLine == "Waiting" }) {
+                    kotlinx.coroutines.delay(20)
+                }
+                kotlinx.coroutines.delay(200) // give a third download the chance to (wrongly) start
+            }
+        }
+        assertEquals(2, active.get())
+        val waiting = taskDao.observeAll().first().single { it.statusLine == "Waiting" }
+        assertEquals(TaskState.Queued, waiting.state)
+
+        gate.complete(Unit)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(10_000) { jobs.forEach { it.join() } }
+        }
+        assertEquals(2, maxActive.get())
+        assertTrue(taskDao.observeAll().first().all { it.state == TaskState.Failed })
+    }
+
+    @Test
+    fun waitingWorkerRunsInForeground() = runTest {
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val real = kotlinx.coroutines.sync.Semaphore(2)
+        val slots = object : kotlinx.coroutines.sync.Semaphore by real {
+            override suspend fun acquire() {
+                events += "acquire"
+                real.acquire()
+            }
+        }
+        val recordingDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            downloadSlots = slots,
+            foreground = { info ->
+                events += "fg:" + info.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)
+            },
+        )
+        repeat(2) { real.acquire() } // both slots busy
+        val taskId = insertTask("https://youtube.com/watch?v=w", "youtube.com")
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, "done")))
+        val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { recordingDeps })
+            .build()
+        val job = backgroundScope.launch(kotlinx.coroutines.Dispatchers.Default) { worker.doWork() }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(10_000) { while ("acquire" !in events) kotlinx.coroutines.delay(10) }
+        }
+        assertEquals(listOf("fg:Waiting for a free slot", "acquire"), events.toList())
+
+        real.release()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            kotlinx.coroutines.withTimeout(10_000) { job.join() }
+        }
+        assertEquals("fg:Starting…", events[2])
+    }
+
+    @Test
+    fun rerunReusesSameRequestAndContinues() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=big", "youtube.com", title = "Big Video")
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Network, "Timed out")))
+        assertEquals(ListenableWorker.Result.retry(), createWorker(taskId).doWork())
+
+        val staged = stagedFile(taskId, "Big Video [big].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val calls = engine.downloadCalls
+        assertEquals(2, calls.size)
+        assertEquals(calls[0].ytDlpArgs, calls[1].ytDlpArgs)
+        assertTrue("--continue" in calls[0].ytDlpArgs)
+        assertTrue("--continue" in calls[1].ytDlpArgs)
+    }
+
+    @Test
+    fun cookiesFileDeletedAfterRun() = runTest {
+        vault.put("youtube.com", ".youtube.com\tTRUE\t/\tTRUE\t0\tCONSENT\tYES+1")
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val staged = stagedFile(taskId, "Test Video [abc].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        createWorker(taskId).doWork()
+
+        val path = assertNotNull(engine.downloadCalls.single().cookiesPath)
+        assertTrue(path.startsWith(cookiesTmpDir.absolutePath))
+        assertFalse(File(path).exists())
+    }
+
+    @Test
+    fun userPauseDuringDownloadIsNotFailure() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        // Engine whose process gets killed by a user pause: queue flips the row to Paused first,
+        // then the engine returns the failure from the destroyed yt-dlp process.
+        val pausingEngine = object : MediaEngine by engine {
+            override suspend fun download(
+                taskKey: String,
+                request: DownloadRequest,
+                onProgress: (Float, String) -> Unit,
+            ): Result<String> {
+                val result = engine.download(taskKey, request, onProgress)
+                taskDao.update(taskDao.byId(taskId)!!.copy(state = TaskState.Paused, statusLine = "Paused"))
+                return result
+            }
+        }
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, "process destroyed")))
+        val pausingDeps = DownloadDeps(
+            taskDao, libraryDao, pausingEngine, EngineInitializer(pausingEngine), vault, publisher,
+            stagingRoot, cookiesTmpDir,
+        )
+        val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { pausingDeps })
+            .build()
+
+        worker.doWork()
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Paused, task.state)
+        assertNull(task.errorKind)
+        assertEquals("Paused", task.statusLine)
+    }
+
+    /** Same shape MediaInfoParser produces: `site` is the display name ("YouTube"), not the key. */
+    private fun parserShapedInfo(url: String) = MediaInfo(
+        url = url, id = "x", title = "Test Video", uploader = null,
+        site = siteDisplayName(siteKey(url)), durationSec = 10, thumbnailUrl = null,
+        videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
+    )
+
+    /** Test WorkManager; the real worker never runs through it, we only inspect scheduled requests. */
+    private fun initTestWorkManager() = WorkManagerTestInitHelper.initializeTestWorkManager(
+        context,
+        Configuration.Builder()
+            .setExecutor(SynchronousExecutor())
+            .setWorkerFactory(DownloadWorkerFactory { error("not run via WorkManager in these tests") })
+            .build(),
+    )
+
+    @Test
+    fun enqueueStoresSiteKeyAndCookiesApply() = runTest {
+        initTestWorkManager()
+        vault.put("youtube.com", ".youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsecret")
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://www.youtube.com/watch?v=x")
+        assertEquals("YouTube", info.site)
+
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        assertEquals("youtube.com", taskDao.byId(taskId)?.site)
+
+        val staged = stagedFile(taskId, "Test Video [x].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        assertNotNull(engine.downloadCalls.single().cookiesPath)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals("youtube.com", task.site)
+        assertEquals("youtube.com", libraryDao.byId(assertNotNull(task.libraryItemId))?.site)
+    }
+
+    @Test
+    fun staleCookieTempFilesWipedOnStart() {
+        val tmp = File(root, "cookies-tmp-start").apply { mkdirs() }
+        File(tmp, "cookies-123.txt").writeText("# Netscape HTTP Cookie File\nsecret")
+        File(tmp, "nested").mkdirs()
+        File(tmp, "nested/cookies-9.txt").writeText("secret")
+
+        CookieTmp.wipe(tmp)
+
+        assertTrue(tmp.listFiles().isNullOrEmpty())
+        CookieTmp.wipe(File(root, "does-not-exist")) // no-op, must not throw
+    }
+
+    @Test
+    fun wifiOnlySetsUnmeteredConstraint() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = false)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://youtube.com/watch?v=abc")
+
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+
+        val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("download-$taskId").get()
+        val constraints = infos.single().constraints
+        assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
+        assertFalse(constraints.requiresCharging())
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
+    }
+}

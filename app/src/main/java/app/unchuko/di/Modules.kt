@@ -1,0 +1,146 @@
+package app.unchuko.di
+
+import androidx.room.Room
+import app.unchuko.data.database.UnchukoDatabase
+import app.unchuko.data.settings.SettingsStore
+import app.unchuko.data.vault.AndroidKeystoreKeyProvider
+import app.unchuko.data.vault.CookieVault
+import app.unchuko.download.DownloadDeps
+import app.unchuko.download.DownloadPaths
+import app.unchuko.download.DownloadQueue
+import app.unchuko.download.EngineInitializer
+import app.unchuko.download.Enqueuer
+import app.unchuko.download.HiddenStore
+import app.unchuko.download.SubtitleStore
+import app.unchuko.download.MediaStorePublisher
+import app.unchuko.download.Publisher
+import app.unchuko.engine.GitHubReleaseDownloader
+import app.unchuko.engine.MediaEngine
+import app.unchuko.engine.YtDlpEngine
+import app.unchuko.engine.YtDlpUpdater
+import app.unchuko.sheet.CookieSource
+import app.unchuko.sheet.FormatSheetViewModel
+import app.unchuko.sheet.PresetResolver
+import android.os.StatFs
+import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.TaskDao
+import app.unchuko.data.entities.MediaKind
+import app.unchuko.downloads.DownloadsViewModel
+import app.unchuko.downloads.QueueDownloadActions
+import app.unchuko.downloads.externalDeviceStorage
+import app.unchuko.home.AndroidClipboardSource
+import app.unchuko.home.ClipboardWatcher
+import app.unchuko.home.HomeViewModel
+import app.unchuko.library.AndroidLibraryFileOps
+import app.unchuko.library.LibraryViewModel
+import app.unchuko.player.MediaControllerConnector
+import app.unchuko.player.PlayerController
+import app.unchuko.lock.LockController
+import app.unchuko.BuildConfig
+import app.unchuko.appearance.AppearanceViewModel
+import app.unchuko.appearance.PackageManagerIconSwitcher
+import app.unchuko.settings.HiddenItemsViewModel
+import app.unchuko.settings.ItemUnhider
+import app.unchuko.settings.YtDlpStatus
+import app.unchuko.update.UpdateChecker
+import app.unchuko.update.updateCheckerClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+import java.io.File
+
+val appModule = module {
+    // Engine
+    single<MediaEngine> { YtDlpEngine(androidContext()) }
+    single { EngineInitializer(get()) }
+    single { YtDlpUpdater(androidContext(), GitHubReleaseDownloader(GitHubReleaseDownloader.createDefaultClient())) }
+
+    // Data
+    single { Room.databaseBuilder(androidContext(), UnchukoDatabase::class.java, "unchuko.db").build() }
+    single { get<UnchukoDatabase>().libraryDao() }
+    single { get<UnchukoDatabase>().taskDao() }
+    single { get<UnchukoDatabase>().presetDao() }
+    single { get<UnchukoDatabase>().siteDao() }
+    single { CookieVault(File(androidContext().filesDir, "vault"), AndroidKeystoreKeyProvider()) }
+    single { SettingsStore(androidContext()) }
+    // App lock state lives for the process (cold start = locked); shared by every activity.
+    single { LockController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
+
+    // Downloads
+    single<Publisher> { MediaStorePublisher(androidContext()) }
+    single { HiddenStore(androidContext(), get()) }
+    single { SubtitleStore(DownloadPaths.subsDir(androidContext())) }
+    single { DownloadQueue(androidContext(), get(), get<SettingsStore>().downloads, get()) }
+    single<Enqueuer> { get<DownloadQueue>() }
+
+    // Format sheet
+    single { PresetResolver(get()) }
+    viewModel {
+        val context = androidContext()
+        val settings = get<SettingsStore>()
+        val updater = get<YtDlpUpdater>()
+        FormatSheetViewModel(
+            engine = get(),
+            presets = get(),
+            queue = get(),
+            // Staging (where yt-dlp writes first) lives in filesDir; MediaStore is on the same volume.
+            freeSpace = { StatFs(context.filesDir.path).availableBytes },
+            cookies = CookieSource(get(), DownloadPaths.cookiesTmp(context)),
+            defaultSubtitleLang = { settings.downloads.first().defaultSubtitleLang },
+            updateEngine = { updater.updateIfNewer() },
+            engineInit = get(),
+        )
+    }
+    single {
+        DownloadDeps(
+            taskDao = get(),
+            libraryDao = get(),
+            engine = get(),
+            engineInit = get(),
+            vault = get(),
+            publisher = get(),
+            stagingRoot = DownloadPaths.stagingRoot(androidContext()),
+            cookiesTmpDir = DownloadPaths.cookiesTmp(androidContext()),
+            subtitles = get(),
+        )
+    }
+
+    // Players: Media3 controller for music / background audio (one connection per process)
+    single { PlayerController(get(), MediaControllerConnector(androidContext())) }
+
+    // App shell screens
+    single { ClipboardWatcher(AndroidClipboardSource(androidContext())) } // offered-set lives for the process
+    viewModel { HomeViewModel(get(), get()) }
+    viewModel {
+        val tasks = get<TaskDao>()
+        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get())) { tasks.deleteDoneForItem(it) }
+    }
+    viewModel {
+        val library = get<LibraryDao>()
+        DownloadsViewModel(
+            tasks = get<TaskDao>().observeVisible(),
+            settings = get<SettingsStore>().downloads,
+            videoBytes = library.observeTotalSize(MediaKind.Video),
+            musicBytes = library.observeTotalSize(MediaKind.Audio),
+            deviceStorage = ::externalDeviceStorage,
+            actions = QueueDownloadActions(get(), get(), get()),
+        )
+    }
+
+    // Settings (Task 13)
+    single { YtDlpStatus() }
+    single { UpdateChecker(updateCheckerClient(), BuildConfig.VERSION_NAME) }
+    viewModel {
+        val store = get<SettingsStore>()
+        AppearanceViewModel(store.theme, { store.updateTheme(it) }, PackageManagerIconSwitcher(androidContext()))
+    }
+    viewModel {
+        val library = get<LibraryDao>()
+        val unhider = ItemUnhider(get<HiddenStore>()) { library.update(it) }
+        HiddenItemsViewModel(get<SettingsStore>().lock, library.observeHidden(), unhider::unhide)
+    }
+}

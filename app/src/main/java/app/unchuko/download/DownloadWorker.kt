@@ -1,0 +1,255 @@
+package app.unchuko.download
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import app.unchuko.data.entities.DownloadTask
+import app.unchuko.data.entities.LibraryItem
+import app.unchuko.data.entities.TaskState
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.DownloadRequest
+import app.unchuko.engine.EngineFailure
+import app.unchuko.engine.Selection
+import app.unchuko.engine.siteDisplayName
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.IOException
+
+/**
+ * Downloads one [DownloadTask] (input key [KEY_TASK_ID]); unique work name [uniqueName].
+ *
+ * User pause/cancel is not a failure: [DownloadQueue] flips the task to Paused (or deletes it)
+ * before stopping the work, and every exit path here re-reads the task and leaves it alone if so.
+ */
+class DownloadWorker(
+    context: Context,
+    params: WorkerParameters,
+    private val deps: DownloadDeps,
+) : CoroutineWorker(context, params) {
+
+    private val notifications = DownloadNotifications(applicationContext)
+
+    private data class Progress(val fraction: Float, val line: String)
+
+    override suspend fun doWork(): Result {
+        val taskId = inputData.getLong(KEY_TASK_ID, -1L)
+        if (taskId < 0) return Result.failure()
+        val task = deps.taskDao.byId(taskId) ?: return Result.success() // cancelled before we ran
+        if (task.state == TaskState.Paused || task.state == TaskState.Done) return Result.success()
+
+        val stored = try {
+            Json.decodeFromString(DownloadRequest.serializer(), task.requestJson)
+        } catch (e: IllegalArgumentException) { // SerializationException is a subclass
+            return markFailed(task, DownloadErrorKind.Unknown)
+        }
+        // Stable staging dir + no cookies path => identical yt-dlp args on every re-run, so --continue resumes.
+        val stagingDir = DownloadPaths.stagingDir(deps.stagingRoot, taskId).apply { mkdirs() }
+        val request = stored.copy(outputDir = stagingDir.absolutePath, cookiesPath = null)
+
+        // Ruling R31: at most MAX_CONCURRENT downloads; the rest stay Queued ("Waiting").
+        // R35: a waiting worker runs in the foreground (silent notification) so the system doesn't stop it.
+        if (!deps.downloadSlots.tryAcquire()) {
+            deps.taskDao.setProgress(taskId, task.progress, WAITING)
+            showForeground(task.id, notifications.waiting(task.id, task.title))
+            deps.downloadSlots.acquire()
+        }
+        try {
+            return runWithSlot(taskId, stored, request)
+        } finally {
+            deps.downloadSlots.release()
+        }
+    }
+
+    private suspend fun runWithSlot(taskId: Long, stored: DownloadRequest, request: DownloadRequest): Result {
+        // Conditional: a pause/cancel that landed since we read the row wins (0 rows → don't run).
+        if (deps.taskDao.markRunningIfQueued(taskId) == 0) return Result.success()
+        var running = deps.taskDao.byId(taskId) ?: return cleanupRemoved(taskId)
+        if (running.statusLine == WAITING) {
+            deps.taskDao.setProgress(taskId, running.progress, STARTING)
+            running = running.copy(statusLine = STARTING)
+        }
+        showProgress(running, running.progress, running.statusLine)
+
+        val outcome: kotlin.Result<String> = try {
+            download(running, request)
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { onStopped(taskId) }
+            throw e
+        } catch (e: Exception) {
+            kotlin.Result.failure(e)
+        }
+
+        return outcome.fold(
+            onSuccess = { path ->
+                try {
+                    complete(taskId, stored.selection, File(path))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(taskId, e)
+                }
+            },
+            onFailure = { fail(taskId, it) },
+        )
+    }
+
+    /** Runs the engine; the progress callback only stores the latest value, a ticker persists it. */
+    private suspend fun download(task: DownloadTask, request: DownloadRequest): kotlin.Result<String> =
+        coroutineScope {
+            deps.engineInit.ensure()
+            val latest = MutableStateFlow<Progress?>(null)
+            val ticker = launch {
+                latest.filterNotNull().collect { p ->
+                    deps.taskDao.setProgress(task.id, p.fraction, p.line)
+                    showProgress(task, p.fraction, p.line)
+                    delay(PROGRESS_INTERVAL_MS) // StateFlow conflates: at most one write per interval
+                }
+            }
+            val onProgress: (Float, String) -> Unit = { f, line -> latest.value = Progress(f, line) }
+            val key = taskKey(task.id)
+            try {
+                val cookieDomain = app.unchuko.engine.cookieDomainFor(task.site, deps.vault.domains())
+                if (cookieDomain != null) {
+                    deps.vault.withCookiesFile(setOf(cookieDomain), deps.cookiesTmpDir) { cookies ->
+                        deps.engine.download(key, request.copy(cookiesPath = cookies.absolutePath), onProgress)
+                    }
+                } else {
+                    deps.engine.download(key, request, onProgress)
+                }
+            } finally {
+                ticker.cancel()
+            }
+        }
+
+    private suspend fun complete(taskId: Long, selection: Selection, file: File): Result {
+        val current = deps.taskDao.byId(taskId) ?: return cleanupRemoved(taskId)
+        if (current.state == TaskState.Paused) return Result.success()
+
+        val kind = LibraryMapping.kindOf(selection)
+        val sizeBytes = file.length()
+        val formatLabel = LibraryMapping.formatLabel(selection, file)
+        val mediaId = LibraryMapping.mediaId(file) ?: current.url
+        val contentUri = deps.publisher.publish(file, kind, hidden = false)
+
+        val itemId = deps.libraryDao.insert(
+            LibraryItem(
+                sourceUrl = current.url,
+                mediaId = mediaId,
+                title = current.title,
+                uploader = null,
+                site = current.site,
+                kind = kind,
+                contentUri = contentUri,
+                thumbnailUri = current.thumbnailUrl,
+                durationSec = null,
+                sizeBytes = sizeBytes,
+                formatLabel = formatLabel,
+                addedAt = System.currentTimeMillis(),
+            )
+        )
+        deps.taskDao.update(
+            current.copy(
+                state = TaskState.Done,
+                progress = 1f,
+                statusLine = SAVED,
+                errorKind = null,
+                libraryItemId = itemId,
+            )
+        )
+        // Ruling R24: keep VTT sidecars for the HTML player (before the staging dir goes away).
+        try {
+            deps.subtitles?.moveFromStaging(file, itemId)
+        } catch (e: IOException) {
+            // Subtitles are optional; the download itself succeeded.
+        }
+        DownloadPaths.stagingDir(deps.stagingRoot, taskId).deleteRecursively()
+        notifications.postSaved(taskId, current.title)
+        return Result.success()
+    }
+
+    private suspend fun fail(taskId: Long, error: Throwable): Result {
+        val current = deps.taskDao.byId(taskId) ?: return cleanupRemoved(taskId)
+        if (current.state == TaskState.Paused || isStopped) {
+            if (current.state == TaskState.Paused) deps.taskDao.update(current.copy(statusLine = PAUSED))
+            return Result.success()
+        }
+        val kind = when {
+            error is EngineFailure -> error.kind
+            error is IOException && error.message.orEmpty().let { "ENOSPC" in it || "No space" in it } ->
+                DownloadErrorKind.NoSpace
+            else -> DownloadErrorKind.Unknown
+        }
+        if (kind == DownloadErrorKind.Network && runAttemptCount + 1 < MAX_NETWORK_ATTEMPTS) {
+            deps.taskDao.update(
+                current.copy(
+                    state = TaskState.Queued,
+                    errorKind = null,
+                    statusLine = ErrorCopy.statusLine(kind, siteDisplayName(current.site)),
+                )
+            )
+            return Result.retry()
+        }
+        // NeedsLogin, Unsupported and the rest are never retried automatically.
+        return markFailed(current, kind)
+    }
+
+    private suspend fun markFailed(task: DownloadTask, kind: DownloadErrorKind): Result {
+        deps.taskDao.update(
+            task.copy(
+                state = TaskState.Failed,
+                errorKind = kind.name,
+                statusLine = ErrorCopy.finalStatusLine(kind, siteDisplayName(task.site)),
+            )
+        )
+        return Result.failure()
+    }
+
+    /** System stop (constraints lost, quota) or user pause/cancel. */
+    private suspend fun onStopped(taskId: Long) {
+        deps.engine.cancel(taskKey(taskId))
+        val current = deps.taskDao.byId(taskId)
+        when {
+            current == null -> cleanupRemoved(taskId)
+            current.state == TaskState.Running -> deps.taskDao.update(current.copy(state = TaskState.Queued))
+        }
+    }
+
+    private fun cleanupRemoved(taskId: Long): Result {
+        DownloadPaths.stagingDir(deps.stagingRoot, taskId).deleteRecursively()
+        return Result.success()
+    }
+
+    private suspend fun showProgress(task: DownloadTask, fraction: Float, line: String) {
+        showForeground(task.id, notifications.progress(task.id, task.title, line, fraction))
+    }
+
+    private suspend fun showForeground(taskId: Long, notification: android.app.Notification) {
+        val info = notifications.foregroundInfo(taskId, notification)
+        try {
+            deps.foreground?.invoke(info) ?: setForeground(info)
+        } catch (e: IllegalStateException) { // includes ForegroundServiceStartNotAllowedException
+            // Foreground start not allowed right now (e.g. app in background on API 31+); keep downloading.
+        }
+    }
+
+    companion object {
+        const val KEY_TASK_ID = "taskId"
+        const val PROGRESS_INTERVAL_MS = 500L
+        const val MAX_NETWORK_ATTEMPTS = 10
+        internal const val SAVED = "Saved to Library"
+        internal const val PAUSED = "Paused"
+        internal const val WAITING = "Waiting"
+        internal const val STARTING = "Starting…"
+
+        fun uniqueName(taskId: Long) = "download-$taskId"
+        fun taskKey(taskId: Long) = "download-$taskId"
+    }
+}

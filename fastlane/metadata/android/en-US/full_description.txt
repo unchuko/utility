@@ -1,0 +1,29 @@
+Unchuko is a personal, open-source Android app for downloading videos and music from various media sites.
+
+<b>Features</b>
+
+• Download videos and music from various media sites via yt-dlp
+• Multi-format support with quality presets and trim options
+• Background audio player with live notification controls
+• Music tagging (embed metadata and thumbnails)
+• Smart folders for organizing downloads
+• Clipboard monitoring for quick URL detection
+• App lock with PIN or biometric authentication
+• Encrypted cookie vault for authenticated downloads
+• Pure Black theme support for OLED displays
+
+<b>Privacy</b>
+
+Unchuko is designed with privacy as a core principle:
+
+• No accounts or sign-ins (except for media sites you choose to authenticate with)
+• No ads or tracking
+• No analytics or crash reporting services
+• Cookies stored encrypted using Android Keystore
+• Only connects to video sites you download from and GitHub for updates
+
+All downloads are stored locally on your device. No data is sent to any third-party servers.
+
+<b>License</b>
+
+Unchuko is licensed under GPL-3.0-or-later.

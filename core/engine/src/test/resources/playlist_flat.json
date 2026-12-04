@@ -1,0 +1,25 @@
+{
+  "_type": "playlist",
+  "id": "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+  "title": "Sample Playlist",
+  "uploader": "Playlist Creator",
+  "webpage_url": "https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+  "extractor_key": "YoutubeTab",
+  "entries": [
+    {
+      "url": "https://www.youtube.com/watch?v=abc123",
+      "title": "First Video in Playlist",
+      "duration": 180
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=def456",
+      "title": "Second Video in Playlist",
+      "duration": 240
+    },
+    {
+      "url": "https://www.youtube.com/watch?v=ghi789",
+      "title": "Third Video in Playlist",
+      "duration": 300
+    }
+  ]
+}

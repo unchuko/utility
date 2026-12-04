@@ -1,0 +1,12 @@
+Initial release (v1.0.0):
+
+• Core download functionality with yt-dlp
+• Format and quality selection with presets
+• Background audio player
+• Music tagging with metadata and thumbnails
+• Smart folders and library organization
+• Clipboard URL detection
+• App lock (PIN or biometric)
+• Encrypted cookie vault
+• Pure Black theme for OLED
+• No ads, no tracking, no analytics

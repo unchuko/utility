@@ -1,0 +1,22 @@
+package app.unchuko.data.entities
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+enum class TaskState { Queued, Running, Paused, Done, Failed }
+
+@Entity(tableName = "download_tasks")
+data class DownloadTask(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val url: String,
+    val title: String,
+    val site: String,
+    val thumbnailUrl: String?,
+    val requestJson: String,
+    val state: TaskState,
+    val progress: Float = 0f,
+    val statusLine: String = "",
+    val errorKind: String? = null,
+    val libraryItemId: Long? = null,
+    val createdAt: Long
+)

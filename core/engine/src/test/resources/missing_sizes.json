@@ -1,0 +1,262 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "title": "Sample Video Title",
+  "uploader": "Sample Channel",
+  "duration": 720,
+  "thumbnail": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+  "webpage_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "extractor_key": "Youtube",
+  "formats": [
+    {
+      "format_id": "233",
+      "ext": "mp4",
+      "vcodec": "avc1.4d400c",
+      "acodec": "none",
+      "height": 144,
+      "width": 256,
+      "fps": 30,
+      "tbr": 150,
+      "dynamic_range": "SDR",
+      "format_note": "144p"
+    },
+    {
+      "format_id": "278",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 144,
+      "width": 256,
+      "fps": 30,
+      "tbr": 95,
+      "dynamic_range": "SDR",
+      "format_note": "144p"
+    },
+    {
+      "format_id": "234",
+      "ext": "mp4",
+      "vcodec": "avc1.4d4015",
+      "acodec": "none",
+      "height": 240,
+      "width": 426,
+      "fps": 30,
+      "tbr": 300,
+      "dynamic_range": "SDR",
+      "format_note": "240p"
+    },
+    {
+      "format_id": "242",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 240,
+      "width": 426,
+      "fps": 30,
+      "dynamic_range": "SDR",
+      "format_note": "240p"
+    },
+    {
+      "format_id": "134",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401e",
+      "acodec": "none",
+      "height": 360,
+      "width": 640,
+      "fps": 30,
+      "tbr": 600,
+      "dynamic_range": "SDR",
+      "format_note": "360p"
+    },
+    {
+      "format_id": "243",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 360,
+      "width": 640,
+      "fps": 30,
+      "tbr": 350,
+      "dynamic_range": "SDR",
+      "format_note": "360p"
+    },
+    {
+      "format_id": "135",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401f",
+      "acodec": "none",
+      "height": 480,
+      "width": 854,
+      "fps": 30,
+      "tbr": 1100,
+      "dynamic_range": "SDR",
+      "format_note": "480p"
+    },
+    {
+      "format_id": "244",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 480,
+      "width": 854,
+      "fps": 30,
+      "tbr": 700,
+      "dynamic_range": "SDR",
+      "format_note": "480p"
+    },
+    {
+      "format_id": "136",
+      "ext": "mp4",
+      "vcodec": "avc1.4d401f",
+      "acodec": "none",
+      "height": 720,
+      "width": 1280,
+      "fps": 30,
+      "tbr": 2500,
+      "dynamic_range": "SDR",
+      "format_note": "720p"
+    },
+    {
+      "format_id": "247",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 720,
+      "width": 1280,
+      "fps": 30,
+      "tbr": 1500,
+      "dynamic_range": "SDR",
+      "format_note": "720p"
+    },
+    {
+      "format_id": "137",
+      "ext": "mp4",
+      "vcodec": "avc1.640028",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920,
+      "fps": 30,
+      "tbr": 4500,
+      "dynamic_range": "SDR",
+      "format_note": "1080p"
+    },
+    {
+      "format_id": "248",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 1080,
+      "width": 1920,
+      "fps": 30,
+      "tbr": 2800,
+      "dynamic_range": "SDR",
+      "format_note": "1080p"
+    },
+    {
+      "format_id": "271",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 1440,
+      "width": 2560,
+      "fps": 30,
+      "tbr": 9000,
+      "dynamic_range": "SDR",
+      "format_note": "1440p"
+    },
+    {
+      "format_id": "313",
+      "ext": "webm",
+      "vcodec": "vp9",
+      "acodec": "none",
+      "height": 2160,
+      "width": 3840,
+      "fps": 30,
+      "tbr": 15000,
+      "dynamic_range": "SDR",
+      "format_note": "2160p"
+    },
+    {
+      "format_id": "401",
+      "ext": "mp4",
+      "vcodec": "av01.0.12M.08",
+      "acodec": "none",
+      "height": 2160,
+      "width": 3840,
+      "fps": 30,
+      "tbr": 11000,
+      "dynamic_range": "SDR",
+      "format_note": "2160p"
+    },
+    {
+      "format_id": "337",
+      "ext": "webm",
+      "vcodec": "vp9.2",
+      "acodec": "none",
+      "height": 2160,
+      "width": 3840,
+      "fps": 60,
+      "dynamic_range": "HDR10",
+      "format_note": "2160p HDR"
+    },
+    {
+      "format_id": "139",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.5",
+      "abr": 48,
+      "tbr": 48,
+      "format_note": "low"
+    },
+    {
+      "format_id": "140",
+      "ext": "m4a",
+      "vcodec": "none",
+      "acodec": "mp4a.40.2",
+      "abr": 129,
+      "tbr": 129,
+      "format_note": "medium"
+    },
+    {
+      "format_id": "249",
+      "ext": "webm",
+      "vcodec": "none",
+      "acodec": "opus",
+      "abr": 50,
+      "tbr": 50,
+      "format_note": "low"
+    },
+    {
+      "format_id": "250",
+      "ext": "webm",
+      "vcodec": "none",
+      "acodec": "opus",
+      "abr": 70,
+      "format_note": "low"
+    },
+    {
+      "format_id": "251",
+      "ext": "webm",
+      "vcodec": "none",
+      "acodec": "opus",
+      "abr": 160,
+      "tbr": 160,
+      "format_note": "medium"
+    },
+    {
+      "format_id": "18",
+      "ext": "mp4",
+      "vcodec": "avc1.42001E",
+      "acodec": "mp4a.40.2",
+      "height": 360,
+      "width": 640,
+      "fps": 30,
+      "tbr": 700,
+      "dynamic_range": "SDR",
+      "format_note": "360p"
+    }
+  ],
+  "subtitles": {
+    "en": [{"ext": "vtt", "url": "https://example.com/en.vtt"}],
+    "es": [{"ext": "vtt", "url": "https://example.com/es.vtt"}],
+    "fr": [{"ext": "vtt", "url": "https://example.com/fr.vtt"}]
+  }
+}
