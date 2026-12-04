@@ -1,6 +1,7 @@
 package app.unchuko.engine
 
 import android.content.Context
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -137,5 +138,31 @@ class YtDlpUpdaterTest {
     fun negativeProgressOmitsPercent() {
         val result = formatProgressLine(-1f, "downloading at 512.0KiB/s", 30)
         assertEquals("512.0 KB/s · 0:30 left", result)
+    }
+
+    @Test
+    fun updatesNeverOverlapAcrossInstances() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
+            .edit().putString("dlpVersion", "same").commit()
+        val active = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxActive = java.util.concurrent.atomic.AtomicInteger(0)
+        val slowDownloader = object : ReleaseDownloader {
+            override suspend fun fetchLatestRelease(): ReleaseInfo {
+                maxActive.accumulateAndGet(active.incrementAndGet(), ::maxOf)
+                Thread.sleep(150)
+                active.decrementAndGet()
+                return ReleaseInfo("same", "same", "https://github.com/yt-dlp/yt-dlp/releases/download/x/yt-dlp", "https://github.com/yt-dlp/yt-dlp/releases/download/x/SHA2-256SUMS")
+            }
+
+            override suspend fun downloadBytes(url: String): ByteArray = ByteArray(0)
+        }
+
+        val a = async { YtDlpUpdater(context, slowDownloader).updateIfNewer() }
+        val b = async { YtDlpUpdater(context, slowDownloader).updateIfNewer() }
+
+        assertIs<UpdateOutcome.UpToDate>(a.await())
+        assertIs<UpdateOutcome.UpToDate>(b.await())
+        assertEquals(1, maxActive.get())
     }
 }

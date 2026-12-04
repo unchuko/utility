@@ -53,6 +53,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -159,6 +161,10 @@ val appModule = module {
                     val cm = context.getSystemService<ConnectivityManager>()
                     cm?.isActiveNetworkMetered == false
                 }
+            },
+            downloadsRunning = {
+                WorkManager.getInstance(context).getWorkInfosByTagFlow(DownloadQueue.TAG).first()
+                    .any { it.state == WorkInfo.State.RUNNING }
             }
         )
     }

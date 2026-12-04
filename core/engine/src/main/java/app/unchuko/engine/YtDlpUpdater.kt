@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,7 +40,14 @@ class YtDlpUpdater(
     private val prefs: SharedPreferences
         get() = context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
 
-    suspend fun updateIfNewer(): UpdateOutcome = withContext(Dispatchers.IO) {
+    companion object {
+        /** Process-wide: Settings, the format sheet and the daily check never install at the same time. */
+        private val updateMutex = Mutex()
+    }
+
+    suspend fun updateIfNewer(): UpdateOutcome = updateMutex.withLock { install() }
+
+    private suspend fun install(): UpdateOutcome = withContext(Dispatchers.IO) {
         try {
             val release = downloader.fetchLatestRelease()
             val currentVersion = prefs.getString("dlpVersion", null)

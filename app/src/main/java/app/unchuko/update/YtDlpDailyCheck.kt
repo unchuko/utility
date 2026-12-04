@@ -8,7 +8,9 @@ class YtDlpDailyCheck(
     private val update: suspend () -> UpdateOutcome,
     private val record: (UpdateOutcome) -> Unit,
     private val now: () -> Long,
-    private val networkAllowed: suspend () -> Boolean
+    private val networkAllowed: suspend () -> Boolean,
+    /** A download worker is running: skip without recording the time, so the next launch tries again. */
+    private val downloadsRunning: suspend () -> Boolean = { false }
 ) {
     companion object {
         const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
@@ -24,6 +26,10 @@ class YtDlpDailyCheck(
         }
 
         if (!networkAllowed()) {
+            return false
+        }
+
+        if (downloadsRunning()) {
             return false
         }
 

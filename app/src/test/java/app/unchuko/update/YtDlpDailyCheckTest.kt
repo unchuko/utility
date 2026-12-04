@@ -15,6 +15,7 @@ class YtDlpDailyCheckTest {
     private var recordedOutcome: UpdateOutcome? = null
     private var currentTime = 0L
     private var networkAllowed = true
+    private var downloadsRunning = false
 
     @Before
     fun setup() {
@@ -23,6 +24,7 @@ class YtDlpDailyCheckTest {
         recordedOutcome = null
         currentTime = 0L
         networkAllowed = true
+        downloadsRunning = false
     }
 
     private fun createChecker() = YtDlpDailyCheck(
@@ -33,7 +35,8 @@ class YtDlpDailyCheckTest {
         },
         record = { recordedOutcome = it },
         now = { currentTime },
-        networkAllowed = { networkAllowed }
+        networkAllowed = { networkAllowed },
+        downloadsRunning = { downloadsRunning }
     )
 
     @Test
@@ -111,6 +114,34 @@ class YtDlpDailyCheckTest {
         assertFalse(updateCalled)
         assertEquals(null, recordedOutcome)
         assertFalse(prefs.storage.containsKey("ytdlp_last_check_ms"))
+    }
+
+    @Test
+    fun skipsWithoutRecordingWhileDownloadRunning() = runTest {
+        currentTime = 1000L
+        downloadsRunning = true
+
+        val ran = createChecker().runIfDue()
+
+        assertFalse(ran)
+        assertFalse(updateCalled)
+        assertEquals(null, recordedOutcome)
+        assertFalse(prefs.storage.containsKey("ytdlp_last_check_ms"))
+    }
+
+    @Test
+    fun runsOnceDownloadsFinish() = runTest {
+        currentTime = 1000L
+        downloadsRunning = true
+        val checker = createChecker()
+        assertFalse(checker.runIfDue())
+
+        downloadsRunning = false
+        currentTime = 2000L
+
+        assertTrue(checker.runIfDue())
+        assertTrue(updateCalled)
+        assertEquals(2000L, prefs.storage["ytdlp_last_check_ms"])
     }
 
     private class FakePrefs : SharedPreferences {
