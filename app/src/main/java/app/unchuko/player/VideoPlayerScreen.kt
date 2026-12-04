@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -111,6 +112,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     var inPip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     // Set when "Audio" hands playback to Now Playing: leaving the screen then must not pause.
     var handedOff by remember { mutableStateOf(false) }
+    // ⛶ pressed: landscape locked + bars hidden. Rotating to landscape without it is fullscreen too (bars hidden).
+    var fullscreenRequested by remember { mutableStateOf(false) }
 
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -139,6 +142,12 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     }
 
     BackHandler(onBack = onClose)
+    // Registered later, so it wins while enabled: Back from fullscreen only leaves fullscreen.
+    BackHandler(enabled = fullscreenRequested) { fullscreenRequested = false }
+    // Leaving the player by any path restores the orientation and the system bars.
+    DisposableEffect(activity) {
+        onDispose { activity?.setVideoFullscreen(false) }
+    }
 
     // PiP: controls hidden. Leaving the app (not into PiP), or dismissing the PiP window, pauses.
     // The activity's lifecycle, not the nav entry's: popping the entry on "Audio" must not count as leaving the app.
@@ -174,7 +183,14 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        val fullscreen = inPip || maxWidth > maxHeight
+        val landscape = maxWidth > maxHeight
+        val fullscreen = inPip || landscape || fullscreenRequested
+        LaunchedEffect(activity, fullscreenRequested, landscape) {
+            val a = activity ?: return@LaunchedEffect
+            a.setVideoFullscreen(fullscreenRequested)
+            // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
+            if (!fullscreenRequested && landscape) a.setSystemBarsHidden(true)
+        }
         Column(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else colors.bg)) {
             val stageModifier = if (fullscreen) {
                 Modifier.fillMaxSize()
@@ -231,6 +247,11 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                             onBack = { controller.seekBy(-SEEK_STEP_MS); interacted() },
                             onPlayPause = playPause,
                             onForward = { controller.seekBy(SEEK_STEP_MS); interacted() },
+                            fullscreen = fullscreen,
+                            onFullscreen = {
+                                fullscreenRequested = !fullscreen
+                                interacted()
+                            },
                             onScrub = { scrub = it },
                             onScrubEnd = { fraction ->
                                 if (fraction != null && durationMs > 0) controller.seekTo((fraction * durationMs).toLong())
@@ -273,6 +294,8 @@ private fun VideoControls(
     onBack: () -> Unit,
     onPlayPause: () -> Unit,
     onForward: () -> Unit,
+    fullscreen: Boolean,
+    onFullscreen: () -> Unit,
     onScrub: (Float) -> Unit,
     onScrubEnd: (Float?) -> Unit,
 ) {
@@ -284,7 +307,9 @@ private fun VideoControls(
                 0.6f to Color(0x26000000),
                 1f to Color(0x99000000),
             ),
-        ),
+        )
+            // Fullscreen: the gradient stays edge to edge, the controls keep clear of cutouts and revealed bars.
+            .then(if (fullscreen) Modifier.windowInsetsPadding(WindowInsets.safeDrawing) else Modifier),
     ) {
         Row(
             Modifier.align(Alignment.Center),
@@ -303,10 +328,28 @@ private fun VideoControls(
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
             Scrubber(fraction, onScrub, onScrubEnd)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 val style = UnchukoTheme.type.caption.copy(fontWeight = FontWeight.Medium)
                 Text(formatTime(positionMs), style = style, color = Color.White)
-                Text(formatTime(durationMs), style = style, color = Color.White)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(formatTime(durationMs), style = style, color = Color.White)
+                    Box(
+                        Modifier.padding(start = 4.dp).size(36.dp).clip(CircleShape).clickable(onClick = onFullscreen)
+                            .semantics { contentDescription = if (fullscreen) "Exit full screen" else "Full screen" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (fullscreen) ExitFullscreenIcon else FullscreenIcon,
+                            null,
+                            Modifier.size(22.dp),
+                            tint = Color.White,
+                        )
+                    }
+                }
             }
         }
     }
