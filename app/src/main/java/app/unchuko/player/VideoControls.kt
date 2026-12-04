@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -171,6 +171,8 @@ private fun Scrubber(fraction: Float, onScrub: (Float) -> Unit, onEnd: (Float?) 
                     try {
                         while (true) {
                             val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                            // Claimed by the parent swipe-down-to-minimize (consumed in its Initial pass): cancel the scrub.
+                            if (change.isConsumed) break
                             change.consume()
                             if (!change.pressed) {
                                 released = true
@@ -219,6 +221,7 @@ internal fun VideoInfo(
     onSubtitles: () -> Unit,
     onSpeed: () -> Unit,
     onAudio: () -> Unit,
+    scrollState: ScrollState,
     modifier: Modifier = Modifier,
 ) {
     val colors = UnchukoTheme.colors
@@ -226,7 +229,7 @@ internal fun VideoInfo(
     Column(
         modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
     ) {

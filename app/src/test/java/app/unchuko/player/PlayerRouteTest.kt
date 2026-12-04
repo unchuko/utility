@@ -51,4 +51,27 @@ class PlayerRouteTest {
         // Music / audio-only keeps playing in the background.
         assertFalse(shouldPauseOnStop(hasVideoPicture = false, playerOnTop = false, inPip = false))
     }
+
+    // Screen 2000 px tall, density 2.5 (so 1000 dp/s = 2500 px/s).
+    @Test
+    fun swipeReleasePastQuarterOfTheScreenMinimizes() {
+        assertTrue(shouldMinimizeOnRelease(dragPx = 600f, heightPx = 2000f, velocityPxPerSec = 0f, density = 2.5f))
+    }
+
+    @Test
+    fun fastDownwardFlingMinimizes() {
+        assertTrue(shouldMinimizeOnRelease(dragPx = 80f, heightPx = 2000f, velocityPxPerSec = 3000f, density = 2.5f))
+    }
+
+    @Test
+    fun smallSlowDragSnapsBack() {
+        assertFalse(shouldMinimizeOnRelease(dragPx = 200f, heightPx = 2000f, velocityPxPerSec = 500f, density = 2.5f))
+    }
+
+    @Test
+    fun upwardDragOrFlingSnapsBack() {
+        assertFalse(shouldMinimizeOnRelease(dragPx = 0f, heightPx = 2000f, velocityPxPerSec = -4000f, density = 2.5f))
+        // Dragged far down, then flung back up: the upward fling cancels.
+        assertFalse(shouldMinimizeOnRelease(dragPx = 600f, heightPx = 2000f, velocityPxPerSec = -3000f, density = 2.5f))
+    }
 }

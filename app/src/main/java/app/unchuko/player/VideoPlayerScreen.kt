@@ -8,9 +8,9 @@ import android.view.OrientationEventListener
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,13 +31,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -47,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.SubtitleView
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 
@@ -54,8 +62,6 @@ import org.koin.compose.koinInject
 private const val CONTROLS_HIDE_MS = 3_000L
 /** How long the "−10 s" / "+10 s" double-tap hint stays. */
 private const val SEEK_HINT_MS = 500L
-/** A downward swipe on the stage longer than this minimizes. */
-private const val MINIMIZE_SWIPE_DP = 64
 
 /**
  * Video screen (Figma "06 Video Player"): renders the shared [PlaybackService] player into a [SurfaceView] and
@@ -193,6 +199,15 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         onDispose { if (!handedOff && !minimized) controller.pause() }
     }
 
+    // Swipe-down-to-minimize: the content follows the finger; the gesture reads these through stable lambdas.
+    val swipeOffset = remember { Animatable(0f) }
+    val swipeScope = rememberCoroutineScope()
+    val infoScroll = rememberScrollState()
+    var stageBottomPx by remember { mutableIntStateOf(0) }
+    val currentLeave by rememberUpdatedState { leave() }
+    // On the stage/controls always; in the info area only when it is scrolled to the top.
+    val canClaimSwipe = remember { { down: Offset -> down.y < stageBottomPx || infoScroll.value == 0 } }
+
     val playPause = {
         if (video.ended) controller.seekTo(0)
         controller.togglePlayPause()
@@ -208,12 +223,24 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
             a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
         }
-        Column(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else colors.bg)) {
+        Column(
+            Modifier.fillMaxSize()
+                // Swipe down anywhere (stage, controls, info at its top) minimizes; not in fullscreen or PiP.
+                .swipeDownToMinimize(
+                    enabled = canMinimize && !fullscreen && !inPip,
+                    offset = swipeOffset,
+                    scope = swipeScope,
+                    canClaim = canClaimSwipe,
+                    onMinimize = { currentLeave() },
+                )
+                .offset { IntOffset(0, swipeOffset.value.roundToInt()) }
+                .background(if (fullscreen) Color.Black else colors.bg),
+        ) {
             val stageModifier = if (fullscreen) {
                 Modifier.fillMaxSize()
             } else {
-                Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)
-                    .aspectRatio(16f / 9f)
+                Modifier.fillMaxWidth().onSizeChanged { stageBottomPx = it.height }.background(Color.Black)
+                    .windowInsetsPadding(WindowInsets.statusBars).aspectRatio(16f / 9f)
             }
             Box(stageModifier, contentAlignment = Alignment.Center) {
                 val aspect = if (video.width > 0 && video.height > 0) video.width.toFloat() / video.height else 16f / 9f
@@ -253,20 +280,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                                     interacted()
                                 },
                             )
-                        }.then(
-                            // Swipe down on the stage minimizes (not in fullscreen, where it would fight the bars).
-                            if (fullscreen || !canMinimize) Modifier else Modifier.pointerInput(Unit) {
-                                var dragged = 0f
-                                detectVerticalDragGestures(
-                                    onDragStart = { dragged = 0f },
-                                    onDragEnd = { if (dragged > MINIMIZE_SWIPE_DP.dp.toPx()) leave() },
-                                    onVerticalDrag = { change, delta ->
-                                        change.consume()
-                                        dragged += delta
-                                    },
-                                )
-                            },
-                        ),
+                        },
                     )
                     Fade(visible = controlsVisible, durationMs = 200, modifier = Modifier.matchParentSize()) {
                         VideoControls(
@@ -314,6 +328,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                         handedOff = true
                         onAudioOnly()
                     },
+                    scrollState = infoScroll,
                     modifier = Modifier.weight(1f),
                 )
             }
