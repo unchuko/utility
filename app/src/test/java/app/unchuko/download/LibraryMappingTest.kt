@@ -42,6 +42,24 @@ class LibraryMappingTest {
     }
 
     @Test
+    fun mimeForNewVideoFormats() {
+        assertEquals("video/quicktime", MediaStorePublisher.mimeFor("mov", MediaKind.Video, guessed = null))
+        assertEquals("video/mp2t", MediaStorePublisher.mimeFor("ts", MediaKind.Video, guessed = null))
+        assertEquals("video/mp2t", MediaStorePublisher.mimeFor("m2ts", MediaKind.Video, guessed = null))
+        assertEquals("video/x-flv", MediaStorePublisher.mimeFor("flv", MediaKind.Video, guessed = null))
+        assertEquals("video/3gpp", MediaStorePublisher.mimeFor("3gp", MediaKind.Video, guessed = null))
+        // mkv already tested above
+    }
+
+    @Test
+    fun mimeForNewAudioFormats() {
+        assertEquals("audio/x-matroska", MediaStorePublisher.mimeFor("mka", MediaKind.Audio, guessed = null))
+        assertEquals("audio/aac", MediaStorePublisher.mimeFor("aac", MediaKind.Audio, guessed = null))
+        assertEquals("audio/flac", MediaStorePublisher.mimeFor("flac", MediaKind.Audio, guessed = null))
+        assertEquals("audio/wav", MediaStorePublisher.mimeFor("wav", MediaKind.Audio, guessed = null))
+    }
+
+    @Test
     fun errorCopyMatchesBrief() {
         assertEquals("Instagram needs sign-in — tap to fix", ErrorCopy.statusLine(DownloadErrorKind.NeedsLogin, "Instagram"))
         assertEquals("Connection lost — will retry", ErrorCopy.statusLine(DownloadErrorKind.Network, "YouTube"))

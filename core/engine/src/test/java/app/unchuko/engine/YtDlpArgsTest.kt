@@ -26,6 +26,36 @@ class YtDlpArgsTest {
     }
 
     @Test
+    fun videoSelectionRemuxesToPlayableContainer() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Video(formatId = "299", height = 1080, ext = "mp4"),
+            outputDir = "/tmp/out"
+        )
+        val args = YtDlpArgs.build(req)
+
+        assertTrue(args.contains("--remux-video"))
+        val remuxIndex = args.indexOf("--remux-video")
+        val remuxSpec = args[remuxIndex + 1]
+        // Verify remux fallback chain exists
+        assertTrue(remuxSpec.contains("mp4"))
+        assertTrue(remuxSpec.contains("mkv"))
+        assertTrue(remuxSpec.contains("/"))
+    }
+
+    @Test
+    fun bestSelectionRemuxesToPlayableContainer() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Best,
+            outputDir = "/tmp/out"
+        )
+        val args = YtDlpArgs.build(req)
+
+        assertTrue(args.contains("--remux-video"))
+    }
+
+    @Test
     fun mp3ExtractsAndTags() {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
@@ -40,6 +70,20 @@ class YtDlpArgsTest {
         assertTrue(args.contains("--audio-quality"))
         assertTrue(args.contains("320K"))
         assertTrue(args.contains("--embed-thumbnail"))
+        // Audio selections should not remux
+        assertFalse(args.contains("--remux-video"))
+    }
+
+    @Test
+    fun audioSelectionDoesNotRemux() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Audio(formatId = "140", ext = "m4a"),
+            outputDir = "/tmp/out"
+        )
+        val args = YtDlpArgs.build(req)
+
+        assertFalse(args.contains("--remux-video"))
     }
 
     @Test
