@@ -90,14 +90,20 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
 
     // Auto-PiP (Home / app switch) only while this video is playing; MainActivity applies it.
     val autoPip: AutoPip = koinInject()
+    // This screen instance's owner token: a screen that is fading out must not reset the next one's state.
+    val owner = remember { Any() }
+    DisposableEffect(autoPip, owner) {
+        autoPip.claim(owner)
+        onDispose {
+            // Auto-PiP, orientation and system bars are shared: only the current owner resets them.
+            if (autoPip.release(owner)) activity?.setVideoFullscreen(false)
+        }
+    }
     val autoPipAspect = pipAspect(video.width, video.height)
     // Set on minimize: the video keeps playing in the mini player, so leaving the screen must not pause.
     var minimized by remember { mutableStateOf(false) }
     LaunchedEffect(isPlaying, video.ended, video.audioOnly, autoPipAspect, minimized) {
-        autoPip.update(autoPipEligible(!minimized, isPlaying && !video.ended, video.audioOnly), autoPipAspect)
-    }
-    DisposableEffect(autoPip) {
-        onDispose { autoPip.update(false, autoPip.aspect) }
+        autoPip.update(autoPipEligible(!minimized, isPlaying && !video.ended, video.audioOnly), autoPipAspect, owner)
     }
 
     var inPip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
@@ -111,7 +117,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         if (canMinimize) {
             minimized = true
             // Home during the exit animation must not auto-enter PiP for a screen that is going away.
-            autoPip.update(false, autoPip.aspect)
+            autoPip.update(false, autoPip.aspect, owner)
         }
         onClose()
     }
@@ -157,10 +163,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     BackHandler { leave() }
     // Registered later, so it wins while enabled: Back from fullscreen (⛶ or rotated) only leaves fullscreen.
     BackHandler(enabled = !inPip && (fullscreenRequested || sideways)) { exitFullscreen() }
-    // Leaving the player by any path restores the orientation and the system bars.
-    DisposableEffect(activity) {
-        onDispose { activity?.setVideoFullscreen(false) }
-    }
+    // Leaving the player by any path restores the orientation and the system bars (owner effect above).
     // While portrait is forced, watch the sensor; once the phone is upright, hand rotation back to the system.
     DisposableEffect(activity, holdPortrait) {
         if (activity == null || !holdPortrait) return@DisposableEffect onDispose {}
@@ -232,6 +235,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         val fullscreen = inPip || landscape || fullscreenRequested
         LaunchedEffect(activity, fullscreenRequested, vertical, holdPortrait, landscape) {
             val a = activity ?: return@LaunchedEffect
+            // A screen fading out (another video screen took over) leaves the window alone.
+            if (!autoPip.isOwner(owner)) return@LaunchedEffect
             a.requestedOrientation = videoOrientation(fullscreenRequested, vertical, holdPortrait)
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
             a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
@@ -343,7 +348,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                                 scrub = null
                                 interacted()
                             },
-                            onMinimize = if (canMinimize) ::leave else null,
+                            onLeave = ::leave,
+                            minimizes = canMinimize,
                         )
                     }
                     SeekHints(hint)
