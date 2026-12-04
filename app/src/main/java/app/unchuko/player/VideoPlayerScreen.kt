@@ -112,6 +112,16 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     val durationMs = current?.durationMs?.takeIf { it > 0 } ?: ((item.durationSec ?: 0) * 1000L)
     val positionMs = current?.positionMs ?: 0L
 
+    // Auto-PiP (Home / app switch) only while this video is playing; MainActivity applies it.
+    val autoPip: AutoPip = koinInject()
+    val autoPipAspect = pipAspect(video.width, video.height)
+    LaunchedEffect(isPlaying, video.ended, video.audioOnly, autoPipAspect) {
+        autoPip.update(autoPipEligible(true, isPlaying && !video.ended, video.audioOnly), autoPipAspect)
+    }
+    DisposableEffect(autoPip) {
+        onDispose { autoPip.update(false, autoPip.aspect) }
+    }
+
     var inPip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     // Set when "Audio" hands playback to Now Playing: leaving the screen then must not pause.
     var handedOff by remember { mutableStateOf(false) }

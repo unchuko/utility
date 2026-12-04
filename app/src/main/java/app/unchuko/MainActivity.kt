@@ -1,6 +1,8 @@
 package app.unchuko
 
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +28,9 @@ import app.unchuko.lock.LockGate
 import app.unchuko.lock.routeWhenUnlocked
 import app.unchuko.lock.secureWindowWhileLockEnabled
 import app.unchuko.nav.parseExternalRoute
+import app.unchuko.player.AutoPip
 import app.unchuko.player.PlayerMiniBar
+import kotlinx.coroutines.launch
 import app.unchuko.ui.LocalResumeGeneration
 import org.koin.android.ext.android.inject
 
@@ -41,6 +45,7 @@ class MainActivity : FragmentActivity() {
 
     private val settings: SettingsStore by inject()
     private val lock: LockController by inject()
+    private val autoPip: AutoPip by inject()
     private var pendingRoute by mutableStateOf<Any?>(null)
     private var resumeGeneration by mutableIntStateOf(0)
 
@@ -49,6 +54,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         secureWindowWhileLockEnabled(settings.lock)
+        syncAutoPip()
         // Loaded once per activity; null until DataStore has answered (no default-theme flash).
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         val onboardedState = settings.downloads.map { it.onboarded }.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
@@ -94,6 +100,38 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         resumeGeneration++
+    }
+
+    /** API 26–30 fallback for auto-PiP (31+ uses setAutoEnterEnabled, see [syncAutoPip]). */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && autoPip.eligible.value && !isInPictureInPictureMode) {
+            try {
+                enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(autoPip.aspect).build())
+            } catch (_: IllegalStateException) {
+                // PiP unsupported or disabled by the user.
+            } catch (_: IllegalArgumentException) {
+                // Aspect out of range (pipAspect clamps, so not expected).
+            }
+        }
+    }
+
+    /** API 31+: keep the window's auto-enter flag + aspect in sync with the video screen. */
+    private fun syncAutoPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        lifecycleScope.launch {
+            autoPip.params.collect { (eligible, aspect) ->
+                try {
+                    setPictureInPictureParams(
+                        PictureInPictureParams.Builder().setAutoEnterEnabled(eligible).setAspectRatio(aspect).build(),
+                    )
+                } catch (_: IllegalStateException) {
+                    // PiP unsupported on this device.
+                } catch (_: IllegalArgumentException) {
+                    // Aspect out of range (pipAspect clamps, so not expected).
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

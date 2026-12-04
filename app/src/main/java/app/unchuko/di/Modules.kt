@@ -35,6 +35,7 @@ import app.unchuko.library.AndroidLibraryFileOps
 import app.unchuko.library.LibraryViewModel
 import app.unchuko.player.MediaControllerConnector
 import app.unchuko.player.PlayerController
+import app.unchuko.player.AutoPip
 import app.unchuko.lock.LockController
 import app.unchuko.BuildConfig
 import app.unchuko.appearance.AppearanceViewModel
@@ -111,6 +112,7 @@ val appModule = module {
 
     // Players: Media3 controller for music / background audio (one connection per process)
     single { PlayerController(get(), MediaControllerConnector(androidContext())) }
+    single { AutoPip() }
 
     // App shell screens
     single { ClipboardWatcher(AndroidClipboardSource(androidContext())) } // offered-set lives for the process
