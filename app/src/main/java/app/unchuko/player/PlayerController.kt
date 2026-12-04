@@ -117,12 +117,14 @@ class PlayerController(
             hasNext = index < list.lastIndex,
         )
         awaitingPlayback = true
-        _video.update { it.copy(audioOnly = audioOnly) }
+        // Every newly played item starts with subtitles off.
+        _video.update { it.copy(audioOnly = audioOnly, subtitle = null) }
         withController { c ->
             saveCurrent(c)
             // Audio-only playback of a video: don't decode the picture at all.
             c.trackSelectionParameters = c.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
             c.setMediaItems(list.map(::toMediaItem), index, start)
             awaitingPlayback = false

@@ -243,6 +243,34 @@ class PlayerControllerVideoTest {
     }
 
     @Test
+    fun playResetsSubtitlesOff() {
+        controller.playVideo(video)
+        fake.update { tracks = textTracks("en", "hi") }
+        controller.cycleSubtitle()
+        idle()
+        assertEquals("en", controller.video.value.subtitle)
+
+        controller.playVideo(libraryItem(8, "youtube.com", kind = MediaKind.Video))
+        idle()
+
+        assertTrue(C.TRACK_TYPE_TEXT in fake.trackParams.disabledTrackTypes)
+        assertNull(controller.video.value.subtitle)
+    }
+
+    @Test
+    fun setAudioOnlyKeepsSubtitle() {
+        controller.playVideo(video)
+        fake.update { tracks = textTracks("en") }
+        controller.cycleSubtitle()
+        controller.setAudioOnly(true)
+        controller.setAudioOnly(false)
+        idle()
+
+        assertEquals("en", controller.video.value.subtitle)
+        assertFalse(C.TRACK_TYPE_TEXT in fake.trackParams.disabledTrackTypes)
+    }
+
+    @Test
     fun setAudioOnlyTogglesVideoTrack() {
         controller.playVideo(video)
         idle()
