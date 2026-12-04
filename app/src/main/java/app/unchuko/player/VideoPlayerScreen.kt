@@ -60,11 +60,12 @@ private const val MINIMIZE_SWIPE_DP = 64
 /**
  * Video screen (Figma "06 Video Player"): renders the shared [PlaybackService] player into a [SurfaceView] and
  * draws the controls; [PlayerController] does the playing. Leaving the screen (not into PiP) pauses, except
- * after "Audio" ([onAudioOnly]), where playback continues in Now Playing, and on minimize (⌄, swipe down, or Back
- * when not fullscreen → [onMinimize]), where it continues in the [MiniVideoPlayer].
+ * after "Audio" ([onAudioOnly]), where playback continues in Now Playing, and on minimize, where it continues in
+ * the [MiniVideoPlayer]. ⌄, swipe down and Back (when not fullscreen) minimize if [canMinimize] (the screen below
+ * is a tab screen, where the mini player shows); otherwise they close and pause. Both leave via [onClose].
  */
 @Composable
-fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: () -> Unit) {
+fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () -> Unit, canMinimize: Boolean) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() as? ComponentActivity }
     val controller: PlayerController = koinInject()
@@ -82,8 +83,10 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: ()
     // Auto-PiP (Home / app switch) only while this video is playing; MainActivity applies it.
     val autoPip: AutoPip = koinInject()
     val autoPipAspect = pipAspect(video.width, video.height)
-    LaunchedEffect(isPlaying, video.ended, video.audioOnly, autoPipAspect) {
-        autoPip.update(autoPipEligible(true, isPlaying && !video.ended, video.audioOnly), autoPipAspect)
+    // Set on minimize: the video keeps playing in the mini player, so leaving the screen must not pause.
+    var minimized by remember { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, video.ended, video.audioOnly, autoPipAspect, minimized) {
+        autoPip.update(autoPipEligible(!minimized, isPlaying && !video.ended, video.audioOnly), autoPipAspect)
     }
     DisposableEffect(autoPip) {
         onDispose { autoPip.update(false, autoPip.aspect) }
@@ -92,12 +95,17 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: ()
     var inPip by remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     // Set when "Audio" hands playback to Now Playing: leaving the screen then must not pause.
     var handedOff by remember { mutableStateOf(false) }
-    // Set on minimize: the video keeps playing in the mini player, so leaving the screen must not pause.
-    var minimized by remember { mutableStateOf(false) }
-    fun minimize() {
-        if (minimized) return
-        minimized = true
-        onMinimize()
+    var leaving by remember { mutableStateOf(false) }
+    // ⌄ / swipe down / Back: minimize when the mini player will show, else close (dispose pauses).
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        if (canMinimize) {
+            minimized = true
+            // Home during the exit animation must not auto-enter PiP for a screen that is going away.
+            autoPip.update(false, autoPip.aspect)
+        }
+        onClose()
     }
     // ⛶ pressed: landscape locked + bars hidden. Rotating to landscape without it is fullscreen too (bars hidden).
     var fullscreenRequested by remember { mutableStateOf(false) }
@@ -135,8 +143,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: ()
         }
     }
 
-    // Back minimizes (owner-approved behavior change); ✕ on the mini player is the explicit stop.
-    BackHandler { minimize() }
+    // Back minimizes when it can (owner-approved behavior change); ✕ on the mini player is the explicit stop.
+    BackHandler { leave() }
     // Registered later, so it wins while enabled: Back from fullscreen (⛶ or rotated) only leaves fullscreen.
     BackHandler(enabled = !inPip && (fullscreenRequested || sideways)) { exitFullscreen() }
     // Leaving the player by any path restores the orientation and the system bars.
@@ -245,11 +253,11 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: ()
                             )
                         }.then(
                             // Swipe down on the stage minimizes (not in fullscreen, where it would fight the bars).
-                            if (fullscreen) Modifier else Modifier.pointerInput(Unit) {
+                            if (fullscreen || !canMinimize) Modifier else Modifier.pointerInput(Unit) {
                                 var dragged = 0f
                                 detectVerticalDragGestures(
                                     onDragStart = { dragged = 0f },
-                                    onDragEnd = { if (dragged > MINIMIZE_SWIPE_DP.dp.toPx()) minimize() },
+                                    onDragEnd = { if (dragged > MINIMIZE_SWIPE_DP.dp.toPx()) leave() },
                                     onVerticalDrag = { change, delta ->
                                         change.consume()
                                         dragged += delta
@@ -283,7 +291,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onMinimize: ()
                                 scrub = null
                                 interacted()
                             },
-                            onMinimize = ::minimize,
+                            onMinimize = if (canMinimize) ::leave else null,
                         )
                     }
                     SeekHints(hint)

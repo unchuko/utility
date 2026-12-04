@@ -16,25 +16,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.design.Radius
@@ -49,26 +42,13 @@ internal fun showsMiniVideo(kind: MediaKind, audioOnly: Boolean): Boolean = kind
 /**
  * Minimized video above the tab bar: the live picture in its own [SurfaceView] (attached through
  * [PlayerController], stale-safe detach), title (generic for hidden items), ▶/❚❚ and ✕ (stop). Tap → [onOpen].
- * Leaving the app while minimized (not in PiP) pauses, like the video screen.
+ * Leaving the app while minimized pauses via [PauseMinimizedVideoOnStop] (always composed by the app shell).
  */
 @Composable
 fun MiniVideoPlayer(now: NowPlaying, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val controller: PlayerController = koinInject()
     val video by controller.video.collectAsStateWithLifecycle()
     val colors = UnchukoTheme.colors
-    val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    DisposableEffect(activity, lifecycleOwner) {
-        // The activity's lifecycle: leaving the app counts, moving between tabs doesn't.
-        val appLifecycle = (activity as? LifecycleOwner ?: lifecycleOwner).lifecycle
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true) controller.pause()
-        }
-        appLifecycle.addObserver(observer)
-        onDispose { appLifecycle.removeObserver(observer) }
-    }
 
     val title = if (now.item.isHidden) HIDDEN_TITLE else now.item.title
     val isPlaying = now.isPlaying && !video.ended

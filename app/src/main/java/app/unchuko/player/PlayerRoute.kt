@@ -56,6 +56,7 @@ fun PlayerRoute(
     onClose: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     fromHidden: Boolean = false,
+    canMinimize: Boolean = false,
 ) {
     val context = LocalContext.current
     val library: LibraryDao = koinInject()
@@ -103,7 +104,8 @@ fun PlayerRoute(
                 controller.setAudioOnly(true)
                 onOpenNowPlaying()
             },
-            onMinimize = onClose,
+            onClose = onClose,
+            canMinimize = canMinimize,
         )
     }
 }

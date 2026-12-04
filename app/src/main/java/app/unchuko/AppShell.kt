@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -44,7 +45,9 @@ import app.unchuko.library.LibraryScreen
 import app.unchuko.music.NowPlayingScreen
 import app.unchuko.music.showVideoRoute
 import app.unchuko.player.PlayerController
+import app.unchuko.player.PauseMinimizedVideoOnStop
 import app.unchuko.player.PlayerRoute
+import app.unchuko.player.canMinimize
 import app.unchuko.player.showsMiniVideo
 import app.unchuko.nav.About
 import app.unchuko.nav.Appearance
@@ -100,14 +103,9 @@ fun AppShell(
 
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val tab = when {
-        dest == null -> null
-        dest.hasRoute<Home>() -> Tab.Home
-        dest.hasRoute<Library>() -> Tab.Library
-        dest.hasRoute<Downloads>() -> Tab.Downloads
-        dest.hasRoute<Settings>() -> Tab.Settings
-        else -> null
-    }
+    val tab = dest.tab()
+    // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
+    PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
@@ -169,10 +167,15 @@ fun AppShell(
                 }
                 composable<Player> { backStackEntry ->
                     val route = backStackEntry.toRoute<Player>()
+                    // Minimize only when popping lands on a tab screen, where the mini player shows (Ruling R9).
+                    val minimizable = remember(backStackEntry) {
+                        canMinimize(previousRouteIsTab = nav.previousBackStackEntry?.destination.tab() != null)
+                    }
                     PlayerRoute(
                         itemId = route.itemId,
                         audioOnly = route.audioOnly,
                         fromHidden = route.fromHidden,
+                        canMinimize = minimizable,
                         onClose = { nav.popBackStack() },
                         onOpenNowPlaying = {
                             nav.navigate(NowPlaying) {
@@ -246,6 +249,16 @@ fun AppShell(
             }
         }
     }
+}
+
+/** The tab a destination belongs to, or null for non-tab screens (no tab bar, no mini player). */
+private fun NavDestination?.tab(): Tab? = when {
+    this == null -> null
+    hasRoute<Home>() -> Tab.Home
+    hasRoute<Library>() -> Tab.Library
+    hasRoute<Downloads>() -> Tab.Downloads
+    hasRoute<Settings>() -> Tab.Settings
+    else -> null
 }
 
 private fun NavHostController.selectTab(tab: Tab) {
