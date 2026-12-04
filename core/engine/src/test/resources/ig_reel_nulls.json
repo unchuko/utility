@@ -1,0 +1,18 @@
+{
+  "_type": "video",
+  "id": "DghzuLVBypQ",
+  "title": "Video by indians",
+  "uploader": "INDIANS",
+  "webpage_url": "https://www.instagram.com/reel/DghzuLVBypQ/",
+  "thumbnail": "https://scontent.cdninstagram.com/thumb.jpg",
+  "subtitles": null,
+  "formats": [
+    {"format_id": "dash-1707195894354463a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.5", "height": null, "width": null, "fps": null, "abr": 56.811, "tbr": 56.811, "filesize": null, "filesize_approx": null, "dynamic_range": null},
+    {"format_id": "1", "ext": "mp4", "abr": null, "tbr": null, "filesize_approx": null, "dynamic_range": "SDR"},
+    {"format_id": "2", "ext": "mp4", "abr": null, "tbr": null, "filesize_approx": null, "dynamic_range": "SDR"},
+    {"format_id": "dash-1707196294354423v", "ext": "mp4", "vcodec": "vp09.00.21.08.00.01.01.01.00", "acodec": "none", "height": 450, "width": 360, "fps": null, "abr": 0, "tbr": 234.317, "filesize": null, "filesize_approx": null, "dynamic_range": "SDR"},
+    {"format_id": "dash-1707196304354422v", "ext": "mp4", "vcodec": "vp09.00.31.08.00.01.01.01.00", "acodec": "none", "height": 900, "width": 720, "fps": null, "abr": 0, "tbr": 1084.518, "filesize": null, "filesize_approx": null, "dynamic_range": "SDR"},
+    {"format_id": "dash-1707196297687756v", "ext": "mp4", "vcodec": "vp09.00.40.08.00.01.01.01.00", "acodec": "none", "height": 1350, "width": 1080, "fps": 29.97, "abr": 0, "tbr": 1489.915, "filesize": null, "filesize_approx": null, "dynamic_range": "SDR"},
+    {"format_id": "odd", "ext": "mp4", "vcodec": null, "acodec": null, "height": null}
+  ]
+}

@@ -114,8 +114,9 @@
 
   function setPlayingIcon() {
     var playing = !video.paused && !video.ended;
-    $("icon-pause").hidden = !playing;
-    $("icon-play").hidden = playing;
+    // SVG elements have no .hidden property (HTMLElement only): toggle the attribute, hidden by player.css.
+    $("icon-pause").toggleAttribute("hidden", !playing);
+    $("icon-play").toggleAttribute("hidden", playing);
   }
 
   video.addEventListener("playing", function () { state.started = true; setPlayingIcon(); scheduleHide(); });

@@ -43,6 +43,8 @@ button {
 
 /* Filled shapes inherit fill; outlined ones carry fill="none" + a stroke-width attribute (attributes beat inheritance). */
 svg { fill: currentColor; stroke: currentColor; stroke-width: 0; stroke-linecap: round; stroke-linejoin: round; }
+/* The UA [hidden] rule doesn't reach SVG elements; make it apply everywhere. */
+[hidden] { display: none !important; }
 
 /* ---- Video stage ---- */
 

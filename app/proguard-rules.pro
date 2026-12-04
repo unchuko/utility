@@ -6,6 +6,12 @@
 -dontwarn com.yausername.**
 -dontwarn io.github.junkfood02.**
 
+# commons-compress (used by youtubedl-android's ZipUtils to unpack Python/yt-dlp): ExtraFieldUtils
+# instantiates every ZipExtraField implementation reflectively in its static init. Without this R8 strips
+# the no-arg constructors -> "class AsiExtraField is not a concrete class" -> engine init crash (v1.0.0 bug).
+-keep class * implements org.apache.commons.compress.archivers.zip.ZipExtraField { <init>(); }
+-dontwarn org.apache.commons.compress.**
+
 # Room (entities, DAOs — Room ships consumer rules, adding what's needed)
 -keep class * extends androidx.room.RoomDatabase
 -keep @androidx.room.Entity class * { *; }

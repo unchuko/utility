@@ -6,14 +6,13 @@ import app.unchuko.engine.model.PlaylistEntry
 import app.unchuko.engine.model.VideoFormat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.double
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 object MediaInfoParser {
@@ -23,7 +22,7 @@ object MediaInfoParser {
         val root = json.parseToJsonElement(jsonString).jsonObject
 
         // Check if it's a playlist
-        val type = root["_type"]?.jsonPrimitive?.content
+        val type = root["_type"].str()
         if (type == "playlist") {
             return parsePlaylist(root)
         }
@@ -32,22 +31,21 @@ object MediaInfoParser {
     }
 
     private fun parsePlaylist(root: Map<String, JsonElement>): MediaInfo {
-        val entries = root["entries"]?.jsonArray?.map { entryElement ->
-            val entry = entryElement.jsonObject
+        val entries = (root["entries"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { entry ->
             PlaylistEntry(
-                url = entry["url"]?.jsonPrimitive?.content ?: "",
-                title = entry["title"]?.jsonPrimitive?.content ?: "",
-                durationSec = entry["duration"]?.jsonPrimitive?.int
+                url = entry["url"].str() ?: "",
+                title = entry["title"].str() ?: "",
+                durationSec = entry["duration"].wholeInt()
             )
         } ?: emptyList()
 
-        val webpageUrl = root["webpage_url"]?.jsonPrimitive?.content ?: ""
+        val webpageUrl = root["webpage_url"].str() ?: ""
 
         return MediaInfo(
             url = webpageUrl,
-            id = root["id"]?.jsonPrimitive?.content ?: "",
-            title = root["title"]?.jsonPrimitive?.content ?: "",
-            uploader = root["uploader"]?.jsonPrimitive?.content,
+            id = root["id"].str() ?: "",
+            title = root["title"].str() ?: "",
+            uploader = root["uploader"].str(),
             site = siteDisplayName(siteKey(webpageUrl)),
             durationSec = null,
             thumbnailUrl = null,
@@ -60,13 +58,13 @@ object MediaInfoParser {
     }
 
     private fun parseVideo(root: Map<String, JsonElement>): MediaInfo {
-        val webpageUrl = root["webpage_url"]?.jsonPrimitive?.content ?: ""
-        val duration = root["duration"]?.jsonPrimitive?.int
+        val webpageUrl = root["webpage_url"].str() ?: ""
+        val duration = root["duration"].wholeInt()
 
-        val formats = root["formats"]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+        val formats = (root["formats"] as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
 
         // Parse subtitle languages
-        val subtitleLangs = root["subtitles"]?.jsonObject?.keys?.toList() ?: emptyList()
+        val subtitleLangs = (root["subtitles"] as? JsonObject)?.keys?.toList() ?: emptyList()
 
         // Separate audio and video formats
         val (audioFormats, videoFormatsRaw) = separateFormats(formats, duration)
@@ -76,12 +74,12 @@ object MediaInfoParser {
 
         return MediaInfo(
             url = webpageUrl,
-            id = root["id"]?.jsonPrimitive?.content ?: "",
-            title = root["title"]?.jsonPrimitive?.content ?: "",
-            uploader = root["uploader"]?.jsonPrimitive?.content,
+            id = root["id"].str() ?: "",
+            title = root["title"].str() ?: "",
+            uploader = root["uploader"].str(),
             site = siteDisplayName(siteKey(webpageUrl)),
             durationSec = duration,
-            thumbnailUrl = root["thumbnail"]?.jsonPrimitive?.content,
+            thumbnailUrl = root["thumbnail"].str(),
             videoFormats = videoFormats.sortedByDescending { it.height },
             audioFormats = audioFormats,
             subtitleLangs = subtitleLangs
@@ -96,9 +94,9 @@ object MediaInfoParser {
         val videoFormats = mutableListOf<ParsedVideoFormat>()
 
         for (format in formats) {
-            val vcodec = format["vcodec"]?.jsonPrimitive?.content ?: "none"
-            val acodec = format["acodec"]?.jsonPrimitive?.content ?: "none"
-            val ext = format["ext"]?.jsonPrimitive?.content ?: ""
+            val vcodec = format["vcodec"].str() ?: "none"
+            val acodec = format["acodec"].str() ?: "none"
+            val ext = format["ext"].str() ?: ""
 
             // Skip storyboards
             if (ext == "mhtml") continue
@@ -125,8 +123,8 @@ object MediaInfoParser {
                 val (sizeBytes, sizeIsEstimate) = calculateSize(format, duration)
                 audioFormats.add(
                     AudioFormat(
-                        formatId = format["format_id"]?.jsonPrimitive?.content ?: "",
-                        abrKbps = format["abr"]?.jsonPrimitive?.double?.roundToLong()?.toInt(),
+                        formatId = format["format_id"].str() ?: "",
+                        abrKbps = format["abr"].num()?.roundToLong()?.toInt(),
                         codec = mapAudioCodec(acodec),
                         ext = ext,
                         sizeBytes = sizeBytes,
@@ -135,21 +133,21 @@ object MediaInfoParser {
                 )
             } else if (isVideoCapable) {
                 // Video format (may have audio too)
-                val height = format["height"]?.jsonPrimitive?.int ?: continue
+                val height = format["height"].wholeInt() ?: continue
                 val (sizeBytes, sizeIsEstimate) = calculateSize(format, duration)
 
                 videoFormats.add(
                     ParsedVideoFormat(
-                        formatId = format["format_id"]?.jsonPrimitive?.content ?: "",
+                        formatId = format["format_id"].str() ?: "",
                         height = height,
-                        fps = format["fps"]?.jsonPrimitive?.int,
+                        fps = format["fps"].roundedInt(),
                         vcodec = vcodec,
                         acodec = acodec,
                         ext = ext,
-                        hdr = isHdr(format["dynamic_range"]?.jsonPrimitive?.content),
+                        hdr = isHdr(format["dynamic_range"].str()),
                         sizeBytes = sizeBytes,
                         sizeIsEstimate = sizeIsEstimate,
-                        tbr = format["tbr"]?.jsonPrimitive?.double
+                        tbr = format["tbr"].num()
                     )
                 )
             }
@@ -219,23 +217,19 @@ object MediaInfoParser {
         duration: Int?
     ): Pair<Long?, Boolean> {
         // Try filesize first
-        val filesize = format["filesize"]?.let {
-            if (it is JsonNull) null else it.jsonPrimitive.long
-        }
+        val filesize = format["filesize"].num()?.toLong()
         if (filesize != null) {
             return Pair(filesize, false)
         }
 
         // Try filesize_approx
-        val filesizeApprox = format["filesize_approx"]?.let {
-            if (it is JsonNull) null else it.jsonPrimitive.long
-        }
+        val filesizeApprox = format["filesize_approx"].num()?.toLong()
         if (filesizeApprox != null) {
             return Pair(filesizeApprox, false)
         }
 
         // Estimate from tbr and duration
-        val tbr = format["tbr"]?.jsonPrimitive?.double
+        val tbr = format["tbr"].num()
         if (tbr != null && duration != null) {
             val estimated = (tbr * 1000 / 8 * duration).roundToLong()
             return Pair(estimated, true)
@@ -277,4 +271,13 @@ object MediaInfoParser {
         val sizeIsEstimate: Boolean,
         val tbr: Double?
     )
+
+    // yt-dlp emits JSON null for unknown fields and decimals for durations/fps; these never throw.
+    // (JsonNull is a JsonPrimitive whose .content is "null"; contentOrNull/doubleOrNull handle it.)
+    private fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNull
+    private fun JsonElement?.num(): Double? = (this as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+    /** Whole seconds/pixels: truncates (212.5 s → 212). */
+    private fun JsonElement?.wholeInt(): Int? = num()?.toInt()
+    /** Rates like fps: rounds (29.97 → 30). */
+    private fun JsonElement?.roundedInt(): Int? = num()?.roundToInt()
 }

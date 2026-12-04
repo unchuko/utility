@@ -83,4 +83,27 @@ class MediaInfoParserTest {
             assertTrue("Video format ${format.formatId} should have hasAudio=true", format.hasAudio)
         }
     }
+
+    /** Real yt-dlp 2026.11 Instagram output: JSON nulls (fps, height, vcodec), fractional fps, no duration. */
+    @Test
+    fun toleratesJsonNullsAndFractionalNumbers() {
+        val info = MediaInfoParser.parse(loadFixture("ig_reel_nulls.json"))
+
+        assertEquals(null, info.durationSec)
+        assertEquals(listOf(1350, 900, 450), info.videoFormats.map { it.height })
+        assertEquals(30, info.videoFormats.first().fps)
+        assertEquals(null, info.videoFormats.last().fps)
+        assertEquals(listOf("dash-1707195894354463a"), info.audioFormats.map { it.formatId })
+        assertEquals(emptyList<String>(), info.subtitleLangs)
+    }
+
+    @Test
+    fun playlistEntryWithFractionalOrNullDuration() {
+        val json = """{"_type":"playlist","id":"p","title":"P","webpage_url":"https://www.youtube.com/playlist?list=p",
+            "entries":[{"url":"https://youtu.be/a","title":"A","duration":212.5},{"url":"https://youtu.be/b","title":null,"duration":null}]}"""
+        val info = MediaInfoParser.parse(json)
+
+        assertEquals(listOf(212, null), info.entries.map { it.durationSec })
+        assertEquals("", info.entries[1].title)
+    }
 }
