@@ -112,9 +112,11 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     // Left fullscreen (⛶ or Back) while sideways: portrait is forced until the phone is held upright.
     var holdPortrait by remember { mutableStateOf(false) }
     val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // 9:16 / square: the player stays portrait (⛶ only hides the bars); dispose restores UNSPECIFIED.
+    val vertical = isVerticalVideo(video.width, video.height)
     fun exitFullscreen() {
         fullscreenRequested = false
-        holdPortrait = true
+        holdPortrait = !vertical
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -200,9 +202,9 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val landscape = maxWidth > maxHeight
         val fullscreen = inPip || landscape || fullscreenRequested
-        LaunchedEffect(activity, fullscreenRequested, holdPortrait, landscape) {
+        LaunchedEffect(activity, fullscreenRequested, vertical, holdPortrait, landscape) {
             val a = activity ?: return@LaunchedEffect
-            a.requestedOrientation = videoOrientation(fullscreenRequested, holdPortrait)
+            a.requestedOrientation = videoOrientation(fullscreenRequested, vertical, holdPortrait)
             // Rotated to landscape without ⛶: no orientation lock, but the bars still hide.
             a.setSystemBarsHidden(fullscreenRequested || (landscape && !holdPortrait))
         }

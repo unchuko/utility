@@ -37,12 +37,17 @@ internal fun Activity.setSystemBarsHidden(hidden: Boolean) {
     }
 }
 
+/** 9:16 (Shorts, reels) or square. Unknown size (0×0) counts as wide until the player reports it. */
+internal fun isVerticalVideo(width: Int, height: Int): Boolean = width > 0 && height > 0 && height >= width
+
 /**
- * Orientation the video screen asks for. ⛶ locks landscape. Leaving fullscreen while the phone is still sideways
- * ([holdPortrait]) forces portrait until the phone is held upright; then auto-rotate (UNSPECIFIED) is back.
+ * Orientation the video screen asks for. A [vertical] video keeps the player in portrait, fullscreen (⛶) or not.
+ * For wide video ⛶ locks landscape; leaving fullscreen while the phone is still sideways ([holdPortrait]) forces
+ * portrait until the phone is held upright; then auto-rotate (UNSPECIFIED) is back.
  */
-internal fun videoOrientation(fullscreenRequested: Boolean, holdPortrait: Boolean): Int = when {
-    fullscreenRequested -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+internal fun videoOrientation(fullscreen: Boolean, vertical: Boolean, holdPortrait: Boolean): Int = when {
+    vertical -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    fullscreen -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     holdPortrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 }
