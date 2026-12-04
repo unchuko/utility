@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.design.components.UMiniPlayer
-import app.unchuko.engine.siteDisplayName
 import org.koin.compose.koinInject
 
 /**
@@ -25,9 +24,10 @@ fun PlayerMiniBar(onOpen: () -> Unit) {
         MiniVideoPlayer(now = playing, onOpen = onOpen, modifier = modifier)
         return
     }
+    val (title, subtitle) = miniBarText(playing.item)
     UMiniPlayer(
-        title = playing.item.title,
-        subtitle = playing.item.uploader ?: siteDisplayName(playing.item.site),
+        title = title,
+        subtitle = subtitle,
         artwork = artworkFor(playing.item),
         isPlaying = playing.isPlaying,
         onPlayPause = controller::togglePlayPause,

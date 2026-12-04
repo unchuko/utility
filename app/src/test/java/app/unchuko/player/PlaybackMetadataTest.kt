@@ -33,4 +33,17 @@ class PlaybackMetadataTest {
         assertEquals("M83", meta.artist.toString())
         assertEquals("https://i.ytimg.com/a.jpg", meta.artworkUri.toString())
     }
+
+    @Test
+    fun miniBarTextHidesHiddenItems() {
+        val hidden = libraryItem(7, "youtube.com", title = "Private thing", hidden = true).copy(uploader = "Someone")
+        assertEquals("Unchuko" to null, miniBarText(hidden))
+    }
+
+    @Test
+    fun miniBarTextUsesUploaderOrSite() {
+        val item = libraryItem(8, "youtube.com", title = "Song").copy(uploader = "M83")
+        assertEquals("Song" to "M83", miniBarText(item))
+        assertEquals("Song" to "YouTube", miniBarText(item.copy(uploader = null)))
+    }
 }

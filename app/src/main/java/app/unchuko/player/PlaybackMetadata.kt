@@ -28,3 +28,7 @@ fun metadataFor(item: LibraryItem): MediaMetadata =
  * items may use the media site's CDN thumbnail (Ruling R14).
  */
 fun artworkFor(item: LibraryItem): String? = if (item.isHidden) null else item.thumbnailUri
+
+/** Mini bar title and subtitle: hidden items show only [HIDDEN_TITLE] (no uploader or site), like the session. */
+fun miniBarText(item: LibraryItem): Pair<String, String?> =
+    if (item.isHidden) HIDDEN_TITLE to null else item.title to (item.uploader ?: siteDisplayName(item.site))

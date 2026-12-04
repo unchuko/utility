@@ -27,7 +27,7 @@ import coil3.compose.AsyncImage
 @Composable
 fun UMiniPlayer(
     title: String,
-    subtitle: String,
+    subtitle: String?,
     artwork: Any?,
     isPlaying: Boolean,
     onPlayPause: () -> Unit,
@@ -79,13 +79,15 @@ fun UMiniPlayer(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = subtitle,
-                style = UnchukoTheme.type.footnote,
-                color = colors.label2,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = UnchukoTheme.type.footnote,
+                    color = colors.label2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         Icon(
