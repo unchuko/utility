@@ -2,6 +2,7 @@ package app.unchuko
 
 import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +27,8 @@ import app.unchuko.data.settings.ThemeSettings
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.lock.LockController
 import app.unchuko.lock.LockGate
+import app.unchuko.lock.PipLockEvent
+import app.unchuko.lock.pipLockEvent
 import app.unchuko.lock.routeWhenUnlocked
 import app.unchuko.lock.secureWindowWhileLockEnabled
 import app.unchuko.nav.parseExternalRoute
@@ -95,6 +99,17 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) lock.onBackground()
+    }
+
+    /** PiP pauses without stopping: lock as if backgrounded, re-check on expanding back (LockGate covers it). */
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        when (pipLockEvent(isInPictureInPictureMode, started)) {
+            PipLockEvent.Background -> lock.onBackground()
+            PipLockEvent.Foreground -> lock.onForeground()
+            null -> Unit
+        }
     }
 
     override fun onResume() {

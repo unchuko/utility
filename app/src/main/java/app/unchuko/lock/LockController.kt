@@ -65,10 +65,13 @@ class LockController(
         }
     }
 
-    /** Main activity went to the background (onStop, not a configuration change). */
+    /**
+     * Main activity went to the background (onStop, not a configuration change, or entering PiP). A second call
+     * before [onForeground] (PiP closed after entering it) keeps the first time, so time spent in PiP counts.
+     */
     fun onBackground() {
         val now = elapsed()
-        backgroundAt = now
+        if (backgroundAt == null) backgroundAt = now
         // The grace only counts if we go to the background right after asking for it.
         externalGrace = externalRequestedAt?.let { now - it in 0..EXTERNAL_REQUEST_WINDOW_MS } ?: false
         externalRequestedAt = null
@@ -162,3 +165,16 @@ class LockController(
 
 /** An external (deep-link) route is only acted on once the app is unlocked; until then it stays pending. */
 fun routeWhenUnlocked(route: Any?, status: LockStatus): Any? = route.takeIf { status == LockStatus.Unlocked }
+
+enum class PipLockEvent { Background, Foreground }
+
+/**
+ * Picture-in-picture pauses the activity without stopping it, so onStop/onStart never fire. Entering PiP counts as
+ * going to the background; returning to full screen while still started counts as coming back (relock check).
+ * Leaving PiP while stopped (the PiP window was closed) needs nothing: onStop already covers it.
+ */
+fun pipLockEvent(inPip: Boolean, started: Boolean): PipLockEvent? = when {
+    inPip -> PipLockEvent.Background
+    started -> PipLockEvent.Foreground
+    else -> null
+}
