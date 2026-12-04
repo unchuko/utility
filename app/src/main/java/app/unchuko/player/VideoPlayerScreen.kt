@@ -141,21 +141,25 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
     BackHandler(onBack = onClose)
 
     // PiP: controls hidden. Leaving the app (not into PiP), or dismissing the PiP window, pauses.
+    // The activity's lifecycle, not the nav entry's: popping the entry on "Audio" must not count as leaving the app.
     DisposableEffect(activity, lifecycleOwner) {
+        val appLifecycle = (activity ?: lifecycleOwner).lifecycle
         val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
             inPip = info.isInPictureInPictureMode
-            if (!info.isInPictureInPictureMode && !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            if (!info.isInPictureInPictureMode && !handedOff && !appLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 controller.pause()
             }
         }
         activity?.addOnPictureInPictureModeChangedListener(pipListener)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true) controller.pause()
+            if (event == Lifecycle.Event.ON_STOP && !handedOff && activity?.isInPictureInPictureMode != true) {
+                controller.pause()
+            }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
+        appLifecycle.addObserver(observer)
         onDispose {
             activity?.removeOnPictureInPictureModeChangedListener(pipListener)
-            lifecycleOwner.lifecycle.removeObserver(observer)
+            appLifecycle.removeObserver(observer)
         }
     }
     // Leaving the screen (back, another tab) pauses; PlayerController saves the position on pause.

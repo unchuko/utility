@@ -74,9 +74,12 @@ fun PlayerRoute(
             }
             !MediaFiles.isPlayable(MediaFiles.extensionOf(context, item)) -> PlayerTarget.Unsupported(item)
             else -> {
-                // Already playing (e.g. "Show video" from Now Playing): bring the picture back, no restart.
-                if (controller.nowPlaying.value?.item?.id == item.id) controller.setAudioOnly(false)
-                else controller.playVideo(item)
+                // "Show video": the same item is playing audio-only, so bring the picture back, no restart.
+                if (shouldReattach(controller.nowPlaying.value?.item?.id, controller.video.value.audioOnly, item.id)) {
+                    controller.setAudioOnly(false)
+                } else {
+                    controller.playVideo(item)
+                }
                 PlayerTarget.Video(item)
             }
         }
@@ -104,6 +107,13 @@ fun PlayerRoute(
 
 /** Hidden items only play when opened from Hidden items (the route's fromHidden flag). */
 internal fun playerRefuses(isHidden: Boolean, fromHidden: Boolean): Boolean = isHidden && !fromHidden
+
+/**
+ * True when opening [itemId] should just re-enable the picture of the current playback (the "Show video" handoff:
+ * same item, audio-only). Otherwise the video is (re)started via playVideo, which resumes where it was left.
+ */
+internal fun shouldReattach(nowPlayingId: Long?, audioOnly: Boolean, itemId: Long): Boolean =
+    nowPlayingId == itemId && audioOnly
 
 /** Audio items play as a gapless queue: the chosen item, then the rest of the visible music library. */
 private suspend fun musicQueue(library: LibraryDao, item: LibraryItem): List<LibraryItem> {
