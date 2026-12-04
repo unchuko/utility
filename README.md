@@ -7,6 +7,7 @@
 - **Download videos and music** from various media sites via yt-dlp
 - **Multi-format support** with quality presets and trim options
 - **Background audio player** with live notification controls
+- **Video player** with fullscreen, picture-in-picture (also on Home while playing) and a mini player
 - **Music tagging** (embed metadata and thumbnails)
 - **Smart folders** for organizing downloads
 - **Clipboard monitoring** for quick URL detection
@@ -144,6 +145,6 @@ Unchuko is built on the shoulders of these excellent open-source projects:
 - **[FFmpeg](https://ffmpeg.org/)** — Media processing and conversion
 - **[Seal](https://github.com/JunkFood02/Seal)** — Design inspiration and patterns
 - **[Inter font](https://rsms.me/inter/)** — Licensed under the SIL Open Font License
-- **[Media3](https://github.com/androidx/media)** — Background audio player
+- **[Media3](https://github.com/androidx/media)** — Audio and video player
 
 Thank you to all contributors and maintainers of these projects.

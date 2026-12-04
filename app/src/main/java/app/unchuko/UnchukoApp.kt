@@ -34,7 +34,7 @@ class UnchukoApp : Application(), Configuration.Provider {
         }
         DownloadNotifications(this).ensureChannel()
         // A process killed mid-login can leave site cookies in WebView's unencrypted jar: drop them once the
-        // main thread is idle (loading the WebView provider is slow). The player WebView uses no cookies.
+        // main thread is idle (loading the WebView provider is slow).
         Looper.myQueue().addIdleHandler {
             runCatching { wipeWebViewCookies() }
             false

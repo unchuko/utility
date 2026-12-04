@@ -164,7 +164,7 @@ class DownloadWorker(
                 libraryItemId = itemId,
             )
         )
-        // Ruling R24: keep VTT sidecars for the HTML player (before the staging dir goes away).
+        // Ruling R24: keep VTT sidecars for the video player (before the staging dir goes away).
         try {
             deps.subtitles?.moveFromStaging(file, itemId)
         } catch (e: IOException) {

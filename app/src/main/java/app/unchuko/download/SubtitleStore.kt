@@ -5,7 +5,7 @@ import java.io.IOException
 
 /**
  * VTT subtitles for library items (Ruling R24): yt-dlp writes `<base>.<lang>.vtt` next to the media in the
- * staging dir; after a download they move to `filesDir/subs/<libraryItemId>.<lang>.vtt` for the HTML player.
+ * staging dir; after a download they move to `filesDir/subs/<libraryItemId>.<lang>.vtt` for the video player.
  */
 class SubtitleStore(val dir: File) {
     private val langPattern = Regex("^[A-Za-z0-9_-]{1,32}$")
