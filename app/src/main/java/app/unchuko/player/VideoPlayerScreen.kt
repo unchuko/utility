@@ -27,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -135,6 +136,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
             t.state
         }
     }
+    // Remembered gesture lambdas and long-lived listeners always call the current dispatch.
+    val dispatchNow by rememberUpdatedState(dispatch)
     val pipEligible = autoPipEligible(screenState, baseCtx)
     LaunchedEffect(pipEligible, autoPipAspect) {
         autoPip.update(pipEligible, autoPipAspect, owner)
@@ -176,7 +179,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         if (activity == null || !holdPortrait) return@DisposableEffect onDispose {}
         val listener = object : OrientationEventListener(activity) {
             override fun onOrientationChanged(degrees: Int) {
-                if (isUprightPortrait(degrees)) dispatch(PlayerEvent.DeviceUpright)
+                if (isUprightPortrait(degrees)) dispatchNow(PlayerEvent.DeviceUpright)
             }
         }
         // No sensor: portrait stays forced until the screen is left (onDispose above restores UNSPECIFIED).
@@ -190,12 +193,12 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
         val appLifecycle = (activity ?: lifecycleOwner).lifecycle
         val pipListener = Consumer<PictureInPictureModeChangedInfo> { info ->
             val started = appLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            dispatch(PlayerEvent.PipChanged(info.isInPictureInPictureMode, appStarted = started))
+            dispatchNow(PlayerEvent.PipChanged(info.isInPictureInPictureMode, appStarted = started))
         }
         activity?.addOnPictureInPictureModeChangedListener(pipListener)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
-                dispatch(PlayerEvent.AppStopped(inPip = activity?.isInPictureInPictureMode == true))
+                dispatchNow(PlayerEvent.AppStopped(inPip = activity?.isInPictureInPictureMode == true))
             }
         }
         appLifecycle.addObserver(observer)
@@ -226,7 +229,8 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val ctx = baseCtx.copy(landscape = maxWidth > maxHeight)
-        ctxState.value = ctx
+        // Published after the composition is applied, not written during (sub)composition.
+        SideEffect { ctxState.value = ctx }
         val fullscreen = fullscreenUi(screenState, ctx)
         // The mode the window follows (also while the exit animation runs) plus the inputs it depends on.
         val orientation = orientationFor(screenState, ctx)
@@ -263,7 +267,13 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                     SwipeGesture.Up -> PlayerEvent.SwipeUp
                     SwipeGesture.None -> null
                 }
-                event != null && dispatch(event).mode is PlayerMode.Leaving
+                if (event == null) {
+                    false
+                } else {
+                    // Keep the offset only if this release started the exit; otherwise spring back.
+                    val before = screenState.mode
+                    before !is PlayerMode.Leaving && dispatchNow(event).mode is PlayerMode.Leaving
+                }
             }
         }
         Column(
