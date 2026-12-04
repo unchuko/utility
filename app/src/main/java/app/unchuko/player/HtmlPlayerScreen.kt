@@ -380,14 +380,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/** "YouTube · <uploader> · 1080p · Saved Dec 2". */
-internal fun metaLine(item: LibraryItem, locale: Locale = Locale.getDefault()): String = listOfNotNull(
-    siteDisplayName(item.site),
-    item.uploader?.takeIf { it.isNotBlank() },
-    item.formatLabel.takeIf { it.isNotBlank() },
-    "Saved " + SimpleDateFormat("MMM d", locale).format(Date(item.addedAt)),
-).joinToString(" · ")
-
 private fun Color.hex(): String = String.format(Locale.US, "#%06X", toArgb() and 0xFFFFFF)
 
 private fun UnchukoColors.toCss(): Map<String, String> = mapOf(
