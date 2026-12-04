@@ -40,8 +40,8 @@ fun UMiniPlayer(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.lg))
             .shadow(elevation = 8.dp, shape = RoundedCornerShape(Radius.lg))
+            .clip(RoundedCornerShape(Radius.lg))
             .glass(color = colors.glass, alpha = 0.86f)
             .clickable(onClick = onClick)
             .padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),

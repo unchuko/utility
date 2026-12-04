@@ -55,8 +55,8 @@ fun MiniVideoPlayer(now: NowPlaying, onOpen: () -> Unit, modifier: Modifier = Mo
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radius.lg))
             .shadow(elevation = 8.dp, shape = RoundedCornerShape(Radius.lg))
+            .clip(RoundedCornerShape(Radius.lg))
             .glass(color = colors.glass, alpha = 0.86f)
             .clickable(onClick = onOpen)
             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
