@@ -1,8 +1,14 @@
 package app.unchuko.player
 
-import androidx.media3.common.MediaItem
+import android.view.SurfaceView
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
 import kotlinx.coroutines.CoroutineScope
@@ -13,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -34,6 +41,18 @@ data class NowPlaying(
     val hasNext: Boolean,
 )
 
+/** What the video screen shows: picture size, loading/ended, speed, subtitle choice, audio-only. */
+data class VideoState(
+    val width: Int = 0,
+    val height: Int = 0,
+    val isBuffering: Boolean = false,
+    val ended: Boolean = false,
+    val speed: Float = 1f,
+    val subtitles: List<String> = emptyList(),
+    val subtitle: String? = null,
+    val audioOnly: Boolean = false,
+)
+
 /**
  * The app side of [PlaybackService]: owns one MediaController connection, mirrors its state into [queue] and
  * [nowPlaying], and saves resume positions (every 5 s while playing, and on pause / stop / track change).
@@ -52,6 +71,13 @@ class PlayerController(
     private val _sleepTimer = MutableStateFlow<SleepTimer?>(null)
     val sleepTimer: StateFlow<SleepTimer?> = _sleepTimer.asStateFlow()
 
+    private val _video = MutableStateFlow(VideoState())
+    val video: StateFlow<VideoState> = _video.asStateFlow()
+
+    /** Current subtitle cues, for a Media3 SubtitleView over the video surface. */
+    private val _cues = MutableStateFlow<List<Cue>>(emptyList())
+    val cues: StateFlow<List<Cue>> = _cues.asStateFlow()
+
     private var connection: PlayerConnection? = null
     private val controller: Player? get() = connection?.player
     private var connecting = false
@@ -62,6 +88,8 @@ class PlayerController(
     private var lastPositionMs: Long = 0
     /** True between play() and the controller receiving the items: keep the provisional [nowPlaying]. */
     private var awaitingPlayback = false
+    /** The SurfaceView the player currently renders into, so a stale detach can't clear a newer one. */
+    private var videoSurface: SurfaceView? = null
 
     /**
      * Plays [item] (first of [queue], gapless playlist) through Media3. [startMs] overrides the resume
@@ -89,6 +117,7 @@ class PlayerController(
             hasNext = index < list.lastIndex,
         )
         awaitingPlayback = true
+        _video.update { it.copy(audioOnly = audioOnly) }
         withController { c ->
             saveCurrent(c)
             // Audio-only playback of a video: don't decode the picture at all.
@@ -101,6 +130,55 @@ class PlayerController(
             c.play()
             refresh(c)
         }
+    }
+
+    /** Plays a video on its own (replaces the queue), resuming per [ResumePolicy]. */
+    fun playVideo(item: LibraryItem) = play(item, audioOnly = false, queue = listOf(item))
+
+    fun pause() = withController { it.pause() }
+
+    fun attachVideoSurface(view: SurfaceView) = withController { c ->
+        videoSurface = view
+        c.setVideoSurfaceView(view)
+    }
+
+    /** Detaches [view] only if it is still the attached surface (a newer screen may already own the player). */
+    fun detachVideoSurface(view: SurfaceView) = withController { c ->
+        if (videoSurface !== view) return@withController
+        videoSurface = null
+        c.clearVideoSurfaceView(view)
+    }
+
+    fun seekBy(deltaMs: Long) = withController { c ->
+        c.seekTo(seekTarget(c.currentPosition, deltaMs, c.duration))
+        refresh(c)
+    }
+
+    fun cycleSpeed() = withController { c ->
+        val speed = nextSpeed(c.playbackParameters.speed)
+        c.setPlaybackSpeed(speed)
+        _video.update { it.copy(speed = speed) }
+    }
+
+    /** Off → each subtitle language in turn → off. */
+    fun cycleSubtitle() = withController { c ->
+        val next = nextSubtitle(_video.value.subtitles, _video.value.subtitle)
+        val builder = c.trackSelectionParameters.buildUpon()
+        if (next == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(next)
+        }
+        c.trackSelectionParameters = builder.build()
+        _video.update { it.copy(subtitle = next) }
+    }
+
+    /** Keeps the same item playing; only stops (or resumes) decoding the picture. */
+    fun setAudioOnly(enabled: Boolean) = withController { c ->
+        c.trackSelectionParameters = c.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled)
+            .build()
+        _video.update { it.copy(audioOnly = enabled) }
     }
 
     fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }
@@ -124,6 +202,8 @@ class PlayerController(
         c.clearMediaItems()
         _queue.value = emptyList()
         _nowPlaying.value = null
+        _video.update { it.copy(width = 0, height = 0, isBuffering = false, ended = false) }
+        _cues.value = emptyList()
         setSleepTimer(null)
     }
 
@@ -142,7 +222,7 @@ class PlayerController(
         }
     }
 
-    /** Saves a resume position from the HTML video player (fire-and-forget, survives leaving the screen). */
+    /** Saves a resume position for [itemId] (fire-and-forget, survives leaving the screen). */
     fun saveResume(itemId: Long, positionMs: Long) {
         scope.launch(Dispatchers.IO) { library.setResume(itemId, positionMs) }
     }
@@ -164,6 +244,7 @@ class PlayerController(
             }
             connection = connected
             connected.player.addListener(listener)
+            syncVideo(connected.player)
             startTicker()
             val queued = pending.toList()
             pending.clear()
@@ -190,6 +271,23 @@ class PlayerController(
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) lastItemId?.let { saveResume(it, 0) }
+            _video.update {
+                it.copy(isBuffering = playbackState == Player.STATE_BUFFERING, ended = playbackState == Player.STATE_ENDED)
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            _video.update { it.copy(width = videoSize.width, height = videoSize.height) }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) = updateSubtitles(tracks)
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            _video.update { it.copy(speed = playbackParameters.speed) }
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            _cues.value = cueGroup.cues
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -197,6 +295,35 @@ class PlayerController(
                 _sleepTimer.value = null
             }
         }
+    }
+
+    /** Subtitle languages of the current item, distinct, in track order. */
+    private fun updateSubtitles(tracks: Tracks) {
+        val languages = tracks.groups
+            .filter { it.type == C.TRACK_TYPE_TEXT }
+            .mapNotNull { it.mediaTrackGroup.getFormat(0).language }
+            .distinct()
+        _video.update {
+            // A new item without the chosen language: show "off" (tracks are briefly empty between items, so
+            // keep the choice then).
+            val subtitle = it.subtitle.takeIf { lang -> languages.isEmpty() || lang in languages }
+            it.copy(subtitles = languages, subtitle = subtitle)
+        }
+    }
+
+    /** Video state from a freshly connected player (it may already be playing). */
+    private fun syncVideo(c: Player) {
+        _video.update {
+            it.copy(
+                width = c.videoSize.width,
+                height = c.videoSize.height,
+                isBuffering = c.playbackState == Player.STATE_BUFFERING,
+                ended = c.playbackState == Player.STATE_ENDED,
+                speed = c.playbackParameters.speed,
+            )
+        }
+        updateSubtitles(c.currentTracks)
+        _cues.value = c.currentCues.cues
     }
 
     private fun startTicker() {
