@@ -37,10 +37,7 @@ class YtDlpArgsTest {
         assertTrue(args.contains("--remux-video"))
         val remuxIndex = args.indexOf("--remux-video")
         val remuxSpec = args[remuxIndex + 1]
-        // Verify remux fallback chain exists
-        assertTrue(remuxSpec.contains("mp4"))
-        assertTrue(remuxSpec.contains("mkv"))
-        assertTrue(remuxSpec.contains("/"))
+        assertEquals("avi>mkv", remuxSpec)
     }
 
     @Test
@@ -53,6 +50,8 @@ class YtDlpArgsTest {
         val args = YtDlpArgs.build(req)
 
         assertTrue(args.contains("--remux-video"))
+        val remuxIndex = args.indexOf("--remux-video")
+        assertEquals("avi>mkv", args[remuxIndex + 1])
     }
 
     @Test
