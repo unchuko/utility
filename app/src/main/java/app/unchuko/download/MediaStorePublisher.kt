@@ -96,12 +96,20 @@ class MediaStorePublisher(private val context: Context) : Publisher {
                 MediaKind.Audio -> guessed?.takeIf { it.startsWith("audio/") } ?: when (ext) {
                     "" , "mp3" -> "audio/mpeg"
                     "opus", "ogg", "oga" -> "audio/ogg"
-                    "m4a", "mp4", "aac" -> "audio/mp4"
+                    "m4a", "mp4" -> "audio/mp4"
+                    "aac" -> "audio/aac"
+                    "mka" -> "audio/x-matroska"
+                    "flac" -> "audio/flac"
+                    "wav" -> "audio/wav"
                     else -> "audio/$ext"
                 }
                 MediaKind.Video -> guessed?.takeIf { it.startsWith("video/") } ?: when (ext) {
                     "", "mp4", "m4v" -> "video/mp4"
                     "mkv" -> "video/x-matroska"
+                    "mov" -> "video/quicktime"
+                    "ts", "m2ts" -> "video/mp2t"
+                    "flv" -> "video/x-flv"
+                    "3gp" -> "video/3gpp"
                     else -> "video/$ext"
                 }
             }

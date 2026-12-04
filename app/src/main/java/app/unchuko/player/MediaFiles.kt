@@ -18,7 +18,12 @@ import java.io.IOException
 /** File facts for library items: extension, playable URI, sidecar files (.lrc / .vtt). */
 object MediaFiles {
     /** Extensions the Media3 player handles (video and music). */
-    val PLAYABLE = setOf("mp4", "webm", "m4a", "mp3", "ogg", "opus")
+    val PLAYABLE = setOf(
+        // Video containers
+        "mp4", "webm", "mkv", "mov", "ts", "m2ts", "flv", "3gp",
+        // Audio containers
+        "m4a", "mp3", "ogg", "opus", "mka", "aac", "flac", "wav"
+    )
 
     private const val MAX_SIDECAR_BYTES = 1L shl 20
 

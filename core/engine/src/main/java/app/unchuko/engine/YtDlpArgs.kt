@@ -21,13 +21,15 @@ object YtDlpArgs {
             is Selection.Best -> {
                 args.addAll(listOf(
                     "-f", "bv*+ba/b",
-                    "--merge-output-format", "mp4"
+                    "--merge-output-format", "mp4",
+                    "--remux-video", "mp4/mkv/webm"
                 ))
             }
             is Selection.Video -> {
                 args.addAll(listOf(
                     "-f", "${sel.formatId}+bestaudio[ext=m4a]/${sel.formatId}+bestaudio/${sel.formatId}",
-                    "--merge-output-format", "mp4"
+                    "--merge-output-format", "mp4",
+                    "--remux-video", "mp4/mkv/webm"
                 ))
             }
             is Selection.Audio -> {
