@@ -62,12 +62,15 @@ import app.unchuko.data.settings.ThemeSettings
 import app.unchuko.design.Radius
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.UButton
 import app.unchuko.design.components.USheet
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.player.MediaFiles
 import app.unchuko.player.artworkFor
 import app.unchuko.player.NowPlaying
 import app.unchuko.player.PlayerController
+import app.unchuko.nav.Player
+import app.unchuko.data.entities.MediaKind
 import app.unchuko.player.RepeatMode
 import app.unchuko.player.SleepTimer
 import coil3.compose.AsyncImage
@@ -85,7 +88,7 @@ private enum class Panel { Artwork, Lyrics, Queue }
 
 /** Figma `07 Now Playing · Tint from artwork`. */
 @Composable
-fun NowPlayingScreen(onClose: () -> Unit) {
+fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
     val controller: PlayerController = koinInject()
     val settings: SettingsStore = koinInject()
     val now by controller.nowPlaying.collectAsStateWithLifecycle()
@@ -114,6 +117,7 @@ fun NowPlayingScreen(onClose: () -> Unit) {
         sleep = sleep,
         controller = controller,
         onClose = onClose,
+        onShowVideo = onShowVideo,
     )
 }
 
@@ -125,6 +129,7 @@ private fun NowPlayingContent(
     sleep: SleepTimer?,
     controller: PlayerController,
     onClose: () -> Unit,
+    onShowVideo: (itemId: Long) -> Unit,
 ) {
     val context = LocalContext.current
     val item = now.item
@@ -235,6 +240,11 @@ private fun NowPlayingContent(
                     Text("1", style = UnchukoTheme.type.caption2, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
+        }
+
+        if (showVideoAvailable(item)) {
+            Spacer(Modifier.height(20.dp))
+            UButton(text = "Show video", onClick = { onShowVideo(item.id) })
         }
 
         Spacer(Modifier.height(28.dp))
@@ -468,3 +478,9 @@ private fun formatMs(ms: Long): String {
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, sec) else String.format(Locale.US, "%d:%02d", m, sec)
 }
 
+
+/** Now Playing offers "Show video" for videos (hidden ones too: their Now Playing was opened from Hidden items). */
+internal fun showVideoAvailable(item: LibraryItem): Boolean = item.kind == MediaKind.Video
+
+/** The video screen for the item already playing; hidden items keep the Hidden-items pass. */
+internal fun showVideoRoute(item: LibraryItem): Player = Player(item.id, audioOnly = false, fromHidden = item.isHidden)

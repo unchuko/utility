@@ -74,7 +74,9 @@ fun PlayerRoute(
             }
             !MediaFiles.isPlayable(MediaFiles.extensionOf(context, item)) -> PlayerTarget.Unsupported(item)
             else -> {
-                controller.playVideo(item)
+                // Already playing (e.g. "Show video" from Now Playing): bring the picture back, no restart.
+                if (controller.nowPlaying.value?.item?.id == item.id) controller.setAudioOnly(false)
+                else controller.playVideo(item)
                 PlayerTarget.Video(item)
             }
         }

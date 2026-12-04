@@ -42,6 +42,8 @@ import app.unchuko.login.ImportCookiesScreen
 import app.unchuko.login.LoginScreen
 import app.unchuko.library.LibraryScreen
 import app.unchuko.music.NowPlayingScreen
+import app.unchuko.music.showVideoRoute
+import app.unchuko.player.PlayerController
 import app.unchuko.player.PlayerRoute
 import app.unchuko.nav.About
 import app.unchuko.nav.Appearance
@@ -73,6 +75,7 @@ import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 /**
  * Root of the main app: NavHost, the glass tab bar overlay and the mini-player slot above it (Ruling R19).
@@ -176,7 +179,21 @@ fun AppShell(
                         },
                     )
                 }
-                composable<NowPlaying> { NowPlayingScreen(onClose = { nav.popBackStack() }) }
+                composable<NowPlaying> {
+                    val controller: PlayerController = koinInject()
+                    NowPlayingScreen(
+                        onClose = { nav.popBackStack() },
+                        onShowVideo = { itemId ->
+                            // Only the item that is playing: its isHidden decides the Hidden-items pass.
+                            val item = controller.nowPlaying.value?.item?.takeIf { it.id == itemId }
+                            if (item != null) {
+                                nav.navigate(showVideoRoute(item)) {
+                                    popUpTo<NowPlaying> { inclusive = true }
+                                }
+                            }
+                        },
+                    )
+                }
                 composable<Appearance> { AppearanceScreen(onBack = { nav.popBackStack() }) }
                 composable<SignedInSites> { SignedInSitesScreen(onBack = { nav.popBackStack() }) }
                 composable<About> { AboutScreen(onBack = { nav.popBackStack() }) }
