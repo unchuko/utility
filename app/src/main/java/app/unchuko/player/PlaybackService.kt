@@ -16,6 +16,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import app.unchuko.download.DownloadPaths
+import app.unchuko.download.SubtitleStore
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.File
@@ -27,6 +28,7 @@ import java.io.IOException
  */
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private lateinit var subtitleStore: SubtitleStore
 
     companion object {
         /** Custom command: `enabled` (Boolean) arms/disarms "pause at end of the current track". */
@@ -37,6 +39,7 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        subtitleStore = SubtitleStore(DownloadPaths.subsDir(this))
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -113,7 +116,8 @@ class PlaybackService : MediaSessionService() {
             val resolved = mediaItems.mapNotNull { item ->
                 val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri ?: return@mapNotNull null
                 if (!isAllowed(uri)) return@mapNotNull null
-                item.buildUpon().setUri(uri).build()
+                val withUri = item.buildUpon().setUri(uri).build()
+                withSubtitles(withUri, subtitleStore)
             }.toMutableList()
             return Futures.immediateFuture(resolved)
         }
