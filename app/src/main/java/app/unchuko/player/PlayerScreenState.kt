@@ -75,7 +75,7 @@ sealed interface PlayerEffect {
     data object Pause : PlayerEffect
     data object HandOffToAudio : PlayerEffect
 
-    /** Applied at once (not next frame): Home during the exit animation must not enter PiP. */
+    /** Applied at once (not next frame): Home during any exit animation must not enter PiP. */
     data class AutoPipEligible(val eligible: Boolean) : PlayerEffect
 }
 
@@ -114,7 +114,7 @@ fun reduce(state: PlayerScreenState, event: PlayerEvent, ctx: PlayerContext): Tr
     fun leave() = if (ctx.canMinimize) {
         to(PlayerMode.Minimizing(mode), PlayerEffect.AutoPipEligible(false), PlayerEffect.Minimize)
     } else {
-        to(PlayerMode.Closing(mode), PlayerEffect.Close)
+        to(PlayerMode.Closing(mode), PlayerEffect.AutoPipEligible(false), PlayerEffect.Close)
     }
     return when (event) {
         PlayerEvent.ToggleFullscreen -> to(if (fullscreen) exitFullscreen else PlayerMode.Fullscreen)
@@ -127,7 +127,7 @@ fun reduce(state: PlayerScreenState, event: PlayerEvent, ctx: PlayerContext): Tr
         // Back from fullscreen (⛶ or rotated) only leaves fullscreen; in PiP it leaves the screen.
         PlayerEvent.Back -> if (!state.inPip && (mode is PlayerMode.Fullscreen || ctx.sideways)) to(exitFullscreen) else leave()
         PlayerEvent.MinimizeButton, PlayerEvent.CloseButton -> leave()
-        PlayerEvent.AudioTile -> to(PlayerMode.HandedOffToAudio(mode), PlayerEffect.HandOffToAudio)
+        PlayerEvent.AudioTile -> to(PlayerMode.HandedOffToAudio(mode), PlayerEffect.AutoPipEligible(false), PlayerEffect.HandOffToAudio)
         else -> stay
     }
 }
@@ -160,9 +160,9 @@ fun holdsPortrait(state: PlayerScreenState): Boolean = (state.window as? PlayerM
 fun pausesOnDispose(state: PlayerScreenState): Boolean =
     state.mode !is PlayerMode.Minimizing && state.mode !is PlayerMode.HandedOffToAudio
 
-/** Home / app switch auto-enters PiP, via [autoPipEligible]. */
+/** Home / app switch auto-enters PiP, via [autoPipEligible]; never for a screen on its way out. */
 fun autoPipEligible(state: PlayerScreenState, ctx: PlayerContext): Boolean =
-    autoPipEligible(state.mode !is PlayerMode.Minimizing, ctx.isPlaying, ctx.audioOnly)
+    autoPipEligible(state.mode is PlayerMode.Active, ctx.isPlaying, ctx.audioOnly)
 
 /**
  * Whether a vertical drag in [downward] direction would do something, so the screen claims it: fullscreen → only

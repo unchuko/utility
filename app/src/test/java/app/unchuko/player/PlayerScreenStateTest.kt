@@ -163,7 +163,7 @@ class PlayerScreenStateTest {
     fun withoutMinimizeBackAndCloseButtonCloseAndPauseOnDispose() {
         for (event in listOf(Back, CloseButton)) {
             val t = reduce(normal, event, noMini)
-            t.assert(Closing(Normal()), Close)
+            t.assert(Closing(Normal()), AutoPipEligible(false), Close)
             assertTrue(pausesOnDispose(t.state), "$event")
         }
     }
@@ -189,7 +189,7 @@ class PlayerScreenStateTest {
     @Test
     fun audioTileHandsOffWithoutPause() {
         val t = reduce(normal, AudioTile, wide)
-        t.assert(HandedOffToAudio(Normal()), HandOffToAudio)
+        t.assert(HandedOffToAudio(Normal()), AutoPipEligible(false), HandOffToAudio)
         assertFalse(pausesOnDispose(t.state))
     }
 
@@ -272,7 +272,10 @@ class PlayerScreenStateTest {
         assertTrue(autoPipEligible(fullscreen, playing))
         assertFalse(autoPipEligible(normal, wide))
         assertFalse(autoPipEligible(normal, playing.copy(audioOnly = true)))
+        // A screen on its way out (any exit) must not auto-enter PiP if Home is pressed during the animation.
         assertFalse(autoPipEligible(normal.leaving(::Minimizing), playing))
+        assertFalse(autoPipEligible(normal.leaving(::Closing), playing))
+        assertFalse(autoPipEligible(normal.leaving(::HandedOffToAudio), playing))
     }
 
     // --- Which swipes the screen claims ---
