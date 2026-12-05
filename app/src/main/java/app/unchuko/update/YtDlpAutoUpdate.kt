@@ -78,7 +78,7 @@ class YtDlpUpdateNotifier(
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(app.unchuko.R.drawable.ic_launcher_glyph_white)
+            .setSmallIcon(app.unchuko.R.drawable.ic_stat_unchuko)
             .setContentTitle(text)
             .setSilent(true)
             .setAutoCancel(true)

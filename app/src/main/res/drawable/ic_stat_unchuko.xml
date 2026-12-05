@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Status-bar small icon: the Unchuko download glyph (same path as ic_launcher_glyph_white, without the
+  adaptive-icon safe-zone padding). The viewport is cropped to the stroked glyph's bounds
+  (x 3.9..20.1, y 1.9..22.1 for a 2.2 round stroke), squared around the centre (12,12).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="20.2"
+    android:viewportHeight="20.2">
+    <group
+        android:translateX="-1.9"
+        android:translateY="-1.9">
+        <path
+            android:pathData="M12,3v12M7,10l5,5l5,-5M5,21h14"
+            android:strokeWidth="2.2"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
