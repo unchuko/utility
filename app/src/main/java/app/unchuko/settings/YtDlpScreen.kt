@@ -1,5 +1,6 @@
 package app.unchuko.settings
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -23,6 +24,8 @@ import app.unchuko.design.components.USeparator
 import app.unchuko.engine.MediaEngine
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.engine.YtDlpUpdater
+import app.unchuko.update.YtDlpCheckRecord
+import app.unchuko.update.lastCheckedLabel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,12 +34,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 
-/** Result of the last yt-dlp check in this process (Settings app card shows "· Up to date" after one). */
-class YtDlpStatus {
-    private val _last = MutableStateFlow<UpdateOutcome?>(null)
-    val last: StateFlow<UpdateOutcome?> = _last.asStateFlow()
+/**
+ * Result + time of the last yt-dlp check (automatic or manual). Persisted in [prefs] when given, so Settings
+ * shows "Last checked … · Up to date" in every process, not only the one that ran the check.
+ */
+class YtDlpStatus(
+    private val prefs: SharedPreferences? = null,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val _lastCheck = MutableStateFlow(YtDlpCheckRecord.decode(prefs?.getString(PREF_KEY, null)))
+    val lastCheck: StateFlow<YtDlpCheckRecord?> = _lastCheck.asStateFlow()
+
     fun record(outcome: UpdateOutcome) {
-        _last.value = outcome
+        val rec = YtDlpCheckRecord(now(), outcome)
+        prefs?.edit()?.putString(PREF_KEY, rec.encode())?.apply()
+        _lastCheck.value = rec
+    }
+
+    companion object {
+        const val PREF_KEY = "ytdlp_last_outcome"
     }
 }
 
@@ -56,14 +72,14 @@ fun YtDlpScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
-    val last by status.last.collectAsStateWithLifecycle()
+    val last by status.lastCheck.collectAsStateWithLifecycle()
 
     LaunchedEffect(last) { version = withContext(Dispatchers.IO) { engine.ytDlpVersion() } }
 
     SettingsSubScreen("yt-dlp", onBack) {
         UGroup(footer = "yt-dlp downloads from video sites. Updates come from GitHub and are checked against their SHA-256 sums.") {
             UListRow(title = "Version", icon = UIcons.Retry, tileColor = androidx.compose.ui.graphics.Color(0xFFFF2D55),
-                value = version ?: "Not installed yet")
+                value = version ?: "Bundled")
             USeparator()
             UListRow(title = "Channel", value = "Stable")
         }
@@ -85,9 +101,9 @@ fun YtDlpScreen(onBack: () -> Unit) {
         )
         last?.let {
             Text(
-                updateOutcomeLabel(it),
+                lastCheckedLabel(it, System.currentTimeMillis()),
                 style = UnchukoTheme.type.subhead,
-                color = if (it is UpdateOutcome.Failed) UnchukoTheme.colors.danger else UnchukoTheme.colors.label2,
+                color = if (it.outcome is UpdateOutcome.Failed) UnchukoTheme.colors.danger else UnchukoTheme.colors.label2,
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
         }

@@ -88,7 +88,8 @@ fun SettingsScreen(nav: SettingsNav) {
     val presetCount by remember(presets) { presets.observeAll().map { it.size } }.collectAsStateWithLifecycle(0)
     val siteCount by remember(sites) { sites.observe().map { it.size } }.collectAsStateWithLifecycle(0)
     val hiddenCount by remember(library) { library.observeHidden().map { it.size } }.collectAsStateWithLifecycle(0)
-    val last by ytStatus.last.collectAsStateWithLifecycle()
+    val lastCheck by ytStatus.lastCheck.collectAsStateWithLifecycle()
+    val last = lastCheck?.outcome
     var version by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(last) { version = withContext(Dispatchers.IO) { engine.ytDlpVersion() } }
 

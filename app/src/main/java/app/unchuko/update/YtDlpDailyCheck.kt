@@ -1,7 +1,53 @@
 package app.unchuko.update
 
 import android.content.SharedPreferences
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import app.unchuko.engine.UpdateOutcome
+import kotlinx.coroutines.CancellationException
+
+/** What one automatic check did. Only [Ran] touches the network. */
+sealed interface CheckRun {
+    data class Ran(val outcome: UpdateOutcome) : CheckRun
+    data object NotDue : CheckRun
+    data object NoNetwork : CheckRun
+    data object Busy : CheckRun
+}
+
+/** Pure scheduling rules for the automatic yt-dlp check. */
+object YtDlpSchedule {
+    const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+    /** A failed check is retried after this, not after a full day. */
+    const val FAILURE_RETRY_MS = 60 * 60 * 1000L
+    /** The periodic worker runs every ~24 h; this gap stops it re-checking right after a cold-start check. */
+    const val WORKER_MIN_GAP_MS = 12 * 60 * 60 * 1000L
+
+    /**
+     * Due when this app version never completed a check (fresh install or app update: no throttle),
+     * never checked, the clock went back, or the gap since the last check has passed (1 h after a failure).
+     */
+    fun isDue(
+        now: Long,
+        lastCheckMs: Long,
+        lastFailed: Boolean,
+        checkedAppVersion: Long,
+        appVersion: Long,
+        minGapMs: Long = CHECK_INTERVAL_MS,
+    ): Boolean {
+        if (checkedAppVersion != appVersion) return true
+        if (lastCheckMs == 0L || now < lastCheckMs) return true
+        val gap = if (lastFailed) minOf(FAILURE_RETRY_MS, minGapMs) else minGapMs
+        return now - lastCheckMs >= gap
+    }
+
+    /** Same network rule as downloads: Wi-Fi only means unmetered. */
+    fun networkType(wifiOnly: Boolean): NetworkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED
+
+    fun constraints(wifiOnly: Boolean): Constraints = Constraints.Builder()
+        .setRequiredNetworkType(networkType(wifiOnly))
+        .setRequiresBatteryNotLow(true)
+        .build()
+}
 
 class YtDlpDailyCheck(
     private val prefs: SharedPreferences,
@@ -9,39 +55,50 @@ class YtDlpDailyCheck(
     private val record: (UpdateOutcome) -> Unit,
     private val now: () -> Long,
     private val networkAllowed: suspend () -> Boolean,
-    /** A download worker is running: skip without recording the time, so the next launch tries again. */
-    private val downloadsRunning: suspend () -> Boolean = { false }
+    /** A download worker is running: skip without recording the time, so a retry tries again. */
+    private val downloadsRunning: suspend () -> Boolean = { false },
+    /** App versionCode: the first check after an install or app update ignores the throttle. */
+    private val appVersion: Long = 0L,
+    /** An automatic check installed a new yt-dlp (manual checks in Settings don't call this). */
+    private val onUpdated: (version: String) -> Unit = {},
 ) {
     companion object {
-        const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
+        const val CHECK_INTERVAL_MS = YtDlpSchedule.CHECK_INTERVAL_MS
         private const val PREF_KEY = "ytdlp_last_check_ms"
+        private const val PREF_FAILED = "ytdlp_last_check_failed"
+        private const val PREF_APP_VERSION = "ytdlp_checked_app_version"
     }
 
-    suspend fun runIfDue(): Boolean {
-        val lastCheck = prefs.getLong(PREF_KEY, 0L)
+    suspend fun runIfDue(minGapMs: Long = CHECK_INTERVAL_MS): CheckRun {
         val currentTime = now()
-
-        if (lastCheck != 0L && currentTime - lastCheck < CHECK_INTERVAL_MS) {
-            return false
-        }
-
-        if (!networkAllowed()) {
-            return false
-        }
-
-        if (downloadsRunning()) {
-            return false
-        }
+        val due = YtDlpSchedule.isDue(
+            now = currentTime,
+            lastCheckMs = prefs.getLong(PREF_KEY, 0L),
+            lastFailed = prefs.getBoolean(PREF_FAILED, false),
+            checkedAppVersion = prefs.getLong(PREF_APP_VERSION, -1L),
+            appVersion = appVersion,
+            minGapMs = minGapMs,
+        )
+        if (!due) return CheckRun.NotDue
+        if (!networkAllowed()) return CheckRun.NoNetwork
+        if (downloadsRunning()) return CheckRun.Busy
 
         val outcome = try {
             update()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             UpdateOutcome.Failed(e.message ?: "Unknown error")
         }
-
-        prefs.edit().putLong(PREF_KEY, currentTime).apply()
+        val failed = outcome is UpdateOutcome.Failed
+        prefs.edit().apply {
+            putLong(PREF_KEY, currentTime)
+            putBoolean(PREF_FAILED, failed)
+            // A failure leaves the app version unchecked, so the next launch tries again straight away.
+            if (!failed) putLong(PREF_APP_VERSION, appVersion)
+        }.apply()
         record(outcome)
-
-        return true
+        if (outcome is UpdateOutcome.Updated) onUpdated(outcome.version)
+        return CheckRun.Ran(outcome)
     }
 }

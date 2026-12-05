@@ -160,7 +160,13 @@ val appModule = module {
     }
 
     // Settings (Task 13)
-    single { YtDlpStatus() }
+    single {
+        YtDlpStatus(androidContext().getSharedPreferences("unchuko_prefs", Context.MODE_PRIVATE))
+    }
+    single { app.unchuko.update.AppForeground() }
+    single { app.unchuko.update.AppMessages() }
+    single { app.unchuko.update.YtDlpUpdateNotifier(androidContext(), get(), get()) }
+    single { app.unchuko.update.YtDlpCheckScheduler(androidContext()) }
     single { UpdateChecker(updateCheckerClient(), BuildConfig.VERSION_NAME) }
     single {
         val context = androidContext()
@@ -185,7 +191,9 @@ val appModule = module {
             downloadsRunning = {
                 WorkManager.getInstance(context).getWorkInfosByTagFlow(DownloadQueue.TAG).first()
                     .any { it.state == WorkInfo.State.RUNNING }
-            }
+            },
+            appVersion = BuildConfig.VERSION_CODE.toLong(),
+            onUpdated = get<app.unchuko.update.YtDlpUpdateNotifier>()::announce,
         )
     }
     viewModel {

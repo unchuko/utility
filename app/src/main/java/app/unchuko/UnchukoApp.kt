@@ -10,7 +10,13 @@ import app.unchuko.download.DownloadPaths
 import app.unchuko.download.DownloadWorkerFactory
 import app.unchuko.download.EngineInitializer
 import app.unchuko.login.wipeWebViewCookies
+import app.unchuko.update.AppForeground
+import app.unchuko.update.YtDlpCheckScheduler
 import app.unchuko.update.YtDlpDailyCheck
+import app.unchuko.data.settings.SettingsStore
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,12 +45,28 @@ class UnchukoApp : Application(), Configuration.Provider {
             runCatching { wipeWebViewCookies() }
             false
         }
+        registerActivityLifecycleCallbacks(get<AppForeground>())
         val engineInit = get<EngineInitializer>()
         val dailyCheck = get<YtDlpDailyCheck>()
+        val scheduler = get<YtDlpCheckScheduler>()
+        val downloads = get<SettingsStore>().downloads
         appScope.launch {
             // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
             runCatching { engineInit.ensure() }
-            runCatching { dailyCheck.runIfDue() }
+            // First launch after an install / app update checks without the 24 h throttle; a skip or failure
+            // is retried by one-time work instead of waiting for the next cold start.
+            runCatching {
+                val run = dailyCheck.runIfDue()
+                YtDlpCheckScheduler.retryDelayAfterLaunch(run)?.let { delay ->
+                    scheduler.retrySoon(downloads.first().wifiOnly, delay)
+                }
+            }
+        }
+        appScope.launch {
+            // Periodic ~24 h check; re-enqueued (UPDATE) when the Wi-Fi-only rule changes.
+            downloads.map { it.wifiOnly }.distinctUntilChanged().collect { wifiOnly ->
+                runCatching { scheduler.schedulePeriodic(wifiOnly) }
+            }
         }
     }
 

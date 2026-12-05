@@ -133,6 +133,9 @@ fun AppShell(
         }
     }
 
+    val appMessages: app.unchuko.update.AppMessages = org.koin.compose.koinInject()
+    LaunchedEffect(appMessages) { appMessages.messages.collect { snackbar.showSnackbar(it) } }
+
     CompositionLocalProvider(
         LocalBottomInset provides if (onTabs) overlayHeight else 0.dp,
         LocalSnackbar provides snackbar,
