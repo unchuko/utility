@@ -50,6 +50,9 @@ class AndroidLibraryFileOps(
             if (!file.delete() && file.exists()) throw IOException("Couldn't delete ${file.name}")
         }
         subtitles?.delete(item.id)
+        // A poster we generated on import (only files under filesDir/thumbs; remote/content thumbnails untouched).
+        // Hide keeps it: hidden items' artwork is masked, and unhide keeps thumbnailUri as is.
+        ImportThumbs.ownedPoster(item.thumbnailUri, ImportThumbs.thumbsDir(context.filesDir))?.delete()
         Unit
     }
 }

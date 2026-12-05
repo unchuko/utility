@@ -91,6 +91,15 @@ class ImportRulesTest {
         assertEquals("Clip", bare.title)
         assertEquals("id2", bare.mediaId)
         assertNull(ImportRules.toLibraryItem(file("x.txt", mime = "text/plain"), null, null))
+        assertNull(bare.thumbnailUri)
+    }
+
+    @Test
+    fun thumbnailIsPassedIn() {
+        val local = ImportRules.toLibraryItem(file("Clip [id2].webm"), null, null, thumbnail = "file:///thumbs/x.jpg")!!
+        assertEquals("file:///thumbs/x.jpg", local.thumbnailUri)
+        val sidecar = SidecarInfo(null, null, null, null, null, thumbnail = "https://i.ytimg.com/a.jpg", height = null)
+        assertEquals("https://i.ytimg.com/a.jpg", ImportRules.toLibraryItem(file("C.mp4"), sidecar, null)!!.thumbnailUri)
     }
 
     @Test

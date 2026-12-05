@@ -2,8 +2,11 @@ package app.unchuko.library
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
@@ -26,6 +29,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import java.io.File
+import java.io.FileOutputStream
 
 /** A media file found in the picked folder tree. */
 data class FoundFile(
@@ -118,8 +123,16 @@ object ImportRules {
         return if (height != null && height > 0) "${height}p · $ext" else ext
     }
 
-    /** Sidecar first, then embedded tags, then the file name. Null when [file] isn't media. */
-    fun toLibraryItem(file: FoundFile, sidecar: SidecarInfo?, probe: Probe?): LibraryItem? {
+    /**
+     * Sidecar first, then embedded tags, then the file name. Null when [file] isn't media.
+     * [thumbnail] is chosen by the caller (see [ImportThumbs.choose]).
+     */
+    fun toLibraryItem(
+        file: FoundFile,
+        sidecar: SidecarInfo?,
+        probe: Probe?,
+        thumbnail: String? = sidecar?.thumbnail,
+    ): LibraryItem? {
         val kind = kindOf(file.mime, file.name) ?: return null
         val sourceUrl = sidecar?.webpageUrl.orEmpty()
         return LibraryItem(
@@ -130,7 +143,7 @@ object ImportRules {
             site = if (sourceUrl.isNotEmpty()) siteKey(sourceUrl) else IMPORTED_SITE,
             kind = kind,
             contentUri = file.uri,
-            thumbnailUri = sidecar?.thumbnail,
+            thumbnailUri = thumbnail,
             durationSec = sidecar?.durationSec ?: probe?.durationSec,
             sizeBytes = file.sizeBytes,
             formatLabel = formatLabel(file.name, if (kind == MediaKind.Video) sidecar?.height ?: probe?.height else null),
@@ -241,6 +254,7 @@ class LibraryImporter(
 
         val media = mutableListOf<FoundFile>()
         val sidecars = HashMap<String, String>() // "<dir>/<name>" -> document uri
+        val images = HashMap<String, String>() // ImportThumbs.imageKey -> document uri
         val subtitles = HashMap<String, MutableList<FoundFile>>() // dir -> .vtt files
         val treeDocId = DocumentsContract.getTreeDocumentId(tree)
         walk(tree, treeDocId, "") { f ->
@@ -248,6 +262,7 @@ class LibraryImporter(
                 f.name.endsWith(".info.json", ignoreCase = true) -> sidecars["${f.dir}/${f.name}"] = f.uri
                 f.name.endsWith(".vtt", ignoreCase = true) -> subtitles.getOrPut(f.dir) { mutableListOf() } += f
                 f.name.endsWith(".part", ignoreCase = true) -> Unit
+                ImportThumbs.isImage(f.name) -> images[ImportThumbs.imageKey(f.dir, f.name)] = f.uri
                 ImportRules.kindOf(f.mime, f.name) != null -> {
                     media += f
                     _state.value = ImportState.Scanning(media.size)
@@ -262,7 +277,7 @@ class LibraryImporter(
         var already = 0
         var failed = 0
         media.forEachIndexed { i, f ->
-            when (importOne(f, sidecars, subtitles, keys, uris)) {
+            when (importOne(f, sidecars, images, subtitles, keys, uris)) {
                 1 -> imported++
                 0 -> already++
                 else -> failed++
@@ -276,6 +291,7 @@ class LibraryImporter(
     private suspend fun importOne(
         f: FoundFile,
         sidecars: Map<String, String>,
+        images: Map<String, String>,
         subtitles: Map<String, List<FoundFile>>,
         keys: MutableSet<String>,
         uris: MutableSet<String>,
@@ -284,12 +300,20 @@ class LibraryImporter(
         val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
             ?.let { readSmallText(Uri.parse(it)) }
             ?.let(ImportRules::parseSidecar)
-        val item = ImportRules.toLibraryItem(f, sidecar, probe(Uri.parse(f.uri))) ?: return -1
+        val sibling = ImportThumbs.siblingImage(f.dir, f.name, images)
+        val item = withRetriever(Uri.parse(f.uri)) { r ->
+            val probe = r?.let(::probe)
+            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling) { r?.let { makePoster(it, f.uri) } }
+            ImportRules.toLibraryItem(f, sidecar, probe, thumbnail)
+        }
+        if (item == null) return -1
         val id = try {
             dao.insert(item)
         } catch (e: CancellationException) {
+            dropPoster(item.thumbnailUri)
             throw e
         } catch (_: Exception) {
+            dropPoster(item.thumbnailUri)
             return -1
         }
         keys += ImportRules.dedupeKey(item.mediaId, item.sizeBytes)
@@ -353,21 +377,86 @@ class LibraryImporter(
         return out.toByteArray()
     }
 
-    private fun probe(uri: Uri): Probe? {
+    /** Runs [block] with the file opened in a MediaMetadataRetriever, or with null when it can't be opened. */
+    private fun <T> withRetriever(uri: Uri, block: (MediaMetadataRetriever?) -> T): T {
         val r = MediaMetadataRetriever()
         return try {
-            r.setDataSource(context, uri)
-            Probe(
-                durationSec = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { (it / 1000).toInt() },
-                title = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
-                artist = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull(),
-            )
-        } catch (_: Exception) {
-            null
+            val opened = try {
+                r.setDataSource(context, uri)
+                true
+            } catch (_: Exception) {
+                false
+            }
+            block(if (opened) r else null)
         } finally {
             runCatching { r.release() }
         }
+    }
+
+    private fun probe(r: MediaMetadataRetriever): Probe? = try {
+        Probe(
+            durationSec = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { (it / 1000).toInt() },
+            title = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+            artist = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+            height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull(),
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * A local poster in filesDir/thumbs/<sha1 of the document uri>.jpg: the embedded cover (audio), else a
+     * frame near the start. Best effort: null on any failure, the import goes on without a thumbnail.
+     */
+    private fun makePoster(r: MediaMetadataRetriever, documentUri: String): String? {
+        var tmp: File? = null
+        return try {
+            val bitmap = r.embeddedPicture?.let(::decodeCover) ?: frame(r) ?: return null
+            val dir = ImportThumbs.thumbsDir(context.filesDir).apply { mkdirs() }
+            val target = File(dir, ImportThumbs.posterFileName(documentUri))
+            val partial = File(dir, target.name + ".tmp").also { tmp = it }
+            try {
+                FileOutputStream(partial).use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, ImportThumbs.JPEG_QUALITY, out)) return null
+                }
+            } finally {
+                bitmap.recycle()
+            }
+            if (!partial.renameTo(target)) return null
+            ImportThumbs.posterUri(target)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } finally {
+            tmp?.takeIf { it.exists() }?.delete()
+        }
+    }
+
+    private fun decodeCover(bytes: ByteArray): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = ImportThumbs.sampleSize(bounds.outWidth, bounds.outHeight) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private fun frame(r: MediaMetadataRetriever): Bitmap? {
+        val durationMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        val timeUs = ImportThumbs.frameTimeUs(durationMs)
+        val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            return r.getScaledFrameAtTime(timeUs, option, ImportThumbs.MAX_W, ImportThumbs.MAX_H)
+        }
+        val full = r.getFrameAtTime(timeUs, option) ?: return null
+        val (w, h) = ImportThumbs.fitWithin(full.width, full.height)
+        if (w == full.width && h == full.height) return full
+        return Bitmap.createScaledBitmap(full, w, h, true).also { if (it !== full) full.recycle() }
+    }
+
+    /** Removes a poster made for an item that didn't make it into the library. */
+    private fun dropPoster(thumbnailUri: String?) {
+        runCatching { ImportThumbs.ownedPoster(thumbnailUri, ImportThumbs.thumbsDir(context.filesDir))?.delete() }
     }
 
     companion object {
