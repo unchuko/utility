@@ -116,7 +116,7 @@ fun SettingsScreen(nav: SettingsNav) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            AppIconTile(52.dp)
+            AppIconTile(52.dp, icon = app.unchuko.appearance.AppIcon.fromKey(theme.appIcon))
             Column {
                 Text("Unchuko ${BuildConfig.VERSION_NAME}", style = UnchukoTheme.type.headline, color = colors.label)
                 Text(ytDlpCardLine(version, last), style = UnchukoTheme.type.subhead, color = colors.label2)
