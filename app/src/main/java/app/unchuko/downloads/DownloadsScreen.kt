@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -34,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.CollapsingLargeTitleScaffold
 import app.unchuko.design.components.UChip
 import app.unchuko.design.components.UDownloadItem
 import app.unchuko.design.components.UGroup
@@ -42,7 +40,6 @@ import app.unchuko.download.DownloadQueue
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.engine.YtDlpUpdater
 import app.unchuko.player.HIDDEN_TITLE
-import app.unchuko.ui.LargeTitleHeader
 import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
@@ -86,39 +83,44 @@ fun DownloadsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        LargeTitleHeader("Downloads") {
+    val scroll = rememberScrollState()
+    CollapsingLargeTitleScaffold(
+        title = "Downloads",
+        scrollState = scroll,
+        trailing = {
             Text(
                 if (state.editing) "Done" else "Edit",
                 style = UnchukoTheme.type.body,
                 color = colors.accent,
                 modifier = Modifier.clickable(onClick = vm::toggleEditing),
             )
-        }
-
-        Row(
-            modifier = Modifier.containHorizontalScroll().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        },
+        pinned = {
+            Row(
+                modifier = Modifier.containHorizontalScroll().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)
+                UChip("While charging", selected = state.whileCharging, onClick = vm::toggleWhileCharging)
+                UChip("Pause all", selected = false, onClick = vm::pauseAll)
+            }
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)
-            UChip("While charging", selected = state.whileCharging, onClick = vm::toggleWhileCharging)
-            UChip("Pause all", selected = false, onClick = vm::pauseAll)
+            Section("IN PROGRESS · ${state.inProgress.size}", state.inProgress, state.editing, vm, onRemove = { confirmRemove = it })
+            Section("NEEDS ATTENTION", state.attention, state.editing, vm, onRemove = { confirmRemove = it })
+            Section("COMPLETED", state.completed, state.editing, vm, onRemove = { confirmRemove = it })
+
+            state.storage?.let { StorageOverview(it) }
+
+            Spacer(Modifier.height(LocalBottomInset.current))
         }
-
-        Section("IN PROGRESS · ${state.inProgress.size}", state.inProgress, state.editing, vm, onRemove = { confirmRemove = it })
-        Section("NEEDS ATTENTION", state.attention, state.editing, vm, onRemove = { confirmRemove = it })
-        Section("COMPLETED", state.completed, state.editing, vm, onRemove = { confirmRemove = it })
-
-        state.storage?.let { StorageOverview(it) }
-
-        Spacer(Modifier.height(LocalBottomInset.current))
     }
 
     confirmRemove?.let { row ->

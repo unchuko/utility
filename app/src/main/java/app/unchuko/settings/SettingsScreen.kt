@@ -5,13 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +35,7 @@ import app.unchuko.data.settings.SettingsStore
 import app.unchuko.data.settings.ThemeSettings
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.CollapsingLargeTitleScaffold
 import app.unchuko.design.components.UGroup
 import app.unchuko.design.components.UListRow
 import app.unchuko.design.components.USeparator
@@ -45,7 +43,6 @@ import app.unchuko.engine.MediaEngine
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.lock.isActive
 import app.unchuko.ui.AppIconTile
-import app.unchuko.ui.LargeTitleHeader
 import app.unchuko.ui.LocalBottomInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
@@ -101,60 +98,60 @@ fun SettingsScreen(nav: SettingsNav) {
     LaunchedEffect(last) { version = withContext(Dispatchers.IO) { engine.ytDlpVersion() } }
 
     val colors = UnchukoTheme.colors
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(colors.bg)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        LargeTitleHeader("Settings")
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+    val scroll = rememberScrollState()
+    CollapsingLargeTitleScaffold(title = "Settings", scrollState = scroll) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            AppIconTile(52.dp)
-            Column {
-                Text("Unchuko ${BuildConfig.VERSION_NAME}", style = UnchukoTheme.type.headline, color = colors.label)
-                Text(ytDlpCardLine(version, last), style = UnchukoTheme.type.subhead, color = colors.label2)
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AppIconTile(52.dp)
+                Column {
+                    Text("Unchuko ${BuildConfig.VERSION_NAME}", style = UnchukoTheme.type.headline, color = colors.label)
+                    Text(ytDlpCardLine(version, last), style = UnchukoTheme.type.subhead, color = colors.label2)
+                }
             }
+            UGroup {
+                UListRow("Appearance", value = theme.accent.displayName(), icon = UIcons.Palette,
+                    tileColor = Color(0xFF5856D6), onClick = nav.appearance)
+                USeparator()
+                UListRow("Downloads", value = "Best", icon = UIcons.Download,
+                    tileColor = Color(0xFF0A84FF), onClick = nav.downloads)
+                USeparator()
+                UListRow("Smart presets", value = presetCount.toString(), icon = UIcons.Sparkles,
+                    tileColor = Color(0xFFFF9500), onClick = nav.smartPresets)
+            }
+            UGroup(
+                footer = importState.label
+                    ?: "Pick Movies/Unchuko or Music/Unchuko to bring back downloads from before a reinstall.",
+            ) {
+                UListRow("Import existing downloads", icon = UIcons.Download, tileColor = Color(0xFF34C759),
+                    onClick = if (importBusy) null else importLauncher)
+            }
+            UGroup {
+                UListRow("Privacy & Security", value = if (lock.isActive) "On" else "Off", icon = UIcons.Lock,
+                    tileColor = Color(0xFF34C759), onClick = nav.privacy)
+                USeparator()
+                UListRow("Signed-in sites", value = siteCount.toString(), icon = UIcons.Globe,
+                    tileColor = Color(0xFF30B0C7), onClick = nav.signedInSites)
+                USeparator()
+                UListRow("Hidden items", value = hiddenCount.toString(), icon = UIcons.EyeOff,
+                    tileColor = Color(0xFF8E8E93), onClick = nav.hiddenItems)
+            }
+            UGroup {
+                UListRow("yt-dlp", value = "Stable", icon = UIcons.Retry,
+                    tileColor = Color(0xFFFF2D55), onClick = nav.ytDlp)
+                USeparator()
+                UListRow("About", icon = UIcons.Info, tileColor = Color(0xFF8E8E93), onClick = nav.about)
+            }
+            Spacer(Modifier.height(24.dp + LocalBottomInset.current))
         }
-        UGroup {
-            UListRow("Appearance", value = theme.accent.displayName(), icon = UIcons.Palette,
-                tileColor = Color(0xFF5856D6), onClick = nav.appearance)
-            USeparator()
-            UListRow("Downloads", value = "Best", icon = UIcons.Download,
-                tileColor = Color(0xFF0A84FF), onClick = nav.downloads)
-            USeparator()
-            UListRow("Smart presets", value = presetCount.toString(), icon = UIcons.Sparkles,
-                tileColor = Color(0xFFFF9500), onClick = nav.smartPresets)
-        }
-        UGroup(
-            footer = importState.label
-                ?: "Pick Movies/Unchuko or Music/Unchuko to bring back downloads from before a reinstall.",
-        ) {
-            UListRow("Import existing downloads", icon = UIcons.Download, tileColor = Color(0xFF34C759),
-                onClick = if (importBusy) null else importLauncher)
-        }
-        UGroup {
-            UListRow("Privacy & Security", value = if (lock.isActive) "On" else "Off", icon = UIcons.Lock,
-                tileColor = Color(0xFF34C759), onClick = nav.privacy)
-            USeparator()
-            UListRow("Signed-in sites", value = siteCount.toString(), icon = UIcons.Globe,
-                tileColor = Color(0xFF30B0C7), onClick = nav.signedInSites)
-            USeparator()
-            UListRow("Hidden items", value = hiddenCount.toString(), icon = UIcons.EyeOff,
-                tileColor = Color(0xFF8E8E93), onClick = nav.hiddenItems)
-        }
-        UGroup {
-            UListRow("yt-dlp", value = "Stable", icon = UIcons.Retry,
-                tileColor = Color(0xFFFF2D55), onClick = nav.ytDlp)
-            USeparator()
-            UListRow("About", icon = UIcons.Info, tileColor = Color(0xFF8E8E93), onClick = nav.about)
-        }
-        Spacer(Modifier.height(24.dp + LocalBottomInset.current))
     }
 }
