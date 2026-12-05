@@ -1,0 +1,82 @@
+{
+  "id": "OLAK5uy_kV3x4q9b1ZQmTnQ0r8tH2wL7cY6pJdE4s",
+  "title": "Album - Random Access Memories",
+  "availability": "unlisted",
+  "channel_follower_count": null,
+  "description": "",
+  "tags": [],
+  "thumbnails": [
+    {"url": "https://yt3.googleusercontent.com/abcAlbumArt=s60-c-k-c0x00ffffff-no-rj", "height": 60, "width": 60, "id": "0", "resolution": "60x60"},
+    {"url": "https://yt3.googleusercontent.com/abcAlbumArt=s120-c-k-c0x00ffffff-no-rj", "height": 120, "width": 120, "id": "1", "resolution": "120x120"},
+    {"url": "https://yt3.googleusercontent.com/abcAlbumArt=s544-c-k-c0x00ffffff-no-rj", "height": 544, "width": 544, "id": "2", "resolution": "544x544"},
+    {"url": "https://yt3.googleusercontent.com/abcAlbumArt=s1200-c-k-c0x00ffffff-no-rj", "height": 1200, "width": 1200, "id": "3", "resolution": "1200x1200"}
+  ],
+  "modified_date": null,
+  "view_count": 1234567,
+  "playlist_count": 2,
+  "channel": null,
+  "channel_id": null,
+  "uploader_id": null,
+  "uploader": null,
+  "channel_url": null,
+  "uploader_url": null,
+  "_type": "playlist",
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "lnQGJGRoUUY",
+      "url": "https://music.youtube.com/watch?v=lnQGJGRoUUY",
+      "title": "Give Life Back to Music",
+      "description": null,
+      "duration": 275,
+      "channel_id": "UCxyzTopic000000000000",
+      "channel": "Daft Punk - Topic",
+      "channel_url": "https://www.youtube.com/channel/UCxyzTopic000000000000",
+      "uploader": "Daft Punk - Topic",
+      "uploader_id": null,
+      "uploader_url": null,
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg?sqp=-oaymwEbCKgBEF5IVfKriqkDDggBFQAAiEIYAXABwAEG&rs=AOn4", "height": 94, "width": 168},
+        {"url": "https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg?sqp=-oaymwEbCMQBEG5IVfKriqkDDggBFQAAiEIYAXABwAEG&rs=AOn4", "height": 110, "width": 196},
+        {"url": "https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg?sqp=-oaymwEcCPYBEIoBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4", "height": 138, "width": 246},
+        {"url": "https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4", "height": 188, "width": 336}
+      ],
+      "timestamp": null,
+      "release_timestamp": null,
+      "availability": null,
+      "view_count": 9876543,
+      "live_status": null,
+      "channel_is_verified": null,
+      "__x_forwarded_for_ip": null
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "5NV6Rdv1a3I",
+      "url": "https://music.youtube.com/watch?v=5NV6Rdv1a3I",
+      "title": "Get Lucky (feat. Pharrell Williams and Nile Rodgers)",
+      "description": null,
+      "duration": 369,
+      "channel_id": "UCxyzTopic000000000000",
+      "channel": "Daft Punk - Topic",
+      "channel_url": "https://www.youtube.com/channel/UCxyzTopic000000000000",
+      "uploader": "Daft Punk - Topic",
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/5NV6Rdv1a3I/hqdefault.jpg?sqp=-oaymwEbCKgBEF5IVfKriqkDDggBFQAAiEIYAXABwAEG&rs=AOn4", "height": 94, "width": 168},
+        {"url": "https://i.ytimg.com/vi/5NV6Rdv1a3I/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4", "height": 188, "width": 336}
+      ],
+      "view_count": 1234567,
+      "live_status": null
+    }
+  ],
+  "extractor_key": "YoutubeTab",
+  "extractor": "youtube:tab",
+  "webpage_url": "https://music.youtube.com/playlist?list=OLAK5uy_kV3x4q9b1ZQmTnQ0r8tH2wL7cY6pJdE4s",
+  "original_url": "https://music.youtube.com/playlist?list=OLAK5uy_kV3x4q9b1ZQmTnQ0r8tH2wL7cY6pJdE4s",
+  "webpage_url_basename": "playlist",
+  "webpage_url_domain": "music.youtube.com",
+  "release_year": null,
+  "epoch": 1796000000,
+  "_version": {"version": "2026.11.18", "release_git_head": null, "repository": "yt-dlp/yt-dlp"}
+}

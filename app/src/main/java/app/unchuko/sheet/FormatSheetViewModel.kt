@@ -242,8 +242,8 @@ class FormatSheetViewModel(
             val cap = if (selection == Selection.Best) withContext(io) { runCatching { videoCap() }.getOrNull() } else null
             return chosen.map { entry ->
                 val entryInfo = MediaInfo(
-                    url = entry.url, id = "", title = entry.title, uploader = info.uploader, site = info.site,
-                    durationSec = entry.durationSec, thumbnailUrl = null,
+                    url = entry.url, id = entry.id, title = entry.title, uploader = entry.uploader ?: info.uploader,
+                    site = info.site, durationSec = entry.durationSec, thumbnailUrl = entry.thumbnailUrl,
                     videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
                 )
                 queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = "", videoCap = cap))

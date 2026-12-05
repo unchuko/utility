@@ -44,11 +44,17 @@ object MediaInfoParser {
     }
 
     private fun parsePlaylist(root: Map<String, JsonElement>): MediaInfo {
+        val rootIsYoutube = root["extractor_key"].str()?.startsWith("Youtube") == true
         val entries = (root["entries"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { entry ->
+            val url = entry["url"].str() ?: ""
+            val id = entry["id"].str() ?: youtubeIdFromUrl(url) ?: ""
             PlaylistEntry(
-                url = entry["url"].str() ?: "",
+                url = url,
                 title = entry["title"].str() ?: "",
-                durationSec = entry["duration"].wholeInt()
+                durationSec = entry["duration"].wholeInt(),
+                id = id,
+                thumbnailUrl = bestThumbnail(entry) ?: youtubeFallbackThumbnail(entry, url, id, rootIsYoutube),
+                uploader = entry["uploader"].str() ?: entry["channel"].str(),
             )
         } ?: emptyList()
 
@@ -58,16 +64,62 @@ object MediaInfoParser {
             url = webpageUrl,
             id = root["id"].str() ?: "",
             title = root["title"].str() ?: "",
-            uploader = root["uploader"].str(),
+            uploader = root["uploader"].str() ?: root["channel"].str(),
             site = siteDisplayName(siteKey(webpageUrl)),
             durationSec = null,
-            thumbnailUrl = null,
+            thumbnailUrl = bestThumbnail(root) ?: entries.firstNotNullOfOrNull { it.thumbnailUrl },
             videoFormats = emptyList(),
             audioFormats = emptyList(),
             subtitleLangs = emptyList(),
             isPlaylist = true,
             entries = entries
         )
+    }
+
+    /** Widest thumbnail no wider than this is preferred: big enough for the Library, not a 4K download. */
+    private const val MAX_THUMB_WIDTH = 720
+    private val YOUTUBE_ID = Regex("^[A-Za-z0-9_-]{11}$")
+    private val WATCH_ID = Regex("[?&]v=([A-Za-z0-9_-]{11})")
+    private val SHORT_ID = Regex("youtu\\.be/([A-Za-z0-9_-]{11})")
+
+    /**
+     * Flat-playlist entries (and playlist roots) carry a `thumbnails` array rather than `thumbnail`. Picks the
+     * widest one ≤ [MAX_THUMB_WIDTH] when sizes are known, else the narrowest sized one, else the last.
+     */
+    private fun bestThumbnail(obj: Map<String, JsonElement>): String? {
+        val thumbs = (obj["thumbnails"] as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.mapNotNull { t -> t["url"].str()?.takeIf { it.isNotBlank() }?.let { it to t["width"].wholeInt() } }
+            .orEmpty()
+        if (thumbs.isNotEmpty()) {
+            val sized = thumbs.mapNotNull { (u, w) -> w?.let { u to it } }
+            val pick = sized.filter { it.second <= MAX_THUMB_WIDTH }.maxByOrNull { it.second }?.first
+                ?: sized.minByOrNull { it.second }?.first
+                ?: thumbs.last().first
+            return pick
+        }
+        return obj["thumbnail"].str()?.takeIf { it.isNotBlank() }
+    }
+
+    /** A YouTube entry without thumbnails still has art at a well-known URL. */
+    private fun youtubeFallbackThumbnail(
+        entry: Map<String, JsonElement>,
+        url: String,
+        id: String,
+        rootIsYoutube: Boolean,
+    ): String? {
+        if (!YOUTUBE_ID.matches(id)) return null
+        val isYoutube = entry["ie_key"].str() == "Youtube" || isYoutubeUrl(url) ||
+            (rootIsYoutube && (url.isEmpty() || url == id))
+        return if (isYoutube) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null
+    }
+
+    private fun isYoutubeUrl(url: String): Boolean =
+        url.contains("://") && siteKey(url).let { it == "youtube.com" || it.endsWith(".youtube.com") }
+
+    /** "…watch?v=ID…" or "youtu.be/ID" → ID. */
+    private fun youtubeIdFromUrl(url: String): String? {
+        if (!isYoutubeUrl(url)) return null
+        return (WATCH_ID.find(url) ?: SHORT_ID.find(url))?.groupValues?.get(1)
     }
 
     private fun parseVideo(root: Map<String, JsonElement>, playability: VideoPlayability): MediaInfo {

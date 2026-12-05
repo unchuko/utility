@@ -69,6 +69,73 @@ class MediaInfoParserTest {
     }
 
     @Test
+    fun youtubeMusicAlbumEntriesGetThumbnails() {
+        val info = MediaInfoParser.parse(loadFixture("ytmusic_album_flat.json"))
+
+        assertTrue(info.isPlaylist)
+        // Album art: widest ≤ 720 (544), not the 1200 one.
+        assertEquals("https://yt3.googleusercontent.com/abcAlbumArt=s544-c-k-c0x00ffffff-no-rj", info.thumbnailUrl)
+        val first = info.entries[0]
+        assertEquals("lnQGJGRoUUY", first.id)
+        assertEquals("Daft Punk - Topic", first.uploader)
+        assertEquals(275, first.durationSec)
+        assertTrue(first.thumbnailUrl!!.startsWith("https://i.ytimg.com/vi/lnQGJGRoUUY/"))
+        assertTrue(first.thumbnailUrl!!.contains("CNACELwB")) // the 336-wide one
+        assertTrue(info.entries[1].thumbnailUrl!!.startsWith("https://i.ytimg.com/vi/5NV6Rdv1a3I/"))
+    }
+
+    @Test
+    fun youtubePlaylistEntriesGetThumbnails() {
+        val info = MediaInfoParser.parse(loadFixture("yt_playlist_flat.json"))
+
+        assertEquals(2, info.entries.size)
+        // Root: 336 wins over the 1920 maxres.
+        assertTrue(info.thumbnailUrl!!.contains("CNACELwB"))
+        assertEquals("Music", info.uploader)
+        assertEquals(listOf("kJQP7kiw5Fk", "JGwWNGJdvx8"), info.entries.map { it.id })
+        assertEquals(listOf("Luis Fonsi", "Ed Sheeran"), info.entries.map { it.uploader })
+        info.entries.forEach { assertTrue(it.thumbnailUrl!!.startsWith("https://i.ytimg.com/vi/${it.id}/")) }
+    }
+
+    @Test
+    fun youtubeEntryWithoutThumbnailsFallsBackToYtimg() {
+        val json = """{"_type":"playlist","id":"PLx","title":"P","extractor_key":"YoutubeTab",
+            "webpage_url":"https://www.youtube.com/playlist?list=PLx","entries":[
+              {"_type":"url","ie_key":"Youtube","id":"dQw4w9WgXcQ","url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","title":"A"},
+              {"_type":"url","url":"https://youtu.be/9bZkp7q19f0","title":"B"},
+              {"_type":"url","ie_key":"Youtube","id":"kJQP7kiw5Fk","url":"https://www.youtube.com/watch?v=kJQP7kiw5Fk","title":"C","thumbnails":[]}
+            ]}"""
+        val info = MediaInfoParser.parse(json)
+
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", info.entries[0].thumbnailUrl)
+        assertEquals("9bZkp7q19f0", info.entries[1].id)
+        assertEquals("https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg", info.entries[1].thumbnailUrl)
+        assertEquals("https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg", info.entries[2].thumbnailUrl)
+        // No root thumbnails: the playlist takes the first entry's.
+        assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", info.thumbnailUrl)
+    }
+
+    @Test
+    fun nonYoutubeEntryWithoutThumbnailsHasNone() {
+        val json = """{"_type":"playlist","id":"s","title":"S","extractor_key":"SoundcloudSet",
+            "webpage_url":"https://soundcloud.com/a/sets/s","entries":[
+              {"_type":"url","ie_key":"Soundcloud","id":"12345678901","url":"https://soundcloud.com/a/t","title":"T"}
+            ]}"""
+        val info = MediaInfoParser.parse(json)
+
+        assertNull(info.entries[0].thumbnailUrl)
+        assertNull(info.thumbnailUrl)
+    }
+
+    @Test
+    fun unsizedThumbnailsPickTheLast() {
+        val json = """{"_type":"playlist","id":"p","title":"P","webpage_url":"https://example.com/p","entries":[
+              {"url":"https://example.com/v/1","title":"A","thumbnails":[{"url":"https://example.com/small.jpg"},{"url":"https://example.com/big.jpg"}]}
+            ]}"""
+        assertEquals("https://example.com/big.jpg", MediaInfoParser.parse(json).entries[0].thumbnailUrl)
+    }
+
+    @Test
     fun instagramCombinedFormatsHaveSizes() {
         val json = loadFixture("ig_reel.json")
         val info = MediaInfoParser.parse(json)

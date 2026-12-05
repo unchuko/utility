@@ -1,0 +1,54 @@
+{
+  "id": "PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+  "title": "Popular Music Videos",
+  "availability": "public",
+  "description": "",
+  "thumbnails": [
+    {"url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg?sqp=-oaymwEWCKgBEF5IWvKriqkDCQgBFQAAiEIYAQ==&rs=AOn4", "height": 94, "width": 168, "id": "0", "resolution": "168x94"},
+    {"url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg?sqp=-oaymwEXCNACELwBSFryq4qpAwkIARUAAIhCGAE=&rs=AOn4", "height": 188, "width": 336, "id": "3", "resolution": "336x188"},
+    {"url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/maxresdefault.jpg", "height": 1080, "width": 1920, "id": "4", "resolution": "1920x1080"}
+  ],
+  "playlist_count": 2,
+  "channel": "Music",
+  "channel_id": "UC-9-kyTW8ZkZNDHQJ6FgpwQ",
+  "uploader_id": "@music",
+  "uploader": "Music",
+  "_type": "playlist",
+  "entries": [
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "kJQP7kiw5Fk",
+      "url": "https://www.youtube.com/watch?v=kJQP7kiw5Fk",
+      "title": "Luis Fonsi - Despacito ft. Daddy Yankee",
+      "duration": 282.0,
+      "channel_id": "UCLp8RBhQHu9wSsq62j_Md6A",
+      "channel": "Luis Fonsi",
+      "uploader": "Luis Fonsi",
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg?sqp=-oaymwEbCKgBEF5IVfKriqkDDggBFQAAiEIYAXABwAEG&rs=AOn4", "height": 94, "width": 168},
+        {"url": "https://i.ytimg.com/vi/kJQP7kiw5Fk/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4", "height": 188, "width": 336}
+      ],
+      "view_count": 8800000000
+    },
+    {
+      "_type": "url",
+      "ie_key": "Youtube",
+      "id": "JGwWNGJdvx8",
+      "url": "https://www.youtube.com/watch?v=JGwWNGJdvx8",
+      "title": "Ed Sheeran - Shape of You (Official Music Video)",
+      "duration": 263.0,
+      "channel": "Ed Sheeran",
+      "uploader": "Ed Sheeran",
+      "thumbnails": [
+        {"url": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg?sqp=-oaymwEbCKgBEF5IVfKriqkDDggBFQAAiEIYAXABwAEG&rs=AOn4", "height": 94, "width": 168},
+        {"url": "https://i.ytimg.com/vi/JGwWNGJdvx8/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4", "height": 188, "width": 336}
+      ]
+    }
+  ],
+  "extractor_key": "YoutubeTab",
+  "extractor": "youtube:tab",
+  "webpage_url": "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+  "webpage_url_domain": "youtube.com",
+  "_version": {"version": "2026.11.18", "repository": "yt-dlp/yt-dlp"}
+}

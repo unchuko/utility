@@ -43,5 +43,9 @@ data class AudioFormat(
 data class PlaylistEntry(
     val url: String,
     val title: String,
-    val durationSec: Int?
+    val durationSec: Int?,
+    val id: String = "",
+    val thumbnailUrl: String? = null,
+    /** Entry's uploader/channel, if the flat listing has it (YouTube Music albums do). */
+    val uploader: String? = null,
 )

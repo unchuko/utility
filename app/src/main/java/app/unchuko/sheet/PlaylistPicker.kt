@@ -1,5 +1,6 @@
 package app.unchuko.sheet
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
@@ -20,12 +23,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Spacing
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UChip
 import app.unchuko.engine.model.MediaInfo
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /** Playlist / channel links: pick entries, then "Download N videos". Nothing is queued before that tap. */
@@ -75,6 +81,18 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
                     onCheckedChange = { vm.togglePlaylistEntry(index) },
                     colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.label3),
                 )
+                entry.thumbnailUrl?.let { thumb ->
+                    AsyncImage(
+                        model = thumb,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .padding(end = Spacing.md)
+                            .size(width = 64.dp, height = 36.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.fill),
+                    )
+                }
                 Column(Modifier.weight(1f).padding(end = Spacing.lg)) {
                     Text(entry.title, style = UnchukoTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     entry.durationSec?.let {

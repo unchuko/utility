@@ -137,6 +137,25 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun playlistEntryThumbnailReachesTheQueuedTask() = runTest {
+        val url = "https://music.youtube.com/playlist?list=OLAK5uy_x"
+        val entry = app.unchuko.engine.model.PlaylistEntry(
+            url = "https://music.youtube.com/watch?v=lnQGJGRoUUY", title = "Song", durationSec = 200,
+            id = "lnQGJGRoUUY", thumbnailUrl = "https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg", uploader = "Artist - Topic",
+        )
+        engine.setInfoFor(url, playlistInfo(url, 0).copy(entries = listOf(entry)))
+        val vm = vm()
+        vm.load(url)
+
+        vm.confirmPlaylist()
+
+        val queued = queue.calls.single().first
+        assertEquals("https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg", queued.thumbnailUrl)
+        assertEquals("lnQGJGRoUUY", queued.id)
+        assertEquals("Artist - Topic", queued.uploader)
+    }
+
+    @Test
     fun extractsUrlFromSurroundingText() = runTest {
         engine.setInfoFor("https://youtu.be/abc", sampleInfo())
         val vm = vm()
