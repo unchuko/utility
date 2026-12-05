@@ -8,6 +8,7 @@ import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.design.components.ItemState
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.UpdateOutcome
+import app.unchuko.player.HIDDEN_TITLE
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,7 @@ data class DownloadRow(
     val site: String,
     val errorKind: DownloadErrorKind?,
     val libraryItemId: Long?,
+    val isHidden: Boolean,
 )
 
 data class DownloadsState(
@@ -177,14 +179,15 @@ class DownloadsViewModel(
         }
         return DownloadRow(
             id = t.id,
-            title = t.title,
+            title = if (t.isHidden) HIDDEN_TITLE else t.title,
             status = status,
             state = state,
             progress = t.progress.takeIf { state in IN_PROGRESS },
-            thumbnail = t.thumbnailUrl,
+            thumbnail = if (t.isHidden) null else t.thumbnailUrl,
             site = t.site,
             errorKind = t.errorKind?.let { runCatching { DownloadErrorKind.valueOf(it) }.getOrNull() },
             libraryItemId = t.libraryItemId,
+            isHidden = t.isHidden,
         )
     }
 

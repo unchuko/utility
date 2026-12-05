@@ -2,6 +2,7 @@ package app.unchuko.di
 
 import androidx.room.Room
 import app.unchuko.data.database.UnchukoDatabase
+import app.unchuko.data.database.MIGRATION_1_2
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.data.vault.AndroidKeystoreKeyProvider
 import app.unchuko.data.vault.CookieVault
@@ -67,7 +68,11 @@ val appModule = module {
     single { YtDlpUpdater(androidContext(), GitHubReleaseDownloader(GitHubReleaseDownloader.createDefaultClient())) }
 
     // Data
-    single { Room.databaseBuilder(androidContext(), UnchukoDatabase::class.java, "unchuko.db").build() }
+    single {
+        Room.databaseBuilder(androidContext(), UnchukoDatabase::class.java, "unchuko.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
+    }
     single { get<UnchukoDatabase>().libraryDao() }
     single { get<UnchukoDatabase>().taskDao() }
     single { get<UnchukoDatabase>().presetDao() }
@@ -125,7 +130,7 @@ val appModule = module {
     viewModel { HomeViewModel(get(), get()) }
     viewModel {
         val tasks = get<TaskDao>()
-        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get())) { tasks.deleteDoneForItem(it) }
+        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get()), onHidden = { tasks.markHiddenForItem(it) }, onDeleted = { tasks.deleteDoneForItem(it) })
     }
     viewModel {
         val library = get<LibraryDao>()

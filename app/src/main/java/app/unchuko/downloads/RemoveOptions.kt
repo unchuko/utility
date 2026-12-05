@@ -23,7 +23,6 @@ enum class RemoveOption {
 fun removeOptions(
     state: ItemState,
     hasLibraryItem: Boolean,
-    libraryItemHidden: Boolean
 ): List<RemoveOption> {
     return when {
         state in listOf(ItemState.Downloading, ItemState.Queued, ItemState.Paused) -> {

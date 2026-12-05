@@ -163,12 +163,10 @@ fun AppShell(
                                 onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
                             )
                             Tab.Downloads -> {
-                                val dao = koinInject<app.unchuko.data.dao.LibraryDao>()
-                                DownloadsScreen(
+                            DownloadsScreen(
                                     vm = koinViewModel(),
                                     onOpenLogin = { nav.navigate(Login(it)) },
                                     onPlay = { nav.navigate(Player(it)) },
-                                    libraryItem = { kotlinx.coroutines.runBlocking { dao.byId(it) } },
                                 )
                             }
                             Tab.Settings -> {

@@ -18,5 +18,6 @@ data class DownloadTask(
     val statusLine: String = "",
     val errorKind: String? = null,
     val libraryItemId: Long? = null,
-    val createdAt: Long
+    val createdAt: Long,
+    val isHidden: Boolean = false
 )

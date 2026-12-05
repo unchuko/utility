@@ -20,7 +20,11 @@ interface TaskDao {
     )
     fun observeVisible(): Flow<List<DownloadTask>>
 
-    /** Hiding or deleting a library item drops its Done row(s) from Downloads. */
+    /** Hiding a library item marks its task(s) as hidden. */
+    @Query("UPDATE download_tasks SET isHidden = 1 WHERE libraryItemId = :itemId")
+    suspend fun markHiddenForItem(itemId: Long)
+
+    /** Deleting a library item drops its Done row(s) from Downloads. */
     @Query("DELETE FROM download_tasks WHERE libraryItemId = :itemId AND state = 'Done'")
     suspend fun deleteDoneForItem(itemId: Long)
 

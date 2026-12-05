@@ -31,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
@@ -70,7 +69,6 @@ fun DownloadsScreen(
     vm: DownloadsViewModel,
     onOpenLogin: (siteKey: String) -> Unit,
     onPlay: (itemId: Long) -> Unit,
-    libraryItem: (itemId: Long) -> LibraryItem?,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
@@ -126,7 +124,6 @@ fun DownloadsScreen(
     confirmRemove?.let { row ->
         RemoveConfirmDialog(
             row = row,
-            libraryItem = row.libraryItemId?.let { libraryItem(it) },
             onCancel = { confirmRemove = null },
             onRemoveFromList = {
                 confirmRemove = null
@@ -186,14 +183,14 @@ private fun Section(
 @Composable
 private fun RemoveConfirmDialog(
     row: DownloadRow,
-    libraryItem: LibraryItem?,
+    
     onCancel: () -> Unit,
     onRemoveFromList: () -> Unit,
     onDeleteFileToo: () -> Unit,
 ) {
     val colors = UnchukoTheme.colors
-    val options = removeOptions(row.state, libraryItem != null, libraryItem?.isHidden == true)
-    val displayTitle = if (libraryItem?.isHidden == true) HIDDEN_TITLE else row.title
+    val options = removeOptions(row.state, row.libraryItemId != null)
+    val displayTitle = if (row.isHidden) HIDDEN_TITLE else row.title
 
     AlertDialog(
         onDismissRequest = onCancel,

@@ -51,8 +51,10 @@ data class LibraryState(
 class LibraryViewModel(
     private val dao: LibraryDao,
     private val files: LibraryFileOps,
-    /** Called after an item is hidden or deleted (drops its Done row from Downloads). */
-    private val onRemoved: suspend (itemId: Long) -> Unit = {},
+    /** Called after an item is hidden (marks its Download task as hidden). */
+    private val onHidden: suspend (itemId: Long) -> Unit = {},
+    /** Called after an item is deleted (drops its Done row from Downloads). */
+    private val onDeleted: suspend (itemId: Long) -> Unit = {},
 ) : ViewModel() {
     private data class Filter(val segment: Int = 0, val site: String? = null, val query: String = "")
 
@@ -83,8 +85,8 @@ class LibraryViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
 
     fun selectSegment(index: Int) {
-        // Sites differ per kind, so the folder selection resets.
-        filter.value = filter.value.copy(segment = index, site = null)
+        // Sites differ per kind, so the selected site must be cleared when switching segments.
+        filter.value = Filter(segment = index, site = null)
     }
 
     fun selectSite(siteKey: String?) {
@@ -99,7 +101,7 @@ class LibraryViewModel(
         viewModelScope.launch {
             try {
                 dao.update(files.hide(item))
-                onRemoved(item.id)
+                onHidden(item.id)
             } catch (e: SecurityException) {
                 // We no longer own the MediaStore row (e.g. after a reinstall).
                 _messages.send("Couldn't hide this file")
@@ -111,7 +113,7 @@ class LibraryViewModel(
 
     fun delete(item: LibraryItem) {
         viewModelScope.launch {
-            val deleted = deleteLibraryItem(item.id, dao, files, onRemoved)
+            val deleted = deleteLibraryItem(item, dao, files, onDeleted)
             if (!deleted) _messages.send("Couldn't delete this file")
         }
     }
@@ -124,6 +126,7 @@ class LibraryViewModel(
             MediaKind.Video -> if (n == 1) "video" else "videos"
             MediaKind.Audio -> if (n == 1) "song" else "songs"
         }
-        return "$n $noun · ${displaySize(items.sumOf { it.sizeBytes })} · sorted by Recently added"
+        val size = displaySize(items.sumOf { it.sizeBytes })
+        return "$n $noun · $size · sorted by Recently added"
     }
 }

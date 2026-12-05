@@ -1,6 +1,7 @@
 package app.unchuko.library
 
 import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.entities.LibraryItem
 
 /**
  * Deletes a library item: file, subtitles (via LibraryFileOps), and DB row.
@@ -14,6 +15,20 @@ suspend fun deleteLibraryItem(
     onRemoved: suspend (itemId: Long) -> Unit = {},
 ): Boolean {
     val item = dao.byId(itemId) ?: return false
+    return deleteLibraryItem(item, dao, files, onRemoved)
+}
+
+/**
+ * Deletes a library item: file, subtitles (via LibraryFileOps), and DB row.
+ * Returns true if deleted, false if the file couldn't be deleted.
+ * Resume state is automatically removed when the DAO row is deleted.
+ */
+suspend fun deleteLibraryItem(
+    item: LibraryItem,
+    dao: LibraryDao,
+    files: LibraryFileOps,
+    onRemoved: suspend (itemId: Long) -> Unit = {},
+): Boolean {
     val deleted = try {
         files.deleteFile(item)
         true
