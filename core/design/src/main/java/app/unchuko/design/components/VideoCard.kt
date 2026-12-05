@@ -102,14 +102,20 @@ fun UVideoCard(
             text = title,
             style = UnchukoTheme.type.subheadEmphasized,
             color = colors.label,
+            // Fixed two-line title and one-line meta: every card has the same height, so a LazyRow of cards
+            // doesn't change height (and shift the sections below) as cards scroll in and out.
             maxLines = 2,
+            minLines = 2,
             overflow = TextOverflow.Ellipsis
         )
 
         Text(
             text = meta,
             style = UnchukoTheme.type.footnote,
-            color = colors.label2
+            color = colors.label2,
+            maxLines = 1,
+            minLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
