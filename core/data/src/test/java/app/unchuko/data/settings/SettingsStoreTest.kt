@@ -70,4 +70,15 @@ class SettingsStoreTest {
         assertTrue(theme.accent is Accent.Custom)
         assertEquals(customArgb, (theme.accent as Accent.Custom).argb)
     }
+
+    @Test
+    fun libraryViewModesDefaultAndPersistPerSegment() = runTest {
+        assertEquals(LibraryViewModes(LibraryViewMode.Grid, LibraryViewMode.List), store.libraryViewModes.first())
+
+        store.updateLibraryViewModes { it.with(1, LibraryViewMode.Grid) }
+        assertEquals(LibraryViewModes(LibraryViewMode.Grid, LibraryViewMode.Grid), store.libraryViewModes.first())
+
+        store.updateLibraryViewModes { it.with(0, LibraryViewMode.List) }
+        assertEquals(LibraryViewModes(LibraryViewMode.List, LibraryViewMode.Grid), store.libraryViewModes.first())
+    }
 }

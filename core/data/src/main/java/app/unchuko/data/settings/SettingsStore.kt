@@ -45,6 +45,29 @@ class SettingsStore internal constructor(
     private val KEY_LOCK_STATE_ELAPSED_UNTIL_MS = longPreferencesKey("lock_state_elapsed_until_ms")
     private val KEY_LOCK_PIN_LENGTH = intPreferencesKey("lock_pin_length")
 
+    // Library keys
+    private val KEY_LIBRARY_VIEW_VIDEOS = stringPreferencesKey("library_view_videos")
+    private val KEY_LIBRARY_VIEW_MUSIC = stringPreferencesKey("library_view_music")
+
+    /** Grid or list per Library segment; unset segments use the [LibraryViewModes] defaults. */
+    val libraryViewModes: Flow<LibraryViewModes> = dataStore.data.map(::readLibraryViewModes)
+
+    suspend fun updateLibraryViewModes(transform: (LibraryViewModes) -> LibraryViewModes) {
+        dataStore.edit { prefs ->
+            val updated = transform(readLibraryViewModes(prefs))
+            prefs[KEY_LIBRARY_VIEW_VIDEOS] = updated.videos.name
+            prefs[KEY_LIBRARY_VIEW_MUSIC] = updated.music.name
+        }
+    }
+
+    private fun readLibraryViewModes(prefs: Preferences): LibraryViewModes {
+        val defaults = LibraryViewModes()
+        return LibraryViewModes(
+            videos = LibraryViewMode.parse(prefs[KEY_LIBRARY_VIEW_VIDEOS], defaults.videos),
+            music = LibraryViewMode.parse(prefs[KEY_LIBRARY_VIEW_MUSIC], defaults.music),
+        )
+    }
+
     val theme: Flow<ThemeSettings> = dataStore.data.map { prefs ->
         ThemeSettings(
             mode = prefs[KEY_THEME_MODE]?.let { ThemeMode.valueOf(it) } ?: ThemeMode.System,
