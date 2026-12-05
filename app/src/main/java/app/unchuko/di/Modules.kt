@@ -92,10 +92,12 @@ val appModule = module {
 
     // Format sheet
     single { PresetResolver(get()) }
+    single { app.unchuko.player.DecoderSupport(app.unchuko.player.DecoderSupport::androidCaps) }
     viewModel {
         val context = androidContext()
         val settings = get<SettingsStore>()
         val updater = get<YtDlpUpdater>()
+        val decoders = get<app.unchuko.player.DecoderSupport>()
         FormatSheetViewModel(
             engine = get(),
             presets = get(),
@@ -106,6 +108,7 @@ val appModule = module {
             defaultSubtitleLang = { settings.downloads.first().defaultSubtitleLang },
             updateEngine = { updater.updateIfNewer() },
             engineInit = get(),
+            canPlay = decoders::canPlay,
         )
     }
     single {

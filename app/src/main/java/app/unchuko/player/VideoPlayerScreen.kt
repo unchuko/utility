@@ -12,6 +12,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.ui.SubtitleView
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.UButton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
@@ -74,7 +80,14 @@ private const val SEEK_HINT_MS = 500L
  * Vertical swipes: down minimizes (only if [canMinimize]), up enters fullscreen; in fullscreen down exits it.
  */
 @Composable
-fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () -> Unit, canMinimize: Boolean) {
+fun VideoPlayerScreen(
+    item: LibraryItem,
+    onAudioOnly: () -> Unit,
+    onClose: () -> Unit,
+    canMinimize: Boolean,
+    /** "Open with…" another app; null when the file can't be shared out. */
+    onOpenWith: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() as? ComponentActivity }
     val controller: PlayerController = koinInject()
@@ -364,6 +377,7 @@ fun VideoPlayerScreen(item: LibraryItem, onAudioOnly: () -> Unit, onClose: () ->
                     SeekHints(hint)
                 }
                 if (video.isBuffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(40.dp))
+                video.playbackError?.takeIf { current != null }?.let { PlaybackIssueOverlay(it, onOpenWith) }
             }
             if (!fullscreen) {
                 VideoInfo(
@@ -393,3 +407,15 @@ private fun Activity.enterPip(aspect: Rational) {
     }
 }
 
+/** Over the black stage: why the video won't play, and a way out to another app. */
+@Composable
+private fun BoxScope.PlaybackIssueOverlay(issue: PlaybackIssue, onOpenWith: (() -> Unit)?) {
+    Column(
+        Modifier.matchParentSize().background(Color.Black).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(issue.message, style = UnchukoTheme.type.headline, color = Color.White, textAlign = TextAlign.Center)
+        if (onOpenWith != null) UButton(text = "Open with…", onClick = onOpenWith)
+    }
+}

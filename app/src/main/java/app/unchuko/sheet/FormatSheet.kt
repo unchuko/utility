@@ -165,6 +165,7 @@ private fun ColumnScope.Formats(vm: FormatSheetViewModel, state: SheetState, inf
                         UFormatRow(
                             title = f.label(), detail = f.detailLine(), size = formatSize(f.sizeBytes),
                             selected = key in state.selected, onToggle = { vm.toggle(key) },
+                            warning = if (key in state.unplayable) "Won't play on this phone" else null,
                         )
                     }
                 }

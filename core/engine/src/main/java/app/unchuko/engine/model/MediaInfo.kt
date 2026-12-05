@@ -24,7 +24,9 @@ data class VideoFormat(
     val hdr: Boolean,
     val sizeBytes: Long?,
     val sizeIsEstimate: Boolean,
-    val hasAudio: Boolean
+    val hasAudio: Boolean,
+    /** Pixel width when yt-dlp reports it (null = unknown). */
+    val width: Int? = null,
 )
 
 data class AudioFormat(

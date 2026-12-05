@@ -14,6 +14,7 @@ import app.unchuko.engine.extractFirstUrl
 import app.unchuko.engine.formatSize
 import app.unchuko.engine.model.MediaInfo
 import app.unchuko.engine.model.PlaylistEntry
+import app.unchuko.engine.model.VideoFormat
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,8 @@ class FormatSheetViewModel(
     private val engineInit: app.unchuko.download.EngineInitializer? = null,
     /** Vault decryption + temp cookie file + fetch run here (never on the main thread). */
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Can this phone decode the format? Unplayable rows stay downloadable but lose "Best"/presets. */
+    private val canPlay: (VideoFormat) -> Boolean = { true },
 ) : ViewModel() {
     private val _state = MutableStateFlow(SheetState())
     val state: StateFlow<SheetState> = _state.asStateFlow()
@@ -121,6 +124,13 @@ class FormatSheetViewModel(
         val chip = chips.firstOrNull { it.kind == PresetChip.Kind.MyUsual } ?: chips.first()
         val wantedSubs = saved?.subtitlesLang ?: defaultSubtitleLang()
         val subs = wantedSubs?.takeIf { it in info.subtitleLangs }
+        val unplayable = try {
+            withContext(io) { info.videoFormats.filterNot(canPlay).map { RowKeys.video(it.formatId) }.toSet() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptySet()
+        }
         val base = SheetState(
             loading = false,
             info = info,
@@ -129,11 +139,12 @@ class FormatSheetViewModel(
             siteKey = key,
             siteName = name,
             subtitlesLang = subs,
+            unplayable = unplayable,
         )
         _state.value = if (info.isPlaylist) {
             base.copy(playlist = PlaylistState(selected = info.entries.indices.toSet()))
         } else {
-            recompute(base.copy(selected = rowsFor(chip.selection, info)))
+            recompute(base.copy(selected = rowsFor(chip.selection, info, playable(unplayable))))
         }
     }
 
@@ -145,7 +156,7 @@ class FormatSheetViewModel(
     fun applyPreset(chip: PresetChip) = _state.update { s ->
         val info = s.info ?: return@update s
         if (info.isPlaylist) s.copy(activeChip = chip)
-        else recompute(s.copy(selected = rowsFor(chip.selection, info), activeChip = chip))
+        else recompute(s.copy(selected = rowsFor(chip.selection, info, playable(s.unplayable)), activeChip = chip))
     }
 
     /** null = full video. A range covering the whole duration is stored as null. */
@@ -307,9 +318,16 @@ class FormatSheetViewModel(
             else -> null
         }
 
-        /** Maps a preset onto this video's rows (format ids differ between videos and sites). */
-        fun rowsFor(selection: Selection, info: MediaInfo): Set<String> {
-            val videos = info.videoFormats
+        private fun playable(unplayable: Set<String>): (VideoFormat) -> Boolean = { RowKeys.video(it.formatId) !in unplayable }
+
+        /**
+         * Maps a preset onto this video's rows (format ids differ between videos and sites). Video picks prefer
+         * formats [playable] on this phone; an unplayable one is chosen only if none is playable.
+         */
+        fun rowsFor(selection: Selection, info: MediaInfo, playable: (VideoFormat) -> Boolean = { true }): Set<String> {
+            val allVideos = info.videoFormats
+            val playableVideos = allVideos.filter(playable)
+            val videos = playableVideos.ifEmpty { allVideos }
             val audios = info.audioFormats
             fun bestVideo() = videos.maxWithOrNull(compareBy({ it.height }, { it.sizeBytes ?: 0L }))
             fun bestAudio() = audios.maxWithOrNull(compareBy({ it.abrKbps ?: 0 }, { it.sizeBytes ?: 0L }))

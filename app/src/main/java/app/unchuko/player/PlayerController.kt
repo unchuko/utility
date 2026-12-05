@@ -3,6 +3,8 @@ package app.unchuko.player
 import android.view.SurfaceView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -51,6 +53,8 @@ data class VideoState(
     val subtitles: List<String> = emptyList(),
     val subtitle: String? = null,
     val audioOnly: Boolean = false,
+    /** Set when the current item failed to decode on this phone; cleared on the next play. */
+    val playbackError: PlaybackIssue? = null,
 )
 
 /**
@@ -72,6 +76,7 @@ class PlayerController(
     val sleepTimer: StateFlow<SleepTimer?> = _sleepTimer.asStateFlow()
 
     private val _video = MutableStateFlow(VideoState())
+    private var lastVideoFormat: Format? = null
     val video: StateFlow<VideoState> = _video.asStateFlow()
 
     /** Current subtitle cues, for a Media3 SubtitleView over the video surface. */
@@ -119,7 +124,8 @@ class PlayerController(
         awaitingPlayback = true
         // Every newly played item starts with subtitles off and no size (the previous item's aspect would
         // otherwise drive the orientation lock until the new one reports its own).
-        _video.update { it.copy(audioOnly = audioOnly, subtitle = null, width = 0, height = 0) }
+        _video.update { it.copy(audioOnly = audioOnly, subtitle = null, width = 0, height = 0, playbackError = null) }
+        lastVideoFormat = null
         withController { c ->
             saveCurrent(c)
             // Audio-only playback of a video: don't decode the picture at all.
@@ -289,7 +295,18 @@ class PlayerController(
             if (size.width > 0 && size.height > 0) _video.update { it.copy(width = size.width, height = size.height) }
         }
 
-        override fun onTracksChanged(tracks: Tracks) = updateSubtitles(tracks)
+        override fun onTracksChanged(tracks: Tracks) {
+            tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.let { lastVideoFormat = it.mediaTrackGroup.getFormat(0) }
+            updateSubtitles(tracks)
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // Through a MediaController the error arrives as a plain PlaybackException (no renderer format), so
+            // the label comes from the last video track seen.
+            val format = (error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat ?: lastVideoFormat
+            val label = format?.let { PlaybackIssue.formatLabel(it.sampleMimeType, it.width, it.height) }
+            PlaybackIssue.from(error.errorCode, label)?.let { issue -> _video.update { it.copy(playbackError = issue) } }
+        }
 
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             _video.update { it.copy(speed = playbackParameters.speed) }

@@ -30,7 +30,9 @@ fun UFormatRow(
     size: String,
     selected: Boolean,
     onToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Optional caution line under [detail] ("Won't play on this phone"). */
+    warning: String? = null,
 ) {
     val colors = UnchukoTheme.colors
 
@@ -88,6 +90,13 @@ fun UFormatRow(
                 style = UnchukoTheme.type.footnote,
                 color = colors.label2
             )
+            if (warning != null) {
+                Text(
+                    text = warning,
+                    style = UnchukoTheme.type.footnote,
+                    color = colors.warning
+                )
+            }
         }
 
         Text(

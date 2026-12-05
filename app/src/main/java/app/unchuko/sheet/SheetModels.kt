@@ -42,6 +42,8 @@ data class SheetState(
     val playlist: PlaylistState? = null,
     /** True while queueing, so Download can't be tapped twice. */
     val submitting: Boolean = false,
+    /** Video row keys this phone can't decode ("Won't play on this phone"); still downloadable. */
+    val unplayable: Set<String> = emptySet(),
 )
 
 object RowKeys {

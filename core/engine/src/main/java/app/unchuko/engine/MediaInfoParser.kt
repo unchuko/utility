@@ -147,7 +147,8 @@ object MediaInfoParser {
                         hdr = isHdr(format["dynamic_range"].str()),
                         sizeBytes = sizeBytes,
                         sizeIsEstimate = sizeIsEstimate,
-                        tbr = format["tbr"].num()
+                        tbr = format["tbr"].num(),
+                        width = format["width"].wholeInt()
                     )
                 )
             }
@@ -207,7 +208,8 @@ object MediaInfoParser {
                 hdr = selected.hdr,
                 sizeBytes = finalSize,
                 sizeIsEstimate = finalIsEstimate,
-                hasAudio = hasAudio
+                hasAudio = hasAudio,
+                width = selected.width
             )
         }
     }
@@ -269,7 +271,8 @@ object MediaInfoParser {
         val hdr: Boolean,
         val sizeBytes: Long?,
         val sizeIsEstimate: Boolean,
-        val tbr: Double?
+        val tbr: Double?,
+        val width: Int? = null
     )
 
     // yt-dlp emits JSON null for unknown fields and decimals for durations/fps; these never throw.

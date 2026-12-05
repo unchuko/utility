@@ -106,6 +106,7 @@ fun PlayerRoute(
             },
             onClose = onClose,
             canMinimize = canMinimize,
+            onOpenWith = if (t.item.contentUri.startsWith("content://")) ({ openWith(context, t.item) }) else null,
         )
     }
 }
