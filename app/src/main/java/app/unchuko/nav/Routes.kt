@@ -5,6 +5,10 @@ import kotlinx.serialization.Serializable
 
 // Type-safe Navigation Compose routes.
 
+/** The single tab destination: a horizontal pager of Home, Library, Downloads, Settings (see TabPages.kt). */
+@Serializable data object Tabs
+
+// Tab identities (not NavHost destinations; pages of [Tabs], mapped by tabForRoute).
 @Serializable data object Home
 @Serializable data object Library
 @Serializable data object Downloads

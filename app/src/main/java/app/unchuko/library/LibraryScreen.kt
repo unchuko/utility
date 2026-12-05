@@ -38,6 +38,7 @@ import app.unchuko.design.components.UChip
 import app.unchuko.design.components.USearchField
 import app.unchuko.design.components.USegmented
 import app.unchuko.ui.LargeTitleHeader
+import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LibraryCard
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
@@ -93,7 +94,10 @@ fun LibraryScreen(
                         selectedIndex = state.segment,
                         onSelect = vm::selectSegment,
                     )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(
+                        modifier = Modifier.containHorizontalScroll(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         items(state.folders, key = { it.siteKey ?: "" }) { folder ->
                             UChip(
                                 label = folder.label,

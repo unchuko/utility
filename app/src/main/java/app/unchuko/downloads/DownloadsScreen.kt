@@ -37,6 +37,7 @@ import app.unchuko.download.DownloadQueue
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.engine.YtDlpUpdater
 import app.unchuko.ui.LargeTitleHeader
+import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
 
@@ -96,7 +97,7 @@ fun DownloadsScreen(
         }
 
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = Modifier.containHorizontalScroll().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)

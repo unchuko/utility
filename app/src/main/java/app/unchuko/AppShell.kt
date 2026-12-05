@@ -2,12 +2,15 @@ package app.unchuko
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -26,8 +29,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -51,15 +52,17 @@ import app.unchuko.player.canMinimize
 import app.unchuko.player.showsMiniVideo
 import app.unchuko.nav.About
 import app.unchuko.nav.Appearance
-import app.unchuko.nav.Downloads
-import app.unchuko.nav.Home
 import app.unchuko.nav.ImportCookies
-import app.unchuko.nav.Library
 import app.unchuko.nav.Login
 import app.unchuko.nav.NowPlaying
 import app.unchuko.nav.Player
 import app.unchuko.nav.PrivacySecurity
-import app.unchuko.nav.Settings
+import app.unchuko.nav.TAB_PAGE_COUNT
+import app.unchuko.nav.Tabs
+import app.unchuko.nav.backTargetPage
+import app.unchuko.nav.pageOf
+import app.unchuko.nav.tabAt
+import app.unchuko.nav.tabForRoute
 import app.unchuko.nav.SignedInSites
 import app.unchuko.about.AboutScreen
 import app.unchuko.appearance.AppearanceScreen
@@ -101,15 +104,28 @@ fun AppShell(
     val density = LocalDensity.current
     var overlayHeight by remember { mutableStateOf(0.dp) }
 
+    // The four tabs are pages of one pager inside the single Tabs destination; hoisted so the tab bar
+    // (outside the NavHost) binds to it, and saveable so the selected tab survives recreation.
+    val pager = rememberPagerState { TAB_PAGE_COUNT }
+    fun selectTab(tab: Tab) {
+        shellScope.launch { pager.animateScrollToPage(pageOf(tab)) }
+    }
+
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val tab = dest.tab()
+    val tab = if (dest.isTabs()) tabAt(pager.currentPage) else null
     // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
-            nav.navigate(pendingRoute) { launchSingleTop = true }
+            val targetTab = tabForRoute(pendingRoute)
+            if (targetTab != null) {
+                nav.popBackStack<Tabs>(inclusive = false)
+                pager.scrollToPage(pageOf(targetTab))
+            } else {
+                nav.navigate(pendingRoute) { launchSingleTop = true }
+            }
             onRouteConsumed()
         }
     }
@@ -119,44 +135,52 @@ fun AppShell(
         LocalSnackbar provides snackbar,
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
-            NavHost(navController = nav, startDestination = Home, modifier = Modifier.fillMaxSize()) {
-                composable<Home> {
-                    HomeScreen(
-                        vm = koinViewModel(),
-                        onOpenUrl = {
-                            // Ruling R18: our own ShareActivity must not trip "Immediately" auto-lock.
-                            lock.expectExternalActivity()
-                            openFormatSheet(context, it)
-                        },
-                        onPlay = { nav.navigate(Player(it)) },
-                        onSeeAll = { nav.selectTab(Tab.Library) },
-                        readClipboard = { AndroidClipboardSource(context).primaryText() },
-                    )
-                }
-                composable<Library> {
-                    LibraryScreen(vm = koinViewModel(), onPlay = { id, audio -> nav.navigate(Player(id, audio)) })
-                }
-                composable<Downloads> {
-                    DownloadsScreen(
-                        vm = koinViewModel(),
-                        onOpenLogin = { nav.navigate(Login(it)) },
-                        onPlay = { nav.navigate(Player(it)) },
-                    )
-                }
-                composable<Settings> {
-                    fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
-                    SettingsScreen(
-                        SettingsNav(
-                            appearance = { go(Appearance) },
-                            downloads = { go(DownloadOptions) },
-                            smartPresets = { go(SmartPresets) },
-                            privacy = { go(PrivacySecurity) },
-                            signedInSites = { go(SignedInSites) },
-                            hiddenItems = { go(HiddenItems) },
-                            ytDlp = { go(YtDlp) },
-                            about = { go(About) },
-                        )
-                    )
+            NavHost(navController = nav, startDestination = Tabs, modifier = Modifier.fillMaxSize()) {
+                composable<Tabs> {
+                    val pagerScope = rememberCoroutineScope()
+                    // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
+                    BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
+                        backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.animateScrollToPage(it) } }
+                    }
+                    HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
+                        when (tabAt(page)) {
+                            Tab.Home -> HomeScreen(
+                                vm = koinViewModel(),
+                                onOpenUrl = {
+                                    // Ruling R18: our own ShareActivity must not trip "Immediately" auto-lock.
+                                    lock.expectExternalActivity()
+                                    openFormatSheet(context, it)
+                                },
+                                onPlay = { nav.navigate(Player(it)) },
+                                onSeeAll = { selectTab(Tab.Library) },
+                                readClipboard = { AndroidClipboardSource(context).primaryText() },
+                            )
+                            Tab.Library -> LibraryScreen(
+                                vm = koinViewModel(),
+                                onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
+                            )
+                            Tab.Downloads -> DownloadsScreen(
+                                vm = koinViewModel(),
+                                onOpenLogin = { nav.navigate(Login(it)) },
+                                onPlay = { nav.navigate(Player(it)) },
+                            )
+                            Tab.Settings -> {
+                                fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
+                                SettingsScreen(
+                                    SettingsNav(
+                                        appearance = { go(Appearance) },
+                                        downloads = { go(DownloadOptions) },
+                                        smartPresets = { go(SmartPresets) },
+                                        privacy = { go(PrivacySecurity) },
+                                        signedInSites = { go(SignedInSites) },
+                                        hiddenItems = { go(HiddenItems) },
+                                        ytDlp = { go(YtDlp) },
+                                        about = { go(About) },
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
                 composable<PrivacySecurity> {
                     PrivacySecurityScreen(
@@ -169,7 +193,7 @@ fun AppShell(
                     val route = backStackEntry.toRoute<Player>()
                     // Minimize only when popping lands on a tab screen, where the mini player shows (Ruling R9).
                     val minimizable = remember(backStackEntry) {
-                        canMinimize(previousRouteIsTab = nav.previousBackStackEntry?.destination.tab() != null)
+                        canMinimize(previousRouteIsTab = nav.previousBackStackEntry?.destination.isTabs())
                     }
                     PlayerRoute(
                         itemId = route.itemId,
@@ -243,7 +267,7 @@ fun AppShell(
                                 }
                             }
                         }
-                        UTabBar(selected = tab, onSelect = { nav.selectTab(it) })
+                        UTabBar(selected = tab, onSelect = { selectTab(it) })
                     }
                 }
             }
@@ -251,29 +275,8 @@ fun AppShell(
     }
 }
 
-/** The tab a destination belongs to, or null for non-tab screens (no tab bar, no mini player). */
-private fun NavDestination?.tab(): Tab? = when {
-    this == null -> null
-    hasRoute<Home>() -> Tab.Home
-    hasRoute<Library>() -> Tab.Library
-    hasRoute<Downloads>() -> Tab.Downloads
-    hasRoute<Settings>() -> Tab.Settings
-    else -> null
-}
-
-private fun NavHostController.selectTab(tab: Tab) {
-    val route: Any = when (tab) {
-        Tab.Home -> Home
-        Tab.Library -> Library
-        Tab.Downloads -> Downloads
-        Tab.Settings -> Settings
-    }
-    navigate(route) {
-        popUpTo(graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
-    }
-}
+/** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
+private fun NavDestination?.isTabs(): Boolean = this?.hasRoute<Tabs>() == true
 
 /** Format sheet for a URL (Ruling R18): ShareActivity with ACTION_SEND text/plain. */
 fun openFormatSheet(context: Context, url: String) {

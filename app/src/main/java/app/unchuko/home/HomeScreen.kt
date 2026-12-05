@@ -51,6 +51,7 @@ import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
 import app.unchuko.ui.CircleIconButton
 import app.unchuko.ui.LargeTitleHeader
+import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LibraryCard
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalResumeGeneration
@@ -203,6 +204,7 @@ private fun CardSection(title: String, items: List<LibraryItem>, onSeeAll: () ->
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader(title, action = "See all", onAction = onSeeAll)
         LazyRow(
+            modifier = Modifier.containHorizontalScroll(),
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(0.dp),
