@@ -37,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.LocalScrollToTopRequests
 import app.unchuko.design.components.Tab
 import app.unchuko.design.components.UTabBar
 import app.unchuko.downloads.DownloadsScreen
@@ -82,6 +83,9 @@ import app.unchuko.settings.YtDlpScreen
 import app.unchuko.settings.SignedInSitesScreen
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -109,8 +113,15 @@ fun AppShell(
     // The four tabs are pages of one pager inside the single Tabs destination; hoisted so the tab bar
     // (outside the NavHost) binds to it, and saveable so the selected tab survives recreation.
     val pager = rememberPagerState { TAB_PAGE_COUNT }
+    // Re-tapping the selected tab scrolls that tab's list to the top (its CollapsingLargeTitleScaffold listens).
+    val reselected = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     fun selectTab(tab: Tab) {
-        shellScope.launch { pager.animateScrollToPage(pageOf(tab)) }
+        val page = pageOf(tab)
+        if (pager.currentPage == page && pager.targetPage == page) {
+            reselected.tryEmit(tab)
+        } else {
+            shellScope.launch { pager.animateScrollToPage(page) }
+        }
     }
 
     val entry by nav.currentBackStackEntryAsState()
@@ -149,43 +160,47 @@ fun AppShell(
                         backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.animateScrollToPage(it) } }
                     }
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-                        when (tabAt(page)) {
-                            Tab.Home -> HomeScreen(
-                                vm = koinViewModel(),
-                                onOpenUrl = {
-                                    // Ruling R18: our own ShareActivity must not trip "Immediately" auto-lock.
-                                    lock.expectExternalActivity()
-                                    openFormatSheet(context, it)
-                                },
-                                onPlay = { nav.navigate(Player(it)) },
-                                onSeeAll = { selectTab(Tab.Library) },
-                                readClipboard = { AndroidClipboardSource(context).primaryText() },
-                            )
-                            Tab.Library -> LibraryScreen(
-                                vm = koinViewModel(),
-                                onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
-                            )
-                            Tab.Downloads -> {
-                                DownloadsScreen(
+                        val pageTab = tabAt(page)
+                        val scrollToTop = remember(pageTab) { reselected.filter { it == pageTab }.map { } }
+                        CompositionLocalProvider(LocalScrollToTopRequests provides scrollToTop) {
+                            when (pageTab) {
+                                Tab.Home -> HomeScreen(
                                     vm = koinViewModel(),
-                                    onOpenLogin = { nav.navigate(Login(it)) },
+                                    onOpenUrl = {
+                                        // Ruling R18: our own ShareActivity must not trip "Immediately" auto-lock.
+                                        lock.expectExternalActivity()
+                                        openFormatSheet(context, it)
+                                    },
                                     onPlay = { nav.navigate(Player(it)) },
+                                    onSeeAll = { selectTab(Tab.Library) },
+                                    readClipboard = { AndroidClipboardSource(context).primaryText() },
                                 )
-                            }
-                            Tab.Settings -> {
-                                fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
-                                SettingsScreen(
-                                    SettingsNav(
-                                        appearance = { go(Appearance) },
-                                        downloads = { go(DownloadOptions) },
-                                        smartPresets = { go(SmartPresets) },
-                                        privacy = { go(PrivacySecurity) },
-                                        signedInSites = { go(SignedInSites) },
-                                        hiddenItems = { go(HiddenItems) },
-                                        ytDlp = { go(YtDlp) },
-                                        about = { go(About) },
+                                Tab.Library -> LibraryScreen(
+                                    vm = koinViewModel(),
+                                    onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
+                                )
+                                Tab.Downloads -> {
+                                    DownloadsScreen(
+                                        vm = koinViewModel(),
+                                        onOpenLogin = { nav.navigate(Login(it)) },
+                                        onPlay = { nav.navigate(Player(it)) },
                                     )
-                                )
+                                }
+                                Tab.Settings -> {
+                                    fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
+                                    SettingsScreen(
+                                        SettingsNav(
+                                            appearance = { go(Appearance) },
+                                            downloads = { go(DownloadOptions) },
+                                            smartPresets = { go(SmartPresets) },
+                                            privacy = { go(PrivacySecurity) },
+                                            signedInSites = { go(SignedInSites) },
+                                            hiddenItems = { go(HiddenItems) },
+                                            ytDlp = { go(YtDlp) },
+                                            about = { go(About) },
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
