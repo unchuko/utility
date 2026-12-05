@@ -97,14 +97,18 @@ fun siteDisplayName(key: String): String {
 }
 
 /**
- * Is [url] a channel / artist page (`/channel/…`, `/@handle`, `/c/…`, `/user/…`) rather than a playlist or
- * album? yt-dlp can't list a YouTube Music artist ("Topic") channel, so it comes back empty.
+ * Is [url] a YouTube Music artist page (`music.youtube.com/channel/UC…` or `/browse/UC…`)? yt-dlp redirects
+ * these to the plain channel's videos tab, which "Topic" channels don't have, so they come back empty.
+ * Plain youtube.com channels and other sites' profiles are not artist pages: they normally list.
  */
-fun isChannelUrl(url: String): Boolean {
-    val path = try {
-        URI(url.trim()).path ?: return false
+fun isYoutubeMusicArtistUrl(url: String): Boolean {
+    val uri = try {
+        URI(url.trim())
     } catch (e: Exception) {
         return false
     }
-    return path.startsWith("/@") || listOf("/channel/", "/c/", "/user/").any { path.startsWith(it) }
+    if (uri.host?.lowercase() != "music.youtube.com") return false
+    val path = uri.path ?: return false
+    // /browse/ also holds albums (MPREb_…); only channel ids (UC…) are artists.
+    return path.startsWith("/channel/") || path.startsWith("/browse/UC")
 }

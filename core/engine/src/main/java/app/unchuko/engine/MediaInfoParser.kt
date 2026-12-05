@@ -44,7 +44,6 @@ object MediaInfoParser {
     }
 
     private fun parsePlaylist(root: Map<String, JsonElement>): MediaInfo {
-        val rootIsYoutube = root["extractor_key"].str()?.startsWith("Youtube") == true
         val entries = (root["entries"] as? JsonArray)?.filterIsInstance<JsonObject>()?.map { entry ->
             val url = entry["url"].str() ?: ""
             val id = entry["id"].str() ?: youtubeIdFromUrl(url) ?: ""
@@ -53,7 +52,7 @@ object MediaInfoParser {
                 title = entry["title"].str() ?: "",
                 durationSec = entry["duration"].wholeInt(),
                 id = id,
-                thumbnailUrl = bestThumbnail(entry) ?: youtubeFallbackThumbnail(entry, url, id, rootIsYoutube),
+                thumbnailUrl = bestThumbnail(entry) ?: youtubeFallbackThumbnail(entry, url, id),
                 uploader = entry["uploader"].str() ?: entry["channel"].str(),
             )
         } ?: emptyList()
@@ -81,6 +80,7 @@ object MediaInfoParser {
     private val YOUTUBE_ID = Regex("^[A-Za-z0-9_-]{11}$")
     private val WATCH_ID = Regex("[?&]v=([A-Za-z0-9_-]{11})")
     private val SHORT_ID = Regex("youtu\\.be/([A-Za-z0-9_-]{11})")
+    private val SHORTS_ID = Regex("/shorts/([A-Za-z0-9_-]{11})")
 
     /**
      * Flat-playlist entries (and playlist roots) carry a `thumbnails` array rather than `thumbnail`. Picks the
@@ -100,26 +100,23 @@ object MediaInfoParser {
         return obj["thumbnail"].str()?.takeIf { it.isNotBlank() }
     }
 
-    /** A YouTube entry without thumbnails still has art at a well-known URL. */
-    private fun youtubeFallbackThumbnail(
-        entry: Map<String, JsonElement>,
-        url: String,
-        id: String,
-        rootIsYoutube: Boolean,
-    ): String? {
+    /**
+     * A YouTube video entry without thumbnails still has art at a well-known URL. Only video entries
+     * (ie_key Youtube, or a watch / youtu.be / shorts URL): not playlist, channel or browse listings.
+     */
+    private fun youtubeFallbackThumbnail(entry: Map<String, JsonElement>, url: String, id: String): String? {
         if (!YOUTUBE_ID.matches(id)) return null
-        val isYoutube = entry["ie_key"].str() == "Youtube" || isYoutubeUrl(url) ||
-            (rootIsYoutube && (url.isEmpty() || url == id))
-        return if (isYoutube) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null
+        val isVideo = entry["ie_key"].str() == "Youtube" || youtubeIdFromUrl(url) != null
+        return if (isVideo) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null
     }
 
     private fun isYoutubeUrl(url: String): Boolean =
         url.contains("://") && siteKey(url).let { it == "youtube.com" || it.endsWith(".youtube.com") }
 
-    /** "…watch?v=ID…" or "youtu.be/ID" → ID. */
+    /** "…watch?v=ID…", "youtu.be/ID" or "…/shorts/ID" → ID. */
     private fun youtubeIdFromUrl(url: String): String? {
         if (!isYoutubeUrl(url)) return null
-        return (WATCH_ID.find(url) ?: SHORT_ID.find(url))?.groupValues?.get(1)
+        return (WATCH_ID.find(url) ?: SHORT_ID.find(url) ?: SHORTS_ID.find(url))?.groupValues?.get(1)
     }
 
     private fun parseVideo(root: Map<String, JsonElement>, playability: VideoPlayability): MediaInfo {

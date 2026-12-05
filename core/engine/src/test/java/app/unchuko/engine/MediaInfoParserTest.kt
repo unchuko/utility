@@ -136,6 +136,67 @@ class MediaInfoParserTest {
     }
 
     @Test
+    fun shortsAndListingEntriesFallback() {
+        val json = """{"_type":"playlist","id":"UCx","title":"Shorts","extractor_key":"YoutubeTab",
+            "webpage_url":"https://www.youtube.com/@x/shorts","entries":[
+              {"_type":"url","url":"https://www.youtube.com/shorts/abcdefghijk","title":"S"},
+              {"_type":"url","ie_key":"YoutubeTab","id":"PLabcdefghi","url":"https://www.youtube.com/playlist?list=PLabcdefghi","title":"L"},
+              {"_type":"url","ie_key":"YoutubeTab","id":"abcdefghijk","url":"https://www.youtube.com/channel/abcdefghijk","title":"C"}
+            ]}"""
+        val e = MediaInfoParser.parse(json).entries
+
+        assertEquals("abcdefghijk", e[0].id)
+        assertEquals("https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg", e[0].thumbnailUrl)
+        // Playlist / channel listings with an 11-char id are not videos: no ytimg guess.
+        assertNull(e[1].thumbnailUrl)
+        assertNull(e[2].thumbnailUrl)
+    }
+
+    @Test
+    fun oddThumbnailAndEntryShapesDontThrow() {
+        val json = """{"_type":"playlist","id":"p","title":"P","webpage_url":"https://example.com/p","thumbnails":null,
+            "entries":[
+              {"url":"https://example.com/v/1","title":"Null thumbs","thumbnails":null,"thumbnail":null},
+              {"title":"No url","thumbnails":[{"url":null},{"url":""},{"url":"https://example.com/only.jpg"}]},
+              {"url":"https://example.com/v/3","title":"String widths","thumbnails":[
+                {"url":"https://example.com/w320.jpg","width":"320"},{"url":"https://example.com/w640.jpg","width":640.0},
+                {"url":"https://example.com/w1280.jpg","width":"1280"},{"url":"https://example.com/wx.jpg","width":"wide"}]},
+              null,
+              "not an object"
+            ]}"""
+        val info = MediaInfoParser.parse(json)
+
+        assertEquals(3, info.entries.size)
+        assertNull(info.entries[0].thumbnailUrl)
+        assertEquals("", info.entries[1].url)
+        assertEquals("", info.entries[1].id)
+        assertEquals("https://example.com/only.jpg", info.entries[1].thumbnailUrl)
+        assertEquals("https://example.com/w640.jpg", info.entries[2].thumbnailUrl)
+        assertEquals("https://example.com/only.jpg", info.thumbnailUrl)
+    }
+
+    @Test
+    fun nullEntriesIsAnEmptyPlaylist() {
+        val json = """{"_type":"playlist","id":"p","title":"P","webpage_url":"https://example.com/p","entries":null}"""
+        val info = MediaInfoParser.parse(json)
+
+        assertTrue(info.isPlaylist)
+        assertEquals(0, info.entries.size)
+        assertNull(info.thumbnailUrl)
+    }
+
+    /** Real shape (M4): yt-dlp redirects a YT Music artist to /videos and returns a playlist with no entries. */
+    @Test
+    fun youtubeMusicArtistComesBackAsEmptyPlaylist() {
+        val info = MediaInfoParser.parse(loadFixture("ytmusic_artist_empty.json"))
+
+        assertTrue(info.isPlaylist)
+        assertEquals(0, info.entries.size)
+        assertNull(info.thumbnailUrl)
+        assertEquals("Example Artist - Topic", info.uploader)
+    }
+
+    @Test
     fun instagramCombinedFormatsHaveSizes() {
         val json = loadFixture("ig_reel.json")
         val info = MediaInfoParser.parse(json)

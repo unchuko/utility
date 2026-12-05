@@ -43,18 +43,21 @@ class ErrorCopyNoMediaTest {
     }
 
     @Test
-    fun emptyChannelExplainsArtistPages() {
+    fun emptyYoutubeMusicArtistExplainsArtistPages() {
         assertEquals(
-            "Artist and channel pages can't be downloaded as a whole. Open an album or playlist and share that instead.",
+            "YouTube Music artist pages can't be downloaded as a whole. " +
+                "Open one of the artist's albums or playlists and share that instead.",
             ErrorCopy.emptyPlaylistBody("https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w"),
         )
     }
 
     @Test
-    fun emptyPlaylistSaysEmptyOrPrivate() {
-        assertEquals(
-            "This playlist is empty or private.",
-            ErrorCopy.emptyPlaylistBody("https://www.youtube.com/playlist?list=PLprivate"),
-        )
+    fun everythingElseEmptySaysEmptyOrPrivate() {
+        listOf(
+            "https://www.youtube.com/playlist?list=PLprivate",
+            "https://www.youtube.com/@someone",
+            "https://www.tiktok.com/@user",
+            "https://www.reddit.com/user/x",
+        ).forEach { assertEquals(it, "This playlist is empty or private.", ErrorCopy.emptyPlaylistBody(it)) }
     }
 }

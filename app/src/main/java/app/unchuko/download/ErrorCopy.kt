@@ -46,13 +46,13 @@ object ErrorCopy {
         else -> null
     }
 
-    const val EMPTY_CHANNEL_BODY =
-        "Artist and channel pages can't be downloaded as a whole. Open an album or playlist and share that instead."
+    const val EMPTY_ARTIST_BODY = "YouTube Music artist pages can't be downloaded as a whole. " +
+        "Open one of the artist's albums or playlists and share that instead."
     const val EMPTY_PLAYLIST_BODY = "This playlist is empty or private."
 
     /** Sheet body when a fetched playlist has no entries (shown with the [DownloadErrorKind.NoMedia] sheet). */
     fun emptyPlaylistBody(url: String): String =
-        if (app.unchuko.engine.isChannelUrl(url)) EMPTY_CHANNEL_BODY else EMPTY_PLAYLIST_BODY
+        if (app.unchuko.engine.isYoutubeMusicArtistUrl(url)) EMPTY_ARTIST_BODY else EMPTY_PLAYLIST_BODY
 
     /** Format-sheet primary button; null = "Not now" only. */
     fun sheetPrimary(kind: DownloadErrorKind, site: String): String? = when (kind) {

@@ -20,6 +20,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +35,10 @@ import app.unchuko.engine.model.MediaInfo
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
-/** Playlist / channel links: pick entries, then "Download N videos". Nothing is queued before that tap. */
+/**
+ * Playlist / channel links: pick entries, then "Download N videos". Nothing is queued before that tap.
+ * Empty listings (e.g. YouTube Music artist pages) never get here: the sheet shows an error instead.
+ */
 @Composable
 fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info: MediaInfo, actions: SheetActions) {
     val colors = UnchukoTheme.colors
@@ -42,6 +46,7 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
     val playlist = state.playlist ?: return
     val visible = vm.visibleEntries()
     val count = visible.count { it.index in playlist.selected }
+    val showThumbs = remember(info.entries) { info.entries.any { it.thumbnailUrl != null } }
 
     LazyColumn(Modifier.weight(1f, fill = false)) {
         item { SheetHeader(info, state.siteName, actions.onClose) }
@@ -81,9 +86,10 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
                     onCheckedChange = { vm.togglePlaylistEntry(index) },
                     colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.label3),
                 )
-                entry.thumbnailUrl?.let { thumb ->
+                if (showThumbs) {
+                    // Same slot on every row (a plain box when this entry has no art) so titles line up.
                     AsyncImage(
-                        model = thumb,
+                        model = entry.thumbnailUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

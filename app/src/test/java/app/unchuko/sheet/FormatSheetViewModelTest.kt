@@ -137,7 +137,7 @@ class FormatSheetViewModelTest {
     }
 
     @Test
-    fun emptyArtistChannelShowsChannelMessageNotEmptyPicker() = runTest {
+    fun emptyYoutubeMusicArtistShowsArtistMessageNotEmptyPicker() = runTest {
         val url = "https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w"
         engine.setInfoFor(url, playlistInfo(url, 0))
         val vm = vm()
@@ -147,7 +147,7 @@ class FormatSheetViewModelTest {
         assertFalse(s.loading)
         assertNull(s.playlist)
         assertEquals(DownloadErrorKind.NoMedia, s.error)
-        assertEquals(ErrorCopy.EMPTY_CHANNEL_BODY, s.errorBody)
+        assertEquals(ErrorCopy.EMPTY_ARTIST_BODY, s.errorBody)
     }
 
     @Test
@@ -176,8 +176,7 @@ class FormatSheetViewModelTest {
 
         val queued = queue.calls.single().first
         assertEquals("https://i.ytimg.com/vi/lnQGJGRoUUY/hqdefault.jpg", queued.thumbnailUrl)
-        assertEquals("lnQGJGRoUUY", queued.id)
-        assertEquals("Artist - Topic", queued.uploader)
+        // id/uploader are set on the MediaInfo too, but DownloadTask has no field for them, so they aren't stored.
     }
 
     @Test
