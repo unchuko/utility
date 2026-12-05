@@ -44,6 +44,7 @@ import app.unchuko.design.components.UButton
 import app.unchuko.design.components.UButtonStyle
 import app.unchuko.design.components.UClipboardBanner
 import app.unchuko.design.components.USearchField
+import app.unchuko.design.components.USearchTrailing
 import app.unchuko.engine.extractFirstUrl
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
@@ -114,7 +115,7 @@ fun HomeScreen(
                 USearchField(
                     value = state.query,
                     onValueChange = { text -> vm.onQueryChange(text)?.let(open) },
-                    onPasteClick = {
+                    trailing = USearchTrailing.Paste {
                         val text = readClipboard()
                         val url = text?.let(::extractFirstUrl)
                         when {
@@ -271,7 +272,7 @@ private fun PasteDialog(
                     value = text,
                     onValueChange = { text = it },
                     placeholder = "https://",
-                    onPasteClick = { readClipboard()?.let { text = it } },
+                    trailing = USearchTrailing.Paste { readClipboard()?.let { text = it } },
                 )
             }
         },
