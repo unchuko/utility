@@ -76,6 +76,22 @@ class LibrarySelectionUiTest {
     }
 
     @Test
+    fun moreShowsOnlyWhenGiven() {
+        var more by mutableStateOf<(() -> Unit)?>(null)
+        var opened = 0
+        compose.setContent {
+            UnchukoTheme {
+                LibrarySelectionActionBar(onPlay = {}, onQueue = {}, onHide = {}, onDelete = {}, enabled = true, onMore = more)
+            }
+        }
+
+        compose.onNodeWithText("More").assertDoesNotExist()
+        more = { opened++ }
+        compose.onNodeWithText("More").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun bulkDeleteDialogConfirmsOnce() {
         val calls = mutableListOf<String>()
         compose.setContent {

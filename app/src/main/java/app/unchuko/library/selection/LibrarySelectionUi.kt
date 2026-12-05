@@ -99,6 +99,8 @@ fun LibrarySelectionActionBar(
     onDelete: () -> Unit,
     enabled: Boolean,
     modifier: Modifier = Modifier,
+    /** Shown only when non-null (exactly one item selected): opens that item's long-press menu. */
+    onMore: (() -> Unit)? = null,
 ) {
     val colors = UnchukoTheme.colors
     Row(
@@ -113,6 +115,7 @@ fun LibrarySelectionActionBar(
         SelectionAction(UIcons.Plus, "Add to queue", colors.accent, enabled, onQueue)
         SelectionAction(UIcons.EyeOff, "Hide", colors.accent, enabled, onHide)
         SelectionAction(UIcons.Trash, "Delete", colors.danger, enabled, onDelete)
+        if (onMore != null) SelectionAction(UIcons.More, "More", colors.accent, enabled, onMore)
     }
 }
 
