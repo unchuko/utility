@@ -166,4 +166,28 @@ class FetchInfoRetryTest {
         assertTrue(fastCalled)
         assertFalse(fullCalled)
     }
+
+    @Test
+    fun cancellationDuringFastFetchDoesNotRetry() = runTest {
+        var fastCalled = false
+        var fullCalled = false
+
+        try {
+            fetchInfoWithRetry("https://youtube.com/watch?v=test", null, "/cache") { fast ->
+                if (fast) {
+                    fastCalled = true
+                    throw kotlinx.coroutines.CancellationException("user cancelled")
+                } else {
+                    fullCalled = true
+                    sampleInfo
+                }
+            }
+            fail("Expected CancellationException")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            assertEquals("user cancelled", e.message)
+        }
+
+        assertTrue(fastCalled)
+        assertFalse(fullCalled)
+    }
 }

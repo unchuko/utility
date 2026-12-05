@@ -410,6 +410,14 @@ class YtDlpArgsTest {
     }
 
     @Test
+    fun shouldNotRetryFullOnCancellation() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            kotlinx.coroutines.CancellationException("user cancelled")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
     fun shouldRetryFullOnEmptyFormats() {
         val info = app.unchuko.engine.model.MediaInfo(
             url = "https://youtube.com/watch?v=test",

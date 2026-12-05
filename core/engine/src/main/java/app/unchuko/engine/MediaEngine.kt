@@ -132,6 +132,11 @@ internal suspend fun fetchInfoWithRetry(
         fetch(true)
     }
 
+    // Rethrow CancellationException immediately to stop retry
+    fastResult.exceptionOrNull()?.let { ex ->
+        if (ex is CancellationException) throw ex
+    }
+
     // Retry without player_skip if fast fetch failed or returned empty formats
     if (YtDlpArgs.shouldRetryFull(fastResult)) {
         try {

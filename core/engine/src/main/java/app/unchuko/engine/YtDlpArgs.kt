@@ -41,12 +41,16 @@ object YtDlpArgs {
      * Determines if a retry without player_skip is needed.
      * Only retries when player_skip could be the cause: ExtractorOutdated, Unknown, or empty formats.
      * Does NOT retry on errors unrelated to player_skip: NeedsLogin, GeoBlocked, Unsupported, Network, NoSpace.
+     * Does NOT retry on CancellationException (user cancelled).
      *
      * @param result The Result from a fetchInfo attempt
      * @return true if should retry (retriable failure OR non-playlist with zero formats)
      */
     fun shouldRetryFull(result: Result<MediaInfo>): Boolean {
         result.exceptionOrNull()?.let { ex ->
+            // Never retry on cancellation
+            if (ex is kotlinx.coroutines.CancellationException) return false
+
             if (ex is EngineFailure) {
                 // Only retry on ExtractorOutdated or Unknown, not on user/network/policy errors
                 return ex.kind == DownloadErrorKind.ExtractorOutdated || ex.kind == DownloadErrorKind.Unknown
