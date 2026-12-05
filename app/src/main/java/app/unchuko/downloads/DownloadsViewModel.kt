@@ -45,6 +45,8 @@ data class DownloadRow(
     val errorKind: DownloadErrorKind?,
     val libraryItemId: Long?,
     val isHidden: Boolean,
+    // Unmasked site key for the NeedsLogin fix; never rendered.
+    val loginSite: String = site,
 )
 
 data class DownloadsState(
@@ -140,7 +142,7 @@ class DownloadsViewModel(
 
     private suspend fun fix(row: DownloadRow) {
         when (row.errorKind) {
-            DownloadErrorKind.NeedsLogin -> _events.send(DownloadsEvent.OpenLogin(row.site))
+            DownloadErrorKind.NeedsLogin -> _events.send(DownloadsEvent.OpenLogin(row.loginSite))
             DownloadErrorKind.ExtractorOutdated -> {
                 if (row.id in updating.value) return
                 updating.value += row.id
@@ -184,10 +186,11 @@ class DownloadsViewModel(
             state = state,
             progress = t.progress.takeIf { state in IN_PROGRESS },
             thumbnail = if (t.isHidden) null else t.thumbnailUrl,
-            site = t.site,
+            site = if (t.isHidden) "" else t.site,
             errorKind = t.errorKind?.let { runCatching { DownloadErrorKind.valueOf(it) }.getOrNull() },
             libraryItemId = t.libraryItemId,
             isHidden = t.isHidden,
+            loginSite = t.site,
         )
     }
 
