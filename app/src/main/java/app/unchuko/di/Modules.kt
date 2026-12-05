@@ -129,13 +129,18 @@ val appModule = module {
     }
     viewModel {
         val library = get<LibraryDao>()
+        val tasks = get<TaskDao>()
+        val files = AndroidLibraryFileOps(androidContext(), get(), get())
         DownloadsViewModel(
-            tasks = get<TaskDao>().observeVisible(),
+            tasks = tasks.observeVisible(),
             settings = get<SettingsStore>().downloads,
             videoBytes = library.observeTotalSize(MediaKind.Video),
             musicBytes = library.observeTotalSize(MediaKind.Audio),
             deviceStorage = ::externalDeviceStorage,
             actions = QueueDownloadActions(get(), get(), get()),
+            onDeleteLibraryItem = { itemId ->
+                app.unchuko.library.deleteLibraryItem(itemId, library, files) { tasks.deleteDoneForItem(it) }
+            },
         )
     }
 
