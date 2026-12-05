@@ -1,0 +1,34 @@
+package app.unchuko.library
+
+import app.unchuko.data.dao.LibraryDao
+
+/**
+ * Deletes a library item: file, subtitles (via LibraryFileOps), and DB row.
+ * Returns true if deleted, false if the file couldn't be deleted.
+ * Resume state is automatically removed when the DAO row is deleted.
+ */
+suspend fun deleteLibraryItem(
+    itemId: Long,
+    dao: LibraryDao,
+    files: LibraryFileOps,
+    onRemoved: suspend (itemId: Long) -> Unit = {},
+): Boolean {
+    val item = dao.byId(itemId) ?: return false
+    val deleted = try {
+        files.deleteFile(item)
+        true
+    } catch (e: SecurityException) {
+        false // not our MediaStore row any more (e.g. after a reinstall)
+    } catch (e: IllegalArgumentException) {
+        false // malformed/unknown URI
+    } catch (e: IllegalStateException) {
+        false // provider/volume unavailable
+    } catch (e: java.io.IOException) {
+        false // private file could not be deleted
+    }
+    if (deleted) {
+        dao.delete(item.id)
+        onRemoved(item.id)
+    }
+    return deleted
+}

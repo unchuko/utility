@@ -111,23 +111,8 @@ class LibraryViewModel(
 
     fun delete(item: LibraryItem) {
         viewModelScope.launch {
-            val deleted = try {
-                files.deleteFile(item)
-                true
-            } catch (e: SecurityException) {
-                false // not our MediaStore row any more (e.g. after a reinstall)
-            } catch (e: IllegalArgumentException) {
-                false // malformed/unknown URI
-            } catch (e: IllegalStateException) {
-                false // provider/volume unavailable
-            } catch (e: java.io.IOException) {
-                false // private file could not be deleted
-            }
-            // The row only goes once the file is gone, so the library never loses track of a file.
-            if (deleted) {
-                dao.delete(item.id)
-                onRemoved(item.id)
-            } else _messages.send("Couldn't delete this file")
+            val deleted = deleteLibraryItem(item.id, dao, files, onRemoved)
+            if (!deleted) _messages.send("Couldn't delete this file")
         }
     }
 
