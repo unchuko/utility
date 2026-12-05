@@ -35,16 +35,36 @@ class YtDlpEngine(private val context: Context) : MediaEngine {
     }
 
     override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {
-        val request = YoutubeDLRequest(url)
-        request.addOption("-J")
-        request.addOption("--flat-playlist")
+        val cacheDir = context.cacheDir.absolutePath
 
-        cookiesPath?.let { request.addOption("--cookies", it) }
-
-        try {
+        // Try fast fetch for YouTube (with player_skip=js)
+        val fastArgs = YtDlpArgs.fetchArgs(url, cookiesPath, cacheDir, fastYoutube = true)
+        val fastResult = runCatching {
+            val request = YoutubeDLRequest(url)
+            request.addCommands(fastArgs)
             val response = YoutubeDL.getInstance().execute(request, null)
-            val json = response.out
-            MediaInfoParser.parse(json)
+            MediaInfoParser.parse(response.out)
+        }
+
+        // Retry without player_skip if fast fetch failed or returned empty formats
+        if (YtDlpArgs.shouldRetryFull(fastResult)) {
+            val fullArgs = YtDlpArgs.fetchArgs(url, cookiesPath, cacheDir, fastYoutube = false)
+            try {
+                val request = YoutubeDLRequest(url)
+                request.addCommands(fullArgs)
+                val response = YoutubeDL.getInstance().execute(request, null)
+                return@withContext MediaInfoParser.parse(response.out)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val stderr = e.message ?: ""
+                throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
+            }
+        }
+
+        // Fast fetch succeeded with formats, return it
+        try {
+            fastResult.getOrThrow()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
