@@ -17,15 +17,21 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
@@ -36,6 +42,7 @@ import app.unchuko.design.components.USeparator
 import app.unchuko.download.DownloadQueue
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.engine.YtDlpUpdater
+import app.unchuko.player.HIDDEN_TITLE
 import app.unchuko.ui.LargeTitleHeader
 import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LocalBottomInset
@@ -63,10 +70,12 @@ fun DownloadsScreen(
     vm: DownloadsViewModel,
     onOpenLogin: (siteKey: String) -> Unit,
     onPlay: (itemId: Long) -> Unit,
+    libraryItem: (itemId: Long) -> LibraryItem?,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
     val colors = UnchukoTheme.colors
+    var confirmRemove by remember { mutableStateOf<DownloadRow?>(null) }
 
     LaunchedEffect(vm) {
         vm.refreshStorage()
@@ -105,18 +114,40 @@ fun DownloadsScreen(
             UChip("Pause all", selected = false, onClick = vm::pauseAll)
         }
 
-        Section("IN PROGRESS · ${state.inProgress.size}", state.inProgress, state.editing, vm)
-        Section("NEEDS ATTENTION", state.attention, state.editing, vm)
-        Section("COMPLETED", state.completed, state.editing, vm)
+        Section("IN PROGRESS · ${state.inProgress.size}", state.inProgress, state.editing, vm, onRemove = { confirmRemove = it })
+        Section("NEEDS ATTENTION", state.attention, state.editing, vm, onRemove = { confirmRemove = it })
+        Section("COMPLETED", state.completed, state.editing, vm, onRemove = { confirmRemove = it })
 
         state.storage?.let { StorageOverview(it) }
 
         Spacer(Modifier.height(LocalBottomInset.current))
     }
+
+    confirmRemove?.let { row ->
+        RemoveConfirmDialog(
+            row = row,
+            libraryItem = row.libraryItemId?.let { libraryItem(it) },
+            onCancel = { confirmRemove = null },
+            onRemoveFromList = {
+                confirmRemove = null
+                vm.remove(row.id)
+            },
+            onDeleteFileToo = {
+                confirmRemove = null
+                row.libraryItemId?.let { vm.removeWithDelete(row.id, it) }
+            },
+        )
+    }
 }
 
 @Composable
-private fun Section(label: String, rows: List<DownloadRow>, editing: Boolean, vm: DownloadsViewModel) {
+private fun Section(
+    label: String,
+    rows: List<DownloadRow>,
+    editing: Boolean,
+    vm: DownloadsViewModel,
+    onRemove: (DownloadRow) -> Unit,
+) {
     if (rows.isEmpty()) return
     UGroup(label = label) {
         rows.forEachIndexed { i, row ->
@@ -135,7 +166,7 @@ private fun Section(label: String, rows: List<DownloadRow>, editing: Boolean, vm
                     Box(
                         Modifier
                             .background(UnchukoTheme.colors.surface)
-                            .clickable { vm.remove(row.id) }
+                            .clickable { onRemove(row) }
                             .padding(end = 16.dp, start = 4.dp, top = 12.dp, bottom = 12.dp),
                     ) {
                         Icon(
@@ -149,4 +180,68 @@ private fun Section(label: String, rows: List<DownloadRow>, editing: Boolean, vm
             }
         }
     }
+}
+
+/** Confirm removal: for active downloads, shows "Cancel"; for completed with library item, shows two options. */
+@Composable
+private fun RemoveConfirmDialog(
+    row: DownloadRow,
+    libraryItem: LibraryItem?,
+    onCancel: () -> Unit,
+    onRemoveFromList: () -> Unit,
+    onDeleteFileToo: () -> Unit,
+) {
+    val colors = UnchukoTheme.colors
+    val options = removeOptions(row.state, libraryItem != null, libraryItem?.isHidden == true)
+    val displayTitle = if (libraryItem?.isHidden == true) HIDDEN_TITLE else row.title
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = colors.surface,
+        title = {
+            val titleText = when {
+                RemoveOption.Cancel in options -> "Cancel \"$displayTitle\"?"
+                else -> "Remove \"$displayTitle\"?"
+            }
+            Text(titleText, style = UnchukoTheme.type.headline, color = colors.label)
+        },
+        text = when {
+            RemoveOption.Cancel in options -> null
+            RemoveOption.DeleteFileToo in options -> {
+                { Text("Choose an action:", style = UnchukoTheme.type.subhead, color = colors.label2) }
+            }
+            else -> {
+                { Text("This removes the entry from Downloads.", style = UnchukoTheme.type.subhead, color = colors.label2) }
+            }
+        },
+        confirmButton = {
+            Column {
+                when {
+                    RemoveOption.Cancel in options -> {
+                        TextButton(onClick = onRemoveFromList) {
+                            Text("Cancel download", style = UnchukoTheme.type.headline, color = colors.danger)
+                        }
+                    }
+                    RemoveOption.DeleteFileToo in options -> {
+                        TextButton(onClick = onRemoveFromList) {
+                            Text("Remove from list", style = UnchukoTheme.type.body, color = colors.accent)
+                        }
+                        TextButton(onClick = onDeleteFileToo) {
+                            Text("Delete file too", style = UnchukoTheme.type.headline, color = colors.danger)
+                        }
+                    }
+                    else -> {
+                        TextButton(onClick = onRemoveFromList) {
+                            Text("Remove", style = UnchukoTheme.type.headline, color = colors.danger)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text("Cancel", style = UnchukoTheme.type.body, color = colors.accent)
+            }
+        },
+    )
 }
