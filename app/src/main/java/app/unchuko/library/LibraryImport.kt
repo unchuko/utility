@@ -1,0 +1,323 @@
+package app.unchuko.library
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.DocumentsContract
+import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.entities.LibraryItem
+import app.unchuko.data.entities.MediaKind
+import app.unchuko.engine.siteKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+
+/** A media file found in the picked folder tree. */
+data class FoundFile(
+    val uri: String,
+    val name: String,
+    val mime: String?,
+    val sizeBytes: Long,
+    val lastModified: Long,
+    /** Folder path inside the picked tree ("" = top), to pair a file with its sidecar. */
+    val dir: String = "",
+)
+
+/** The fields we use from a yt-dlp `.info.json` sidecar. */
+data class SidecarInfo(
+    val title: String?,
+    val uploader: String?,
+    val webpageUrl: String?,
+    val id: String?,
+    val durationSec: Int?,
+    val thumbnail: String?,
+    val height: Int?,
+)
+
+/** Facts read from the file itself (MediaMetadataRetriever); all optional. */
+data class Probe(val durationSec: Int? = null, val title: String? = null, val artist: String? = null, val height: Int? = null)
+
+/** Pure rules for importing earlier downloads (unit-tested). */
+object ImportRules {
+    private val VIDEO_EXT = setOf("mp4", "webm", "mkv", "mov", "ts", "m2ts", "flv", "3gp", "avi")
+    private val AUDIO_EXT = setOf("m4a", "mp3", "ogg", "opus", "mka", "aac", "flac", "wav")
+    private val idSuffix = Regex("""\s*\[([^\[\]]+)]$""")
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun extension(name: String): String = name.substringAfterLast('.', "").lowercase()
+
+    /** A video or audio MIME type, else by extension; null = not media (sidecars, images, partial files). */
+    fun kindOf(mime: String?, name: String): MediaKind? {
+        val m = mime?.lowercase().orEmpty()
+        return when {
+            m.startsWith("video/") -> MediaKind.Video
+            m.startsWith("audio/") -> MediaKind.Audio
+            extension(name) in VIDEO_EXT -> MediaKind.Video
+            extension(name) in AUDIO_EXT -> MediaKind.Audio
+            else -> null
+        }
+    }
+
+    private fun base(name: String): String = if ('.' in name) name.substringBeforeLast('.') else name
+
+    /** "Some Title [dQw4w9WgXcQ].mp4" -> "Some Title" (yt-dlp template `%(title)s [%(id)s].%(ext)s"). */
+    fun titleFromFileName(name: String): String {
+        val b = base(name)
+        return b.replace(idSuffix, "").trim().ifEmpty { b.trim() }
+    }
+
+    /** "Some Title [dQw4w9WgXcQ].mp4" -> "dQw4w9WgXcQ"; null without the `[id]` suffix. */
+    fun mediaIdFromFileName(name: String): String? = idSuffix.find(base(name))?.groupValues?.get(1)
+
+    /** yt-dlp names the sidecar after the media file: "<base>.info.json". */
+    fun sidecarNameFor(name: String): String = base(name) + ".info.json"
+
+    /** Library identity across reinstalls: media id (or file name) + exact size. */
+    fun dedupeKey(mediaId: String, sizeBytes: Long): String = "$mediaId|$sizeBytes"
+
+    fun isDuplicate(file: FoundFile, existingKeys: Set<String>, existingUris: Set<String>): Boolean =
+        file.uri in existingUris || dedupeKey(mediaIdFromFileName(file.name) ?: file.name, file.sizeBytes) in existingKeys
+
+    fun existingKeys(items: List<LibraryItem>): Set<String> = items.mapTo(HashSet()) { dedupeKey(it.mediaId, it.sizeBytes) }
+
+    fun parseSidecar(text: String): SidecarInfo? = try {
+        val o = json.parseToJsonElement(text).jsonObject
+        SidecarInfo(
+            title = o.str("title") ?: o.str("fulltitle"),
+            uploader = o.str("uploader") ?: o.str("channel") ?: o.str("artist"),
+            webpageUrl = o.str("webpage_url") ?: o.str("original_url"),
+            id = o.str("id"),
+            durationSec = (o["duration"] as? JsonPrimitive)?.doubleOrNull?.toInt(),
+            thumbnail = o.str("thumbnail")?.takeIf { it.startsWith("https://") },
+            height = (o["height"] as? JsonPrimitive)?.doubleOrNull?.toInt(),
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }
+        ?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    fun formatLabel(name: String, height: Int?): String {
+        val ext = extension(name).uppercase().ifEmpty { "FILE" }
+        return if (height != null && height > 0) "${height}p · $ext" else ext
+    }
+
+    /** Sidecar first, then embedded tags, then the file name. Null when [file] isn't media. */
+    fun toLibraryItem(file: FoundFile, sidecar: SidecarInfo?, probe: Probe?): LibraryItem? {
+        val kind = kindOf(file.mime, file.name) ?: return null
+        val sourceUrl = sidecar?.webpageUrl.orEmpty()
+        return LibraryItem(
+            sourceUrl = sourceUrl,
+            mediaId = sidecar?.id ?: mediaIdFromFileName(file.name) ?: file.name,
+            title = sidecar?.title ?: probe?.title?.takeIf { it.isNotBlank() } ?: titleFromFileName(file.name),
+            uploader = sidecar?.uploader ?: probe?.artist?.takeIf { it.isNotBlank() },
+            site = if (sourceUrl.isNotEmpty()) siteKey(sourceUrl) else IMPORTED_SITE,
+            kind = kind,
+            contentUri = file.uri,
+            thumbnailUri = sidecar?.thumbnail,
+            durationSec = sidecar?.durationSec ?: probe?.durationSec,
+            sizeBytes = file.sizeBytes,
+            formatLabel = formatLabel(file.name, if (kind == MediaKind.Video) sidecar?.height ?: probe?.height else null),
+            addedAt = file.lastModified.takeIf { it > 0 } ?: System.currentTimeMillis(),
+        )
+    }
+
+    const val IMPORTED_SITE = "imported"
+}
+
+sealed interface ImportState {
+    data object Idle : ImportState
+    data class Scanning(val found: Int) : ImportState
+    data class Importing(val done: Int, val total: Int) : ImportState
+    data class Finished(val imported: Int, val alreadyThere: Int, val failed: Int) : ImportState
+
+    /** "Imported 12 of 40" while running; final summary after. */
+    val label: String?
+        get() = when (this) {
+            Idle -> null
+            is Scanning -> "Looking for files… $found found"
+            is Importing -> "Imported $done of $total"
+            is Finished -> buildString {
+                append(if (imported == 1) "Imported 1 item" else "Imported $imported items")
+                if (alreadyThere > 0) append(" · $alreadyThere already in Library")
+                if (failed > 0) append(" · $failed couldn't be read")
+            }
+        }
+}
+
+/**
+ * Imports earlier downloads from a folder the user picks (ACTION_OPEN_DOCUMENT_TREE, no media permission).
+ * Runs on Dispatchers.IO in its own scope so leaving the screen doesn't stop it.
+ */
+class LibraryImporter(
+    private val context: Context,
+    private val dao: LibraryDao,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+) {
+    private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
+    val state: StateFlow<ImportState> = _state.asStateFlow()
+
+    val libraryEmpty: Flow<Boolean> = dao.observeVisible(null, null, null).map { it.isEmpty() }
+
+    private val prefs get() = context.getSharedPreferences("unchuko_prefs", Context.MODE_PRIVATE)
+    var bannerDismissed: Boolean
+        get() = prefs.getBoolean(PREF_BANNER, false)
+        set(v) { prefs.edit().putBoolean(PREF_BANNER, v).apply() }
+
+    fun start(tree: Uri) {
+        val s = _state.value
+        if (s is ImportState.Scanning || s is ImportState.Importing) return
+        _state.value = ImportState.Scanning(0)
+        bannerDismissed = true
+        scope.launch {
+            _state.value = try {
+                run(tree)
+            } catch (_: SecurityException) {
+                ImportState.Finished(0, 0, 0)
+            } catch (_: IllegalArgumentException) {
+                ImportState.Finished(0, 0, 0)
+            }
+        }
+    }
+
+    private suspend fun run(tree: Uri): ImportState.Finished {
+        val resolver = context.contentResolver
+        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // Write too when granted, so "Delete" in Library can remove an imported file.
+        runCatching { resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+
+        val media = mutableListOf<FoundFile>()
+        val sidecars = HashMap<String, String>() // "<dir>/<name>" -> document uri
+        walk(tree, DocumentsContract.getTreeDocumentId(tree), "") { f ->
+            when {
+                f.name.endsWith(".info.json", ignoreCase = true) -> sidecars["${f.dir}/${f.name}"] = f.uri
+                f.name.endsWith(".part", ignoreCase = true) -> Unit
+                ImportRules.kindOf(f.mime, f.name) != null -> {
+                    media += f
+                    _state.value = ImportState.Scanning(media.size)
+                }
+            }
+        }
+
+        val existing = dao.observeVisible(null, null, null).first() + dao.observeHidden().first()
+        val keys = ImportRules.existingKeys(existing).toMutableSet()
+        val uris = existing.mapTo(HashSet()) { it.contentUri }
+        var imported = 0
+        var already = 0
+        var failed = 0
+        media.forEachIndexed { i, f ->
+            _state.value = ImportState.Importing(i, media.size)
+            if (ImportRules.isDuplicate(f, keys, uris)) {
+                already++
+                return@forEachIndexed
+            }
+            val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
+                ?.let { readSmallText(Uri.parse(it)) }
+                ?.let(ImportRules::parseSidecar)
+            val item = ImportRules.toLibraryItem(f, sidecar, probe(Uri.parse(f.uri)))
+            if (item == null) {
+                failed++
+            } else {
+                try {
+                    dao.insert(item)
+                    imported++
+                    keys += ImportRules.dedupeKey(item.mediaId, item.sizeBytes)
+                    uris += item.contentUri
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+        }
+        return ImportState.Finished(imported, already, failed)
+    }
+
+    private fun walk(tree: Uri, docId: String, dir: String, onFile: (FoundFile) -> Unit) {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+        )
+        val subdirs = mutableListOf<Pair<String, String>>()
+        context.contentResolver.query(children, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0) ?: continue
+                val name = c.getString(1) ?: continue
+                val mime = c.getString(2)
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    if (!name.startsWith(".")) subdirs += id to "$dir/$name"
+                    continue
+                }
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+                val size = if (c.isNull(3)) 0L else c.getLong(3)
+                val modified = if (c.isNull(4)) 0L else c.getLong(4)
+                onFile(FoundFile(uri, name, mime, size, modified, dir))
+            }
+        }
+        subdirs.forEach { (id, path) -> walk(tree, id, path, onFile) }
+    }
+
+    private fun readSmallText(uri: Uri): String? = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val bytes = input.readNBytesCompat(MAX_SIDECAR_BYTES + 1)
+            if (bytes.size > MAX_SIDECAR_BYTES) null else bytes.decodeToString()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        while (out.size() < limit) {
+            val n = read(buf, 0, minOf(buf.size, limit - out.size()))
+            if (n < 0) break
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun probe(uri: Uri): Probe? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, uri)
+            Probe(
+                durationSec = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let { (it / 1000).toInt() },
+                title = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                height = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull(),
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
+    companion object {
+        private const val PREF_BANNER = "import_banner_dismissed"
+        private const val MAX_SIDECAR_BYTES = 4 shl 20
+
+        /** Picker starts in Movies/Unchuko (Music/Unchuko is a second pick). */
+        fun initialUri(): Uri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:Movies/Unchuko",
+        )
+    }
+}

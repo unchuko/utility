@@ -167,6 +167,7 @@ val appModule = module {
     single { app.unchuko.update.AppMessages() }
     single { app.unchuko.update.YtDlpUpdateNotifier(androidContext(), get(), get()) }
     single { app.unchuko.update.YtDlpCheckScheduler(androidContext()) }
+    single { app.unchuko.library.LibraryImporter(androidContext(), get()) }
     single { UpdateChecker(updateCheckerClient(), BuildConfig.VERSION_NAME) }
     single {
         val context = androidContext()

@@ -38,7 +38,13 @@ class AndroidLibraryFileOps(
 
     override suspend fun deleteFile(item: LibraryItem) = withContext(Dispatchers.IO) {
         val uri = Uri.parse(item.contentUri)
-        if (uri.scheme == "content") {
+        if (uri.scheme == "content" && android.provider.DocumentsContract.isDocumentUri(context, uri)) {
+            // Imported from a picked folder: the documents provider deletes (needs the persisted write grant;
+            // without it this throws SecurityException and the item stays).
+            if (!android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)) {
+                throw java.io.IOException("Document not deleted")
+            }
+        } else if (uri.scheme == "content") {
             // Throws (Recoverable)SecurityException if we no longer own the row, e.g. after a reinstall.
             context.contentResolver.delete(uri, null, null)
         } else {

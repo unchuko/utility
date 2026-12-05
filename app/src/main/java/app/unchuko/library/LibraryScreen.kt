@@ -107,6 +107,7 @@ fun LibraryScreen(
                         }
                     }
                     Text(state.countLine, style = UnchukoTheme.type.footnote, color = UnchukoTheme.colors.label2)
+                    ImportBanner()
                 }
             }
             items(state.items, key = { it.id }) { item ->

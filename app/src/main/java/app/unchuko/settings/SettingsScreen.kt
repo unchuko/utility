@@ -88,6 +88,11 @@ fun SettingsScreen(nav: SettingsNav) {
     val presetCount by remember(presets) { presets.observeAll().map { it.size } }.collectAsStateWithLifecycle(0)
     val siteCount by remember(sites) { sites.observe().map { it.size } }.collectAsStateWithLifecycle(0)
     val hiddenCount by remember(library) { library.observeHidden().map { it.size } }.collectAsStateWithLifecycle(0)
+    val importer = koinInject<app.unchuko.library.LibraryImporter>()
+    val importState by importer.state.collectAsStateWithLifecycle()
+    val importBusy = importState is app.unchuko.library.ImportState.Scanning ||
+        importState is app.unchuko.library.ImportState.Importing
+    val importLauncher = app.unchuko.library.rememberImportLauncher()
     val lastCheck by ytStatus.lastCheck.collectAsStateWithLifecycle()
     val last = lastCheck?.outcome
     var version by remember { mutableStateOf<String?>(null) }
@@ -124,6 +129,13 @@ fun SettingsScreen(nav: SettingsNav) {
             USeparator()
             UListRow("Smart presets", value = presetCount.toString(), icon = UIcons.Sparkles,
                 tileColor = Color(0xFFFF9500), onClick = nav.smartPresets)
+        }
+        UGroup(
+            footer = importState.label
+                ?: "Pick Movies/Unchuko or Music/Unchuko to bring back downloads from before a reinstall.",
+        ) {
+            UListRow("Import existing downloads", icon = UIcons.Download, tileColor = Color(0xFF34C759),
+                onClick = if (importBusy) null else importLauncher)
         }
         UGroup {
             UListRow("Privacy & Security", value = if (lock.isActive) "On" else "Off", icon = UIcons.Lock,
