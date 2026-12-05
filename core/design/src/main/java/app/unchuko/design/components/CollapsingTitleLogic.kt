@@ -49,3 +49,25 @@ fun offerTitleScroll(
     val next = (hiddenPx - deltaY).coerceIn(0f, titleHeightPx)
     return TitleScroll(next, hiddenPx - next)
 }
+
+/**
+ * Whether scrolling up may hide (more of) the title: when the list can scroll, or once hiding has begun. The
+ * second case matters when content overflows by less than the title: hiding the title makes the list area
+ * taller, so the list stops being scrollable part way, and the title must still finish hiding.
+ */
+fun canCollapseTitle(hiddenPx: Float, listCanScrollForward: Boolean): Boolean =
+    listCanScrollForward || hiddenPx > HIDDEN_EPSILON_PX
+
+/**
+ * Whether content ending at [contentEndPx] (null = unknown) would fit in the list area with the title fully
+ * shown, given that [hiddenPx] of title currently gives the list extra height ending at [viewportEndPx]. Only
+ * then may a hidden title come back by itself; content that needs the extra room keeps the title hidden.
+ */
+fun contentFitsWithTitleShown(contentEndPx: Float?, viewportEndPx: Float, hiddenPx: Float): Boolean =
+    contentEndPx != null && contentEndPx <= viewportEndPx - hiddenPx + HIDDEN_EPSILON_PX
+
+/** Width the centered small title may use: clear of the trailing control (plus [gapPx]) on both sides. */
+fun smallTitleMaxWidth(barWidthPx: Int, trailingWidthPx: Int, gapPx: Int): Int {
+    val reserve = if (trailingWidthPx > 0) trailingWidthPx + gapPx else 0
+    return (barWidthPx - 2 * reserve).coerceAtLeast(0)
+}

@@ -1,8 +1,11 @@
 package app.unchuko.design
 
 import app.unchuko.design.components.TitleScroll
+import app.unchuko.design.components.canCollapseTitle
+import app.unchuko.design.components.contentFitsWithTitleShown
 import app.unchuko.design.components.nextSmallTitleVisible
 import app.unchuko.design.components.offerTitleScroll
+import app.unchuko.design.components.smallTitleMaxWidth
 import app.unchuko.design.components.snapTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,5 +89,30 @@ class CollapsingTitleLogicTest {
     @Test
     fun unmeasuredTitleConsumesNothing() {
         assertEquals(TitleScroll(0f, 0f), offerTitleScroll(0f, 0f, -30f, canCollapse = true, isLeftover = false))
+    }
+
+    @Test
+    fun collapseContinuesOnceStartedEvenIfListStopsScrolling() {
+        assertTrue(canCollapseTitle(hiddenPx = 0f, listCanScrollForward = true))
+        assertFalse(canCollapseTitle(hiddenPx = 0f, listCanScrollForward = false))
+        // Small overflow: part way through hiding, the taller list area no longer scrolls.
+        assertTrue(canCollapseTitle(hiddenPx = 30f, listCanScrollForward = false))
+    }
+
+    @Test
+    fun titleComesBackOnlyWhenContentFitsWithItShown() {
+        // Viewport ends at 1000 with the title (100) hidden; shown, the list ends at 900.
+        assertTrue(contentFitsWithTitleShown(contentEndPx = 850f, viewportEndPx = 1000f, hiddenPx = 100f))
+        assertTrue(contentFitsWithTitleShown(contentEndPx = 900f, viewportEndPx = 1000f, hiddenPx = 100f))
+        // Overflows by less than the title: needs the room, stays hidden.
+        assertFalse(contentFitsWithTitleShown(contentEndPx = 950f, viewportEndPx = 1000f, hiddenPx = 100f))
+        assertFalse(contentFitsWithTitleShown(contentEndPx = null, viewportEndPx = 1000f, hiddenPx = 100f))
+    }
+
+    @Test
+    fun smallTitleKeepsClearOfTrailingOnBothSides() {
+        assertEquals(1000 - 2 * (120 + 8), smallTitleMaxWidth(1000, trailingWidthPx = 120, gapPx = 8))
+        assertEquals(1000, smallTitleMaxWidth(1000, trailingWidthPx = 0, gapPx = 8))
+        assertEquals(0, smallTitleMaxWidth(200, trailingWidthPx = 150, gapPx = 8))
     }
 }
