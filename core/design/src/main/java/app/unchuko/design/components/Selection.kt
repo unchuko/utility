@@ -14,8 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.UIcons
@@ -55,6 +56,7 @@ fun USelectionCheck(selected: Boolean, modifier: Modifier = Modifier, size: Dp =
 /** In selection mode an item reads as a checkbox with its selected state; otherwise as a plain button. */
 internal fun Modifier.selectionSemantics(selectionMode: Boolean, selected: Boolean): Modifier =
     if (!selectionMode) this else semantics {
+        // TalkBack reads a checkbox's state from toggleableState ("checked" / "not checked"), not from selected.
         role = Role.Checkbox
-        this.selected = selected
+        toggleableState = ToggleableState(selected)
     }
