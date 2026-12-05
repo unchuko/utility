@@ -8,6 +8,17 @@ import org.junit.Test
 
 class PlayerRouteTest {
     @Test
+    fun rerunAttachesToTheQueueThatMovedOn() {
+        // Opened on V1, the queue now plays V3; recreation re-runs the route with V1.
+        assertEquals(ReopenAction.Reattach, reopenAction(3, ended = false, itemId = 1, rerun = true, queueIds = listOf(1, 2, 3)))
+        // The first open of a tapped video still plays it on its own, even if a queue holds it.
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = false, itemId = 1, rerun = false, queueIds = listOf(1, 2, 3)))
+        // A queue that ended, or one that no longer holds the item, starts again.
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = true, itemId = 1, rerun = true, queueIds = listOf(1, 3)))
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = false, itemId = 1, rerun = true, queueIds = listOf(3)))
+    }
+
+    @Test
     fun videoScreenFollowsItsQueueToTheNextVideoOnly() {
         val a = app.unchuko.library.libraryItem(1, "youtube.com")
         val b = app.unchuko.library.libraryItem(2, "youtube.com")
