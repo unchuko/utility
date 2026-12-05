@@ -61,4 +61,41 @@ class ErrorClassifierTest {
         val stderr = "ERROR: [Instagram] abc: There is no video in this post. Requested content is not available, rate-limit reached or login required. Use --cookies"
         assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(stderr, fetch = true))
     }
+
+    @Test
+    fun classifiesUnavailableFromYoutubeStrings() {
+        listOf(
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is not available",
+            "ERROR: [youtube] 8d3Fz2kQmLs: This video is not available",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video has been removed by the uploader",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is not available in your country",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. The uploader has blocked it in your country",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video contains content from SME, who has blocked it in your country on copyright grounds",
+        ).forEach { stderr ->
+            assertEquals(stderr, DownloadErrorKind.Unavailable, ErrorClassifier.classify(stderr))
+            assertEquals(stderr, DownloadErrorKind.Unavailable, ErrorClassifier.classify(stderr, fetch = true))
+        }
+    }
+
+    @Test
+    fun classifiesPrivateEvenWithSignInHint() {
+        val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Private video. Sign in if you've been granted access to this video. " +
+            "Use --cookies-from-browser or --cookies for the authentication."
+        assertEquals(DownloadErrorKind.Private, ErrorClassifier.classify(stderr))
+    }
+
+    @Test
+    fun unavailableWithSignInHintIsStillUnavailable() {
+        val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This content isn't available. " +
+            "Use --cookies-from-browser or --cookies for the authentication."
+        assertEquals(DownloadErrorKind.Unavailable, ErrorClassifier.classify(stderr))
+    }
+
+    @Test
+    fun youtubeRateLimitIsNotUnavailable() {
+        // YouTube's rate limit is worded like an unavailable video, but it passes.
+        val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This content isn't available, try again later."
+        assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(stderr))
+    }
 }

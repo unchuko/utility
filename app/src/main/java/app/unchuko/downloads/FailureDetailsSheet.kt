@@ -45,7 +45,7 @@ import app.unchuko.engine.siteDisplayName
 
 /** "Tap for details" on a failed download: the friendly explanation, Try again, and the technical text. */
 @Composable
-fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onClose: () -> Unit) {
+fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
     val colors = UnchukoTheme.colors
     val kind = row.errorKind ?: DownloadErrorKind.Unknown
     val site = siteDisplayName(row.loginSite).ifBlank { "This site" }
@@ -71,7 +71,12 @@ fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onClose: () -> Un
                 TechnicalDetails(it)
             }
             Spacer(Modifier.height(Spacing.xxl))
-            UButton("Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth())
+            if (ErrorCopy.canRetry(row.errorKind)) {
+                UButton("Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth())
+            } else {
+                // Removed / private: retrying can't help, so offer clearing it instead.
+                UButton("Remove from Downloads", onClick = onRemove, style = UButtonStyle.Tinted, modifier = Modifier.fillMaxWidth())
+            }
             Spacer(Modifier.height(Spacing.sm))
             UButton("Close", onClick = onClose, style = UButtonStyle.Plain, modifier = Modifier.fillMaxWidth())
         }

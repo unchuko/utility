@@ -342,7 +342,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             DownloadErrorKind.NeedsLogin -> key?.let { k -> { actions.onSignIn(k) } }
             DownloadErrorKind.ExtractorOutdated -> vm::updateAndRetry
             DownloadErrorKind.Network, DownloadErrorKind.Unknown -> vm::retry
-            DownloadErrorKind.NoMedia -> actions.onClose
+            DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.Private -> actions.onClose
             else -> null
         }
         if (primary != null && onPrimary != null) {
@@ -353,8 +353,8 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             UButton("Import cookies file instead", onClick = { actions.onImportCookies(key) }, style = UButtonStyle.Tinted, modifier = full)
             Spacer(Modifier.height(Spacing.sm))
         }
-        // NoMedia's primary is already "Close"; a second dismiss button would be noise.
-        if (kind != DownloadErrorKind.NoMedia) {
+        // These kinds' primary is already "Close"; a second dismiss button would be noise.
+        if (kind != DownloadErrorKind.NoMedia && kind != DownloadErrorKind.Unavailable && kind != DownloadErrorKind.Private) {
             UButton("Not now", onClick = actions.onClose, style = UButtonStyle.Plain, modifier = full)
         }
     }

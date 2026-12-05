@@ -109,6 +109,39 @@ class DownloadsViewModelTest {
         assertEquals(null, vm.detailsId.value)
     }
 
+    @Test
+    fun unavailableRowOpensDetailsAndCanBeRemovedNotRetried() = runTest {
+        val retried = mutableListOf<Long>()
+        val removed = mutableListOf<Long>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun retry(id: Long) {
+                retried += id
+            }
+            override suspend fun cancel(id: Long) {
+                removed += id
+            }
+        }
+        val vm = DownloadsViewModel(
+            tasks = flowOf(listOf(task(9, TaskState.Failed, DownloadErrorKind.Unavailable.name))),
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = actions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        val row = vm.state.value.attention.single()
+        assertEquals(DownloadErrorKind.Unavailable, row.errorKind)
+
+        vm.onRowAction(row)
+        assertEquals(9L, vm.detailsId.value)
+        vm.removeFromDetails(9L)
+
+        assertEquals(emptyList<Long>(), retried)
+        assertEquals(listOf(9L), removed)
+        assertEquals(null, vm.detailsId.value)
+    }
+
     private object NoopActions : DownloadActions {
         override suspend fun pause(id: Long) {}
         override suspend fun resume(id: Long) {}

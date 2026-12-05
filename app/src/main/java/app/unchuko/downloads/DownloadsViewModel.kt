@@ -170,6 +170,12 @@ class DownloadsViewModel(
         actions.retry(id)
     }
 
+    /** "Remove from Downloads" in the details sheet (for failures Retry can't fix). */
+    fun removeFromDetails(id: Long) = launch {
+        _detailsId.value = null
+        actions.cancel(id)
+    }
+
     fun closeDetails() {
         _detailsId.value = null
     }

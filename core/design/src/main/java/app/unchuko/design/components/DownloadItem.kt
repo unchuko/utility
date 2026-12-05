@@ -35,7 +35,9 @@ fun UDownloadItem(
     progress: Float?,
     thumbnail: Any?,
     onAction: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Failed only: false shows an info icon instead of Retry (the failure can't be fixed by retrying). */
+    retryable: Boolean = true,
 ) {
     val colors = UnchukoTheme.colors
 
@@ -103,7 +105,7 @@ fun UDownloadItem(
             ItemState.Downloading -> UIcons.Pause to colors.label
             ItemState.Paused, ItemState.Queued -> UIcons.Play to colors.label
             ItemState.Done -> UIcons.Check to colors.success
-            ItemState.Failed -> UIcons.Retry to colors.danger
+            ItemState.Failed -> if (retryable) UIcons.Retry to colors.danger else UIcons.Info to colors.label2
         }
 
         Icon(

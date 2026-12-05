@@ -9,6 +9,10 @@ enum class DownloadErrorKind {
     NoSpace,
     /** The link has no video or audio (e.g. an Instagram photo post). Fetch only. */
     NoMedia,
+    /** Removed, blocked in this region, or taken down by the site. Retrying won't help. */
+    Unavailable,
+    /** The video is private. Retrying won't help. */
+    Private,
     Unknown
 }
 
@@ -27,11 +31,19 @@ object ErrorClassifier {
             return DownloadErrorKind.NoSpace
         }
 
-        // 2. NeedsLogin
+        // 2. Private / Unavailable: before NeedsLogin, because yt-dlp appends "Sign in…" / "--cookies" hints
+        // to these. YouTube's rate limit reads "This content isn't available, try again later": not final.
+        if (lowerStderr.contains("private video")) {
+            return DownloadErrorKind.Private
+        }
+        if (UNAVAILABLE.any { lowerStderr.contains(it) } && !lowerStderr.contains("try again later")) {
+            return DownloadErrorKind.Unavailable
+        }
+
+        // 3. NeedsLogin
         if (lowerStderr.contains("sign in to confirm") ||
             lowerStderr.contains("login required") ||
             lowerStderr.contains("--cookies") ||
-            lowerStderr.contains("private video") ||
             lowerStderr.contains("this content isn't available") ||
             lowerStderr.contains("rate-limit reached or login required")) {
             return DownloadErrorKind.NeedsLogin
@@ -72,6 +84,15 @@ object ErrorClassifier {
         // 8. Unknown
         return DownloadErrorKind.Unknown
     }
+
+    private val UNAVAILABLE = listOf(
+        "video unavailable",
+        "this video is not available",
+        "this video has been removed",
+        "is not available in your country",
+        "blocked it in your country",
+        "on copyright grounds",
+    )
 
     private val NO_MEDIA = listOf(
         "there is no video in this post",

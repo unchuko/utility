@@ -129,6 +129,7 @@ fun DownloadsScreen(
         FailureDetailsSheet(
             row,
             onRetry = { vm.retryFromDetails(row.id) },
+            onRemove = { vm.removeFromDetails(row.id) },
             onClose = vm::closeDetails,
         )
     }
@@ -168,6 +169,7 @@ private fun Section(
                     state = row.state,
                     progress = row.progress,
                     thumbnail = row.thumbnail,
+                    retryable = app.unchuko.download.ErrorCopy.canRetry(row.errorKind),
                     onAction = { vm.onRowAction(row) },
                     modifier = Modifier.weight(1f),
                 )
