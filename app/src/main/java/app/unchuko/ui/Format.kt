@@ -27,4 +27,8 @@ fun shortUrl(url: String, max: Int = 40): String {
 fun LibraryItem.cardMeta(): String = listOf(formatLabel, displaySize(sizeBytes)).filter { it.isNotBlank() }
     .joinToString(" · ")
 
+/** List-row subtitle: "Uploader · 3:05"; either part left out when unknown. */
+fun LibraryItem.rowSubtitle(): String = listOf(uploader.orEmpty(), formatDuration(durationSec))
+    .filter { it.isNotBlank() }.joinToString(" · ")
+
 fun LibraryItem.sourceLabel(): String = siteDisplayName(site)
