@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.unchuko.R
 import app.unchuko.data.settings.ThemeSettings
 import app.unchuko.design.Accent
 import app.unchuko.design.AccentPreset
@@ -19,21 +20,32 @@ import kotlinx.coroutines.launch
 
 /** Launcher icons; each is an `<activity-alias>` of MainActivity, exactly one enabled. */
 enum class AppIcon(val key: String, val label: String, val alias: String) {
-    Default("default", "Default", "app.unchuko.LauncherDefault"),
+    Light("light", "Light", "app.unchuko.LauncherDefault"),
     Mono("mono", "Mono", "app.unchuko.LauncherMono"),
-    Light("light", "Light", "app.unchuko.LauncherLight"),
     Sunset("sunset", "Sunset", "app.unchuko.LauncherSunset");
 
     companion object {
-        fun fromKey(key: String?): AppIcon = entries.firstOrNull { it.key == key } ?: Default
+        // Unknown keys, including the removed "default" icon, fall back to Light (the manifest-enabled launcher).
+        fun fromKey(key: String?): AppIcon = entries.firstOrNull { it.key == key } ?: Light
     }
 }
+
+/** Splash theme showing this icon (values-v31/themes.xml); MainActivity passes it to setSplashScreenTheme. */
+val AppIcon.splashTheme: Int
+    get() = when (this) {
+        AppIcon.Light -> R.style.Theme_Unchuko_Starting
+        AppIcon.Mono -> R.style.Theme_Unchuko_Starting_Mono
+        AppIcon.Sunset -> R.style.Theme_Unchuko_Starting_Sunset
+    }
 
 fun interface AppIconSwitcher {
     fun apply(icon: AppIcon)
 }
 
-/** Enables [AppIcon.alias] first (so a launcher entry always exists), then disables the others. */
+/** Old launcher aliases no AppIcon uses any more; still in the manifest (see the note there), always switched off. */
+val LEGACY_LAUNCHER_ALIASES = listOf("app.unchuko.LauncherLight")
+
+/** Enables [AppIcon.alias] first (so a launcher entry always exists), then disables the others and the legacy ones. */
 class PackageManagerIconSwitcher(private val context: Context) : AppIconSwitcher {
     override fun apply(icon: AppIcon) {
         val pm = context.packageManager
@@ -41,7 +53,8 @@ class PackageManagerIconSwitcher(private val context: Context) : AppIconSwitcher
             ComponentName(context.packageName, alias), state, PackageManager.DONT_KILL_APP,
         )
         set(icon.alias, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-        AppIcon.entries.filter { it != icon }.forEach { set(it.alias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        (AppIcon.entries.filter { it != icon }.map { it.alias } + LEGACY_LAUNCHER_ALIASES)
+            .forEach { set(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
     }
 }
 

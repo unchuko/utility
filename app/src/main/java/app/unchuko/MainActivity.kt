@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import app.unchuko.onboarding.WelcomeScreen
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.unchuko.appearance.AppIcon
+import app.unchuko.appearance.splashTheme
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.settings.SettingsStore
@@ -63,6 +66,7 @@ class MainActivity : FragmentActivity() {
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         val onboardedState = settings.downloads.map { it.onboarded }.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         splash.setKeepOnScreenCondition { !shellReady(themeState.value, onboardedState.value) }
+        syncSplashIcon()
         // On recreation the route was already opened; the restored back stack has it.
         if (savedInstanceState == null) pendingRoute = parseExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
         setContent {
@@ -132,6 +136,16 @@ class MainActivity : FragmentActivity() {
     }
 
     /** API 31+: keep the window's auto-enter flag + aspect in sync with the video screen. */
+    /** API 33+: the next launch's system splash shows the chosen app icon (kept in sync as it changes). */
+    private fun syncSplashIcon() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        lifecycleScope.launch {
+            settings.theme.map { AppIcon.fromKey(it.appIcon) }.distinctUntilChanged().collect { icon ->
+                splashScreen.setSplashScreenTheme(icon.splashTheme)
+            }
+        }
+    }
+
     private fun syncAutoPip() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         lifecycleScope.launch {

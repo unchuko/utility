@@ -6,12 +6,15 @@
 
     <!-- Launch theme: splash (installSplashScreen) until the saved theme has loaded, then Theme.Unchuko.Main.
          API 26–30 (androidx compat splash): needs a fixed icon, so it shows the glyph, not the chosen app icon.
-         API 31+: see values-v31, where the system draws the launching alias's (= the chosen) icon. -->
+         API 31+: see values-v31 (explicit icon per app icon; API 33+ picks the chosen one). -->
     <style name="Theme.Unchuko.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_bg</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_glyph</item>
         <item name="postSplashScreenTheme">@style/Theme.Unchuko.Main</item>
     </style>
+    <!-- Per-icon splash themes; they only differ on API 31+ (values-v31). -->
+    <style name="Theme.Unchuko.Starting.Mono" />
+    <style name="Theme.Unchuko.Starting.Sunset" />
 
     <!-- Share sheet: draws over the app the link was shared from. The scrim is drawn by the sheet. -->
     <style name="Theme.Unchuko.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar">

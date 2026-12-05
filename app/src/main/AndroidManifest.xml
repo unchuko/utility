@@ -20,7 +20,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_light"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.DarkActionBar">
         <activity
@@ -32,12 +32,16 @@
             android:theme="@style/Theme.Unchuko.Starting" />
 
         <!-- Launcher entries, one per app icon (Appearance → App icon). Exactly one is enabled at a time;
-             AppIconSwitcher flips them with PackageManager.setComponentEnabledSetting(DONT_KILL_APP). -->
+             AppIconSwitcher flips them with PackageManager.setComponentEnabledSetting(DONT_KILL_APP).
+             Alias names are permanent: the enabled/disabled state of each is stored per name, so removing or
+             renaming one can leave an upgraded install with no launcher entry at all.
+             .LauncherDefault = the Light icon (the old "Default" icon was dropped; its alias now shows Light).
+             .LauncherLight = legacy Light alias, kept only so installs that picked Light keep a launcher entry. -->
         <activity-alias
             android:name=".LauncherDefault"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_light"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

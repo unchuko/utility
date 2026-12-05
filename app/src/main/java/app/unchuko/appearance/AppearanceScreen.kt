@@ -1,5 +1,6 @@
 package app.unchuko.appearance
 
+import app.unchuko.ui.AppIconTile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -310,12 +311,6 @@ private fun CustomAccentSheet(vm: AppearanceViewModel, current: Accent, onDismis
     }
 }
 
-private val ICON_BACKGROUNDS = mapOf(
-    AppIcon.Default to Brush.linearGradient(listOf(Color(0xFF5856D6), Color(0xFFE8457A))),
-    AppIcon.Mono to SolidColor(Color(0xFF1C1C1E)),
-    AppIcon.Light to SolidColor(Color.White),
-    AppIcon.Sunset to Brush.linearGradient(listOf(Color(0xFFFF9500), Color(0xFFFF2D55))),
-)
 
 @Composable
 private fun AppIconSheet(current: AppIcon, onSelect: (AppIcon) -> Unit, onDismiss: () -> Unit) {
@@ -328,14 +323,7 @@ private fun AppIconSheet(current: AppIcon, onSelect: (AppIcon) -> Unit, onDismis
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Box(
-                        Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(ICON_BACKGROUNDS.getValue(icon))
-                            .then(if (icon == AppIcon.Light) Modifier.border(0.5.dp, UnchukoTheme.colors.separator, RoundedCornerShape(10.dp)) else Modifier),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(UIcons.Download, contentDescription = null,
-                            tint = if (icon == AppIcon.Light) Color(0xFF5856D6) else Color.White, modifier = Modifier.size(20.dp))
-                    }
+                    AppIconTile(40.dp, icon = icon)
                     Text(icon.label, style = UnchukoTheme.type.body, color = UnchukoTheme.colors.label, modifier = Modifier.weight(1f))
                     if (icon == current) {
                         Icon(UIcons.Check, contentDescription = "Selected", tint = UnchukoTheme.colors.accent, modifier = Modifier.size(18.dp))

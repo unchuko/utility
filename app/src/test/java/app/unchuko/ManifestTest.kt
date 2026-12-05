@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import app.unchuko.appearance.AppIcon
 import app.unchuko.appearance.PackageManagerIconSwitcher
 import androidx.test.core.app.ApplicationProvider
@@ -55,10 +56,41 @@ class ManifestTest {
             .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
             .map { it.activityInfo.name }
 
-        assertEquals(listOf(AppIcon.Default.alias), launchers())
+        assertEquals(listOf(AppIcon.Light.alias), launchers())
         PackageManagerIconSwitcher(context).apply(AppIcon.Sunset)
         assertEquals(listOf(AppIcon.Sunset.alias), launchers())
-        PackageManagerIconSwitcher(context).apply(AppIcon.Default)
-        assertEquals(listOf(AppIcon.Default.alias), launchers())
+        PackageManagerIconSwitcher(context).apply(AppIcon.Light)
+        assertEquals(listOf(AppIcon.Light.alias), launchers())
+    }
+
+    /** Every launcher alias that ever shipped must stay in the manifest: its enabled state is stored per name. */
+    @Test
+    fun everShippedLauncherAliasesStillExist() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val shipped = listOf("LauncherDefault", "LauncherMono", "LauncherLight", "LauncherSunset")
+        shipped.forEach { name ->
+            context.packageManager.getActivityInfo(android.content.ComponentName(context.packageName, "app.unchuko.$name"), PackageManager.MATCH_DISABLED_COMPONENTS)
+        }
+    }
+
+    /** An install that had picked the old Light alias (Default switched off) still has a launcher entry. */
+    @Test
+    fun legacyLightPickStillLaunches() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+        fun set(alias: String, state: Int) =
+            pm.setComponentEnabledSetting(android.content.ComponentName(context.packageName, alias), state, PackageManager.DONT_KILL_APP)
+        set("app.unchuko.LauncherLight", PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+        set("app.unchuko.LauncherDefault", PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+        fun launchers() = pm
+            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
+            .map { it.activityInfo.name }
+        assertEquals(listOf("app.unchuko.LauncherLight"), launchers())
+
+        // Picking any icon switches the legacy alias off, leaving exactly the chosen one.
+        PackageManagerIconSwitcher(context).apply(AppIcon.Mono)
+        assertEquals(listOf(AppIcon.Mono.alias), launchers())
+        PackageManagerIconSwitcher(context).apply(AppIcon.Light)
+        assertEquals(listOf(AppIcon.Light.alias), launchers())
     }
 }

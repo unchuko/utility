@@ -51,7 +51,7 @@ class SettingsStore internal constructor(
             accent = parseAccent(prefs[KEY_THEME_ACCENT]),
             tintFromArtwork = prefs[KEY_THEME_TINT_ARTWORK] ?: true,
             highContrast = prefs[KEY_THEME_HIGH_CONTRAST] ?: false,
-            appIcon = prefs[KEY_THEME_APP_ICON] ?: "default"
+            appIcon = prefs[KEY_THEME_APP_ICON] ?: "light"
         )
     }
 
@@ -87,7 +87,7 @@ class SettingsStore internal constructor(
                 accent = parseAccent(prefs[KEY_THEME_ACCENT]),
                 tintFromArtwork = prefs[KEY_THEME_TINT_ARTWORK] ?: true,
                 highContrast = prefs[KEY_THEME_HIGH_CONTRAST] ?: false,
-                appIcon = prefs[KEY_THEME_APP_ICON] ?: "default"
+                appIcon = prefs[KEY_THEME_APP_ICON] ?: "light"
             )
             val updated = transform(current)
             prefs[KEY_THEME_MODE] = updated.mode.name

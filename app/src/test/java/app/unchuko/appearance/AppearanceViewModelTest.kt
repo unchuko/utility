@@ -88,6 +88,7 @@ class AppearanceViewModelTest {
         vm.selectIcon(AppIcon.Sunset)
         assertEquals(listOf(AppIcon.Sunset), appliedIcons)
         assertEquals("sunset", store.value.appIcon)
-        assertEquals(AppIcon.Default, AppIcon.fromKey("unknown"))
+        assertEquals(AppIcon.Light, AppIcon.fromKey("unknown"))
+        assertEquals(AppIcon.Light, AppIcon.fromKey("default"))
     }
 }

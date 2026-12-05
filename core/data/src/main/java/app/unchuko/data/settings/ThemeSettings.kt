@@ -9,5 +9,5 @@ data class ThemeSettings(
     val accent: Accent = Accent.Preset(AccentPreset.Iris),
     val tintFromArtwork: Boolean = true,
     val highContrast: Boolean = false,
-    val appIcon: String = "default"
+    val appIcon: String = "light"
 )
