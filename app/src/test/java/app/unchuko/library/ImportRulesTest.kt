@@ -185,4 +185,86 @@ class ImportRulesTest {
         assertEquals("Imported 1 item", ImportState.Finished(1, 0, 0).label)
         assertNull(ImportState.Idle.label)
     }
+
+    @Test
+    fun updatedLabels() {
+        assertEquals("Imported 3 items · Updated 14", ImportState.Finished(3, 0, 0, updated = 14).label)
+        assertEquals("Updated 14 items", ImportState.Finished(0, 0, 0, updated = 14).label)
+        assertEquals("Updated 1 item · 2 already in Library", ImportState.Finished(0, 2, 0, updated = 1).label)
+        assertEquals("Updated 2 items. Also import Music/Unchuko",
+            ImportState.Finished(0, 0, 0, "Also import Music/Unchuko", updated = 2).label)
+        assertEquals("Imported 12 of 40 · Updated 5", ImportState.Importing(12, 40, updated = 5).label)
+    }
+
+    private fun row(
+        site: String = ImportRules.IMPORTED_SITE,
+        thumb: String? = null,
+        uri: String = "content://t/Clip [abc].mp4",
+        sourceUrl: String = "",
+        hidden: Boolean = false,
+    ) = LibraryItem(id = 7, sourceUrl = sourceUrl, mediaId = "abc", title = "Clip", uploader = null, site = site,
+        kind = MediaKind.Video, contentUri = uri, thumbnailUri = thumb, durationSec = 10, sizeBytes = 100,
+        formatLabel = "MP4", addedAt = 5, isHidden = hidden, resumePositionMs = 1234)
+
+    @Test
+    fun needsEnrichment() {
+        val f = file("Clip [abc].mp4", 100)
+        // Old import without a site label: enrich, with or without a thumbnail.
+        assertTrue(ImportRules.needsEnrichment(row(), f))
+        assertTrue(ImportRules.needsEnrichment(row(thumb = "file:///x.jpg"), f))
+        // Import that got its site but no thumbnail (same document): enrich.
+        assertTrue(ImportRules.needsEnrichment(row(site = "youtube.com", sourceUrl = "https://youtu.be/abc"), f))
+        // Already complete: leave it.
+        assertFalse(ImportRules.needsEnrichment(row(site = "youtube.com", thumb = "https://i.ytimg.com/x.jpg"), f))
+        // In-app download (MediaStore uri, real site) matched by dedupe key: never touched, even without a thumbnail.
+        assertFalse(ImportRules.needsEnrichment(row(site = "youtube.com", uri = "content://media/1",
+            sourceUrl = "https://youtu.be/abc"), f))
+        // Hidden imports are enriched too (their artwork is masked when shown).
+        assertTrue(ImportRules.needsEnrichment(row(hidden = true, uri = "/data/hidden/Clip.mp4"), f))
+    }
+
+    @Test
+    fun enrichedKeepsIdentityAndState() {
+        val old = row()
+        val fresh = ImportRules.toLibraryItem(file("Clip [abc].mp4", 100, uri = "content://t2/Clip [abc].mp4"), null,
+            Probe(durationSec = 11, artist = "Chan"), "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+            EmbeddedTags(sourceUrl = "https://www.youtube.com/watch?v=abcdefghijk"))!!
+        val e = ImportRules.enriched(old, fresh)
+        assertEquals(7L, e.id)
+        assertEquals(old.contentUri, e.contentUri)
+        assertEquals(5L, e.addedAt)
+        assertEquals(1234L, e.resumePositionMs)
+        assertEquals(false, e.isHidden)
+        assertEquals("abc", e.mediaId)
+        assertEquals(100L, e.sizeBytes)
+        assertEquals("youtube.com", e.site)
+        assertEquals("https://www.youtube.com/watch?v=abcdefghijk", e.sourceUrl)
+        assertEquals("Chan", e.uploader)
+        assertEquals("https://i.ytimg.com/vi/abc/hqdefault.jpg", e.thumbnailUri)
+        assertEquals(10, e.durationSec) // only missing fields are filled
+        assertTrue(ImportRules.enriched(row(hidden = true), fresh).isHidden)
+    }
+
+    @Test
+    fun enrichedKeepsAnExistingThumbnail() {
+        val fresh = ImportRules.toLibraryItem(file("Clip [abc].mp4", 100), null, null, "https://i.ytimg.com/new.jpg")!!
+        assertEquals("file:///p.jpg", ImportRules.enriched(row(thumb = "file:///p.jpg"), fresh).thumbnailUri)
+    }
+
+    @Test
+    fun enrichedNeverLosesWhatTheRowHad() {
+        val old = row(site = "vimeo.com", thumb = "file:///p.jpg", sourceUrl = "https://vimeo.com/1").copy(uploader = "U")
+        val bare = ImportRules.toLibraryItem(file("Clip [abc].mp4", 100), null, null)!!
+        assertEquals(old, ImportRules.enriched(old, bare))
+    }
+
+    @Test
+    fun findExistingPrefersUriThenKey() {
+        val byUri = row(uri = "content://t/Clip [abc].mp4")
+        val byKey = row(uri = "content://media/9").copy(id = 9)
+        val f = file("Clip [abc].mp4", 100)
+        assertEquals(byUri, ImportRules.findExisting(f, mapOf(byUri.contentUri to byUri), mapOf("abc|100" to byKey)))
+        assertEquals(byKey, ImportRules.findExisting(f, emptyMap(), mapOf("abc|100" to byKey)))
+        assertNull(ImportRules.findExisting(file("Other.mp4", 3), emptyMap(), mapOf("abc|100" to byKey)))
+    }
 }

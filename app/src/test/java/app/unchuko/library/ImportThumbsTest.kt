@@ -100,6 +100,15 @@ class ImportThumbsTest {
     }
 
     @Test
+    fun existingPosterIsReused() {
+        val dir = ImportThumbs.thumbsDir(tmp.root)
+        assertNull(ImportThumbs.existingPoster(dir, "content://t/a.mp4"))
+        val poster = File(dir.apply { mkdirs() }, ImportThumbs.posterFileName("content://t/a.mp4")).apply { writeText("x") }
+        assertEquals(ImportThumbs.posterUri(poster), ImportThumbs.existingPoster(dir, "content://t/a.mp4"))
+        assertNull(ImportThumbs.existingPoster(dir, "content://t/b.mp4"))
+    }
+
+    @Test
     fun ownedPosterOnlyUnderThumbsDir() {
         val dir = ImportThumbs.thumbsDir(tmp.root).apply { mkdirs() }
         val poster = File(dir, "abc.jpg")

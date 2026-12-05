@@ -48,6 +48,10 @@ object ImportThumbs {
     /** The stored thumbnail value for a poster file (a file:// URI; Coil and Media3 both read it). */
     fun posterUri(file: File): String = "file://" + file.absolutePath
 
+    /** The poster an earlier run already made for [documentUri] (non-empty file in [thumbsDir]); else null. */
+    fun existingPoster(thumbsDir: File, documentUri: String): String? =
+        File(thumbsDir, posterFileName(documentUri)).takeIf { it.isFile && it.length() > 0 }?.let(::posterUri)
+
     /** The poster file behind [thumbnailUri] if it is one we generated (lives under [thumbsDir]); else null. */
     fun ownedPoster(thumbnailUri: String?, thumbsDir: File): File? {
         val path = when {

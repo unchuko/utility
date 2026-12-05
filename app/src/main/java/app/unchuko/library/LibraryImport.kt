@@ -100,6 +100,30 @@ object ImportRules {
 
     fun existingKeys(items: List<LibraryItem>): Set<String> = items.mapTo(HashSet()) { dedupeKey(it.mediaId, it.sizeBytes) }
 
+    /** The library row [file] already is: same document first, else same dedupe key; null when it's new. */
+    fun findExisting(file: FoundFile, byUri: Map<String, LibraryItem>, byKey: Map<String, LibraryItem>): LibraryItem? =
+        byUri[file.uri] ?: byKey[dedupeKey(mediaIdFromFileName(file.name) ?: file.name, file.sizeBytes)]
+
+    /**
+     * An earlier import that a re-import should fill in: still labelled [IMPORTED_SITE], or the very same
+     * document with no thumbnail. In-app downloads always have a real site and a MediaStore uri (never the
+     * picked document's), so they are never touched; neither are rows that already have a site and thumbnail.
+     */
+    fun needsEnrichment(row: LibraryItem, file: FoundFile): Boolean =
+        row.site == IMPORTED_SITE || (row.thumbnailUri.isNullOrBlank() && row.contentUri == file.uri)
+
+    /**
+     * [row] with what a fresh read of its file ([fresh], from [toLibraryItem]) adds: source URL, site, and only
+     * the uploader / duration / thumbnail it lacks. Id, document, identity, added date, position and hidden stay.
+     */
+    fun enriched(row: LibraryItem, fresh: LibraryItem): LibraryItem = row.copy(
+        sourceUrl = fresh.sourceUrl.ifEmpty { row.sourceUrl },
+        site = if (fresh.site != IMPORTED_SITE) fresh.site else row.site,
+        uploader = row.uploader ?: fresh.uploader,
+        durationSec = row.durationSec ?: fresh.durationSec,
+        thumbnailUri = row.thumbnailUri?.takeIf { it.isNotBlank() } ?: fresh.thumbnailUri,
+    )
+
     fun parseSidecar(text: String): SidecarInfo? = try {
         val o = json.parseToJsonElement(text).jsonObject
         SidecarInfo(
@@ -215,13 +239,15 @@ object ImportRules {
 sealed interface ImportState {
     data object Idle : ImportState
     data class Scanning(val found: Int) : ImportState
-    data class Importing(val done: Int, val total: Int) : ImportState
+    data class Importing(val done: Int, val total: Int, val updated: Int = 0) : ImportState
     data class Finished(
         val imported: Int,
         val alreadyThere: Int,
         val failed: Int,
         /** "Also import Music/Unchuko" after a Movies pick (and vice versa); null otherwise. */
         val hint: String? = null,
+        /** Earlier imports filled in with a site / thumbnail they were missing. */
+        val updated: Int = 0,
     ) : ImportState
     /** The folder couldn't be opened or listed (e.g. the grant was refused). */
     data object Failed : ImportState
@@ -231,9 +257,15 @@ sealed interface ImportState {
         get() = when (this) {
             Idle -> null
             is Scanning -> "Looking for files… $found found"
-            is Importing -> "Imported $done of $total"
+            is Importing -> "Imported $done of $total" + if (updated > 0) " · Updated $updated" else ""
             is Finished -> buildString {
-                append(if (imported == 1) "Imported 1 item" else "Imported $imported items")
+                when {
+                    imported == 0 && updated > 0 -> append(if (updated == 1) "Updated 1 item" else "Updated $updated items")
+                    else -> {
+                        append(if (imported == 1) "Imported 1 item" else "Imported $imported items")
+                        if (updated > 0) append(" · Updated $updated")
+                    }
+                }
                 if (alreadyThere > 0) append(" · $alreadyThere already in Library")
                 if (failed > 0) append(" · $failed couldn't be read")
                 if (hint != null) append(". $hint")
@@ -309,35 +341,58 @@ class LibraryImporter(
             }
         }
 
-        val existing = dao.observeVisible(null, null, null).first() + dao.observeHidden().first()
-        val keys = ImportRules.existingKeys(existing).toMutableSet()
-        val uris = existing.mapTo(HashSet()) { it.contentUri }
+        // Hidden first so a visible row wins when both share a dedupe key.
+        val existing = dao.observeHidden().first() + dao.observeVisible(null, null, null).first()
+        val known = Known(
+            byUri = existing.associateByTo(HashMap()) { it.contentUri },
+            byKey = existing.associateByTo(HashMap()) { ImportRules.dedupeKey(it.mediaId, it.sizeBytes) },
+        )
         var imported = 0
+        var updated = 0
         var already = 0
         var failed = 0
         val tagReader = RunTagReader { readEmbeddedTags(context, Uri.parse(it)) }
         media.forEachIndexed { i, f ->
-            when (importOne(f, sidecars, images, subtitles, keys, uris, tagReader)) {
-                1 -> imported++
-                0 -> already++
+            when (importOne(f, sidecars, images, subtitles, known, tagReader)) {
+                IMPORTED -> imported++
+                UPDATED -> updated++
+                ALREADY -> already++
                 else -> failed++
             }
-            _state.value = ImportState.Importing(i + 1, media.size)
+            _state.value = ImportState.Importing(i + 1, media.size, updated)
         }
-        return ImportState.Finished(imported, already, failed, ImportRules.otherFolderHint(treeDocId))
+        return ImportState.Finished(imported, already, failed, ImportRules.otherFolderHint(treeDocId), updated)
     }
 
-    /** 1 = imported, 0 = already in Library, -1 = couldn't be read / stored. */
+    /** Library rows by document and by dedupe key, plus the rows this run already inserted or filled in. */
+    private class Known(
+        val byUri: MutableMap<String, LibraryItem>,
+        val byKey: MutableMap<String, LibraryItem>,
+        val touched: MutableSet<Long> = HashSet(),
+    ) {
+        fun put(item: LibraryItem) {
+            byUri[item.contentUri] = item
+            byKey[ImportRules.dedupeKey(item.mediaId, item.sizeBytes)] = item
+            touched += item.id
+        }
+    }
+
+    /**
+     * [IMPORTED], [UPDATED] (an earlier import filled in, see [ImportRules.needsEnrichment]), [ALREADY], or
+     * [FAILED] (couldn't be read / stored).
+     */
     private suspend fun importOne(
         f: FoundFile,
         sidecars: Map<String, String>,
         images: Map<String, String>,
         subtitles: Map<String, List<FoundFile>>,
-        keys: MutableSet<String>,
-        uris: MutableSet<String>,
+        known: Known,
         tagReader: RunTagReader,
     ): Int {
-        if (ImportRules.isDuplicate(f, keys, uris)) return 0
+        val row = ImportRules.findExisting(f, known.byUri, known.byKey)
+        if (row != null && (row.id in known.touched || !ImportRules.needsEnrichment(row, f))) return ALREADY
+        // An earlier import keeps the thumbnail it has; only a missing one is looked for (no poster churn).
+        val wantThumb = row == null || row.thumbnailUri.isNullOrBlank()
         val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
             ?.let { readSmallText(Uri.parse(it)) }
             ?.let(ImportRules::parseSidecar)
@@ -349,12 +404,14 @@ class LibraryImporter(
         val audio = ImportRules.kindOf(f.mime, f.name) == MediaKind.Audio
         val item = withRetriever(uri) { r ->
             val probe = r?.let(::probe)
-            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling, derived, audio) {
-                r?.let { makePoster(it, f.uri, coverOnly = audio) }
+            val thumbnail = if (!wantThumb) null else ImportThumbs.choose(sidecar?.thumbnail, sibling, derived, audio) {
+                ImportThumbs.existingPoster(ImportThumbs.thumbsDir(context.filesDir), f.uri)
+                    ?: r?.let { makePoster(it, f.uri, coverOnly = audio) }
             }
             ImportRules.toLibraryItem(f, sidecar, probe, thumbnail, tags)
         }
-        if (item == null) return -1
+        if (row != null) return enrich(row, item, known)
+        if (item == null) return FAILED
         val id = try {
             dao.insert(item)
         } catch (e: CancellationException) {
@@ -362,16 +419,37 @@ class LibraryImporter(
             throw e
         } catch (_: Exception) {
             dropPoster(item.thumbnailUri)
-            return -1
+            return FAILED
         }
-        keys += ImportRules.dedupeKey(item.mediaId, item.sizeBytes)
-        uris += item.contentUri
+        known.put(item.copy(id = id))
         // Sibling "<base>.<lang>.vtt" files become the item's subtitles (cheap: only when present).
         subtitles[f.dir].orEmpty().forEach { vtt ->
             val lang = ImportRules.subtitleLang(f.name, vtt.name) ?: return@forEach
             readSmallText(Uri.parse(vtt.uri))?.let { text -> runCatching { subtitleStore?.importVtt(id, lang, text) } }
         }
-        return 1
+        return IMPORTED
+    }
+
+    /** Updates [row] in place with what [fresh] adds; [ALREADY] when the file had nothing new (or can't be read). */
+    private suspend fun enrich(row: LibraryItem, fresh: LibraryItem?, known: Known): Int {
+        val updated = fresh?.let { ImportRules.enriched(row, it) }
+        if (updated == null || updated == row) {
+            if (fresh?.thumbnailUri != row.thumbnailUri) dropPoster(fresh?.thumbnailUri)
+            known.touched += row.id
+            return ALREADY
+        }
+        val newPoster = updated.thumbnailUri.takeIf { it != row.thumbnailUri }
+        try {
+            dao.update(updated)
+        } catch (e: CancellationException) {
+            dropPoster(newPoster)
+            throw e
+        } catch (_: Exception) {
+            dropPoster(newPoster)
+            return FAILED
+        }
+        known.put(updated)
+        return UPDATED
     }
 
     private fun walk(tree: Uri, docId: String, dir: String, onFile: (FoundFile) -> Unit) {
@@ -511,6 +589,10 @@ class LibraryImporter(
     companion object {
         private const val PREF_BANNER = "import_banner_dismissed"
         private const val MAX_SIDECAR_BYTES = 4 shl 20
+        private const val IMPORTED = 1
+        private const val UPDATED = 2
+        private const val ALREADY = 0
+        private const val FAILED = -1
 
         /** Picker starts in Movies/Unchuko (Music/Unchuko is a second pick). */
         fun initialUri(): Uri = DocumentsContract.buildDocumentUri(
