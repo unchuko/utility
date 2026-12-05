@@ -25,6 +25,34 @@ interface LibraryDao {
     @Update
     suspend fun update(item: LibraryItem)
 
+    /**
+     * Fills in an earlier import in place, touching only the enrichment columns: a non-empty [sourceUrl] and a
+     * [site] other than [placeholderSite] replace the row's, uploader / duration / thumbnail are set only where
+     * the row has none. Only while the row is still that visible import at [contentUri] and still needs it
+     * (placeholder site or no thumbnail), so a hide, unhide, delete or position save made meanwhile is kept.
+     * Returns the number of rows changed (0 = the row moved on; nothing written).
+     */
+    @Query(
+        """UPDATE library_items SET
+            sourceUrl = CASE WHEN :sourceUrl = '' THEN sourceUrl ELSE :sourceUrl END,
+            site = CASE WHEN :site = :placeholderSite THEN site ELSE :site END,
+            uploader = COALESCE(uploader, :uploader),
+            durationSec = COALESCE(durationSec, :durationSec),
+            thumbnailUri = CASE WHEN thumbnailUri IS NULL OR thumbnailUri = '' THEN :thumbnailUri ELSE thumbnailUri END
+        WHERE id = :id AND isHidden = 0 AND contentUri = :contentUri
+            AND (site = :placeholderSite OR thumbnailUri IS NULL OR thumbnailUri = '')"""
+    )
+    suspend fun fillInImport(
+        id: Long,
+        contentUri: String,
+        placeholderSite: String,
+        sourceUrl: String,
+        site: String,
+        uploader: String?,
+        durationSec: Int?,
+        thumbnailUri: String?,
+    ): Int
+
     @Query("UPDATE library_items SET isHidden = :hidden WHERE id = :id")
     suspend fun setHidden(id: Long, hidden: Boolean)
 

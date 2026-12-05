@@ -180,7 +180,7 @@ class ImportRulesTest {
 
     @Test
     fun progressAndSummaryLabels() {
-        assertEquals("Imported 12 of 40", ImportState.Importing(12, 40).label)
+        assertEquals("Checked 12 of 40", ImportState.Importing(12, 40).label)
         assertEquals("Imported 3 items · 2 already in Library · 1 couldn't be read", ImportState.Finished(3, 2, 1).label)
         assertEquals("Imported 1 item", ImportState.Finished(1, 0, 0).label)
         assertNull(ImportState.Idle.label)
@@ -193,7 +193,10 @@ class ImportRulesTest {
         assertEquals("Updated 1 item · 2 already in Library", ImportState.Finished(0, 2, 0, updated = 1).label)
         assertEquals("Updated 2 items. Also import Music/Unchuko",
             ImportState.Finished(0, 0, 0, "Also import Music/Unchuko", updated = 2).label)
-        assertEquals("Imported 12 of 40 · Updated 5", ImportState.Importing(12, 40, updated = 5).label)
+        // Progress counts files checked; imports and updates are shown separately, only once there are any.
+        assertEquals("Checked 12 of 40 · Updated 5", ImportState.Importing(12, 40, updated = 5).label)
+        assertEquals("Checked 12 of 40 · Imported 3 · Updated 5", ImportState.Importing(12, 40, 3, 5).label)
+        assertEquals("Checked 12 of 40 · Imported 1", ImportState.Importing(12, 40, imported = 1).label)
     }
 
     private fun row(
@@ -219,8 +222,9 @@ class ImportRulesTest {
         // In-app download (MediaStore uri, real site) matched by dedupe key: never touched, even without a thumbnail.
         assertFalse(ImportRules.needsEnrichment(row(site = "youtube.com", uri = "content://media/1",
             sourceUrl = "https://youtu.be/abc"), f))
-        // Hidden imports are enriched too (their artwork is masked when shown).
-        assertTrue(ImportRules.needsEnrichment(row(hidden = true, uri = "/data/hidden/Clip.mp4"), f))
+        // Hidden rows are never enriched (a match can only be a public duplicate of the hidden file).
+        assertFalse(ImportRules.needsEnrichment(row(hidden = true, uri = "/data/hidden/Clip.mp4"), f))
+        assertFalse(ImportRules.needsEnrichment(row(hidden = true), f))
     }
 
     @Test

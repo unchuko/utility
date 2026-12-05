@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
 /** In-memory LibraryDao mirroring the Room queries. */
-class FakeLibraryDao(initial: List<LibraryItem> = emptyList()) : LibraryDao {
+open class FakeLibraryDao(initial: List<LibraryItem> = emptyList()) : LibraryDao {
     val items = MutableStateFlow(initial)
     private var nextId = (initial.maxOfOrNull { it.id } ?: 0) + 1
 
@@ -35,6 +35,33 @@ class FakeLibraryDao(initial: List<LibraryItem> = emptyList()) : LibraryDao {
 
     override suspend fun update(item: LibraryItem) {
         items.value = items.value.map { if (it.id == item.id) item else it }
+    }
+
+    override suspend fun fillInImport(
+        id: Long,
+        contentUri: String,
+        placeholderSite: String,
+        sourceUrl: String,
+        site: String,
+        uploader: String?,
+        durationSec: Int?,
+        thumbnailUri: String?,
+    ): Int {
+        var changed = 0
+        items.value = items.value.map {
+            val match = it.id == id && !it.isHidden && it.contentUri == contentUri &&
+                (it.site == placeholderSite || it.thumbnailUri.isNullOrEmpty())
+            if (!match) return@map it
+            changed++
+            it.copy(
+                sourceUrl = sourceUrl.ifEmpty { it.sourceUrl },
+                site = if (site == placeholderSite) it.site else site,
+                uploader = it.uploader ?: uploader,
+                durationSec = it.durationSec ?: durationSec,
+                thumbnailUri = if (it.thumbnailUri.isNullOrEmpty()) thumbnailUri else it.thumbnailUri,
+            )
+        }
+        return changed
     }
 
     override suspend fun setHidden(id: Long, hidden: Boolean) {

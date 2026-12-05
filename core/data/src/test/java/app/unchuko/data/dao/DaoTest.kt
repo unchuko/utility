@@ -186,4 +186,55 @@ class DaoTest {
         tasks.deleteDoneForItem(visibleId)
         assertEquals(setOf("queued"), tasks.observeAll().first().map { it.title }.toSet() - setOf("doneHidden", "doneMissing", "doneNull"))
     }
+
+    private fun imported(uri: String = "content://tree/doc/a.mp4", thumb: String? = null, site: String = "imported") =
+        LibraryItem(
+            sourceUrl = "", mediaId = "a", title = "A", uploader = null, site = site, kind = MediaKind.Video,
+            contentUri = uri, thumbnailUri = thumb, durationSec = 10, sizeBytes = 1, formatLabel = "MP4", addedAt = 5L,
+        )
+
+    private suspend fun fill(id: Long, uri: String = "content://tree/doc/a.mp4", thumb: String? = "file:///p.jpg") =
+        libraryDao.fillInImport(id, uri, "imported", "https://youtu.be/abcdefghijk", "youtube.com", "Chan", 99, thumb)
+
+    @Test
+    fun fillInImportOnlyTouchesEnrichmentColumns() = runTest {
+        val id = libraryDao.insert(imported())
+        libraryDao.setResume(id, 4321) // saved by the player after the import's snapshot
+        assertEquals(1, fill(id))
+        val row = libraryDao.byId(id)!!
+        assertEquals("youtube.com", row.site)
+        assertEquals("https://youtu.be/abcdefghijk", row.sourceUrl)
+        assertEquals("Chan", row.uploader)
+        assertEquals(10, row.durationSec) // kept, only missing values are filled
+        assertEquals("file:///p.jpg", row.thumbnailUri)
+        assertEquals(4321L, row.resumePositionMs)
+        assertEquals(false, row.isHidden)
+        assertEquals("content://tree/doc/a.mp4", row.contentUri)
+        assertEquals(5L, row.addedAt)
+        // Done now: a second fill changes nothing.
+        assertEquals(0, fill(id, thumb = "file:///other.jpg"))
+        assertEquals("file:///p.jpg", libraryDao.byId(id)!!.thumbnailUri)
+    }
+
+    @Test
+    fun fillInImportLeavesAHiddenOrMovedRowAlone() = runTest {
+        val id = libraryDao.insert(imported())
+        // Hidden meanwhile: HiddenStore moved the file and the row points at the private copy.
+        libraryDao.update(libraryDao.byId(id)!!.copy(contentUri = "/data/hidden/a.mp4", isHidden = true))
+        assertEquals(0, fill(id))
+        assertEquals("imported", libraryDao.byId(id)!!.site)
+        assertEquals(null, libraryDao.byId(id)!!.thumbnailUri)
+        assertEquals(true, libraryDao.byId(id)!!.isHidden)
+        assertEquals("/data/hidden/a.mp4", libraryDao.byId(id)!!.contentUri)
+        // Hidden flag alone (same uri) also blocks it, and a deleted row gives 0.
+        val other = libraryDao.insert(imported(uri = "content://tree/doc/b.mp4"))
+        libraryDao.setHidden(other, true)
+        assertEquals(0, fill(other, uri = "content://tree/doc/b.mp4"))
+        libraryDao.delete(other)
+        assertEquals(0, fill(other, uri = "content://tree/doc/b.mp4"))
+        // A row with a real site and a thumbnail (e.g. an in-app download) never matches.
+        val done = libraryDao.insert(imported(uri = "content://media/1", thumb = "https://x/t.jpg", site = "vimeo.com"))
+        assertEquals(0, fill(done, uri = "content://media/1"))
+        assertEquals("vimeo.com", libraryDao.byId(done)!!.site)
+    }
 }
