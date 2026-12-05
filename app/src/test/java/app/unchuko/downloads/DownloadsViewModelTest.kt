@@ -73,6 +73,42 @@ class DownloadsViewModelTest {
         assertEquals(listOf(1L), vm.state.value.completed.map { it.id })
     }
 
+    @Test
+    fun failedRowTapOpensDetailsAndTryAgainRetries() = runTest {
+        val retried = mutableListOf<Long>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun retry(id: Long) {
+                retried += id
+            }
+        }
+        val failed = task(7, TaskState.Failed, DownloadErrorKind.Unknown.name).copy(errorDetail = "ERROR: boom")
+        val vm = DownloadsViewModel(
+            tasks = flowOf(listOf(failed, task(8, TaskState.Failed, DownloadErrorKind.Unknown.name).copy(isHidden = true, errorDetail = "x"))),
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = actions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        val row = vm.state.value.attention.first { it.id == 7L }
+        assertEquals("ERROR: boom", row.errorDetail)
+        // Hidden rows never expose their (title-bearing) detail.
+        assertEquals(null, vm.state.value.attention.first { it.id == 8L }.errorDetail)
+
+        vm.onRowAction(row)
+        assertEquals(7L, vm.detailsId.value)
+        assertEquals(emptyList<Long>(), retried) // tap explains first, doesn't retry
+
+        vm.retryFromDetails(7L)
+        assertEquals(null, vm.detailsId.value)
+        assertEquals(listOf(7L), retried)
+
+        vm.onRowAction(row)
+        vm.closeDetails()
+        assertEquals(null, vm.detailsId.value)
+    }
+
     private object NoopActions : DownloadActions {
         override suspend fun pause(id: Long) {}
         override suspend fun resume(id: Long) {}

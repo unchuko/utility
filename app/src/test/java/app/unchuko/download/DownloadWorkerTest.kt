@@ -448,6 +448,105 @@ class DownloadWorkerTest {
     }
 
     @Test
+    fun unknownFailureStoresRedactedDetailAndLogsIt() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val stderr = (1..30).joinToString("\n") { "[debug] line $it" } +
+            "\nCookie: SID=topsecret\nERROR: unable to download https://r1.googlevideo.com/videoplayback?sig=SIGVALUE&expire=1"
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, stderr)))
+
+        assertEquals(ListenableWorker.Result.failure(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals("Unknown", task.errorKind)
+        val detail = assertNotNull(task.errorDetail)
+        assertEquals(20, detail.lines().size)
+        assertTrue(detail.endsWith("ERROR: unable to download https://r1.googlevideo.com/videoplayback?<redacted>"))
+        assertFalse(detail.contains("topsecret"))
+        assertFalse(detail.contains("SIGVALUE"))
+        val logged = org.robolectric.shadows.ShadowLog.getLogsForTag(DownloadWorker.LOG_TAG).last()
+        assertEquals(android.util.Log.WARN, logged.type)
+        assertEquals("task $taskId site=youtube.com kind=Unknown: $detail", logged.msg)
+    }
+
+    @Test
+    fun hugeFailureDetailIsCapped() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val stderr = (1..20).joinToString("\n") { "WARNING " + "w ".repeat(400) } + "\nERROR: last"
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, stderr)))
+
+        createWorker(taskId).doWork()
+
+        val detail = assertNotNull(taskDao.byId(taskId)?.errorDetail)
+        assertTrue(detail.length <= app.unchuko.engine.ErrorDetail.MAX_CHARS)
+        assertTrue(detail.endsWith("ERROR: last"))
+    }
+
+    @Test
+    fun nonEngineExceptionDetailHasTypeAndMessage() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        engine.enqueueDownloadResult(Result.failure(IllegalStateException("muxer died")))
+
+        createWorker(taskId).doWork()
+
+        assertEquals("IllegalStateException: muxer died", taskDao.byId(taskId)?.errorDetail)
+    }
+
+    @Test
+    fun networkRetryLogsButClearsDetail() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=xyz", "youtube.com")
+        taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(errorDetail = "old"))
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Network, "Network is unreachable")))
+
+        assertEquals(ListenableWorker.Result.retry(), createWorker(taskId).doWork())
+
+        assertNull(taskDao.byId(taskId)?.errorDetail)
+        assertEquals(
+            "task $taskId site=youtube.com kind=Network: Network is unreachable",
+            org.robolectric.shadows.ShadowLog.getLogsForTag(DownloadWorker.LOG_TAG).last().msg,
+        )
+    }
+
+    @Test
+    fun successClearsDetail() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(errorDetail = "old failure"))
+        engine.enqueueDownloadResult(Result.success(stagedFile(taskId, "Test Video [abc].mp4").absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        assertNull(task.errorDetail)
+    }
+
+    @Test
+    fun queueRetryClearsKindAndDetail() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        taskDao.update(
+            assertNotNull(taskDao.byId(taskId)).copy(state = TaskState.Failed, errorKind = "Unknown", errorDetail = "boom")
+        )
+
+        queue.retry(taskId)
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state)
+        assertNull(task.errorKind)
+        assertNull(task.errorDetail)
+    }
+
+    @Test
+    fun markRunningClearsDetail() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(errorDetail = "stale"))
+
+        assertEquals(1, taskDao.markRunningIfQueued(taskId))
+
+        assertNull(taskDao.byId(taskId)?.errorDetail)
+    }
+
+    @Test
     fun staleCookieTempFilesWipedOnStart() {
         val tmp = File(root, "cookies-tmp-start").apply { mkdirs() }
         File(tmp, "cookies-123.txt").writeText("# Netscape HTTP Cookie File\nsecret")

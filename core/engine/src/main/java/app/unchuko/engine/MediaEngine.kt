@@ -94,7 +94,13 @@ class YtDlpEngine(
             if (finalPath != null) {
                 Result.success(finalPath)
             } else {
-                Result.failure(EngineFailure(DownloadErrorKind.Unknown, "Could not determine output file path"))
+                // Keep yt-dlp's own output so the failure can be diagnosed ("Technical details", logcat).
+                val raw = listOf(
+                    "Could not determine output file path",
+                    "stdout: " + ErrorDetail.tail(response.out.orEmpty(), 8),
+                    "stderr: " + ErrorDetail.tail(response.err.orEmpty(), 8),
+                ).joinToString("\n")
+                Result.failure(EngineFailure(DownloadErrorKind.Unknown, raw))
             }
         } catch (e: CancellationException) {
             throw e

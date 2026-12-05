@@ -19,7 +19,7 @@ import app.unchuko.data.entities.SitePreset
         SitePreset::class,
         SignedInSite::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

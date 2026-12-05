@@ -69,7 +69,7 @@ class DownloadQueue(
     suspend fun retry(taskId: Long) {
         val task = taskDao.byId(taskId) ?: return
         if (task.state != TaskState.Failed) return
-        taskDao.update(task.copy(state = TaskState.Queued, errorKind = null, statusLine = ""))
+        taskDao.update(task.copy(state = TaskState.Queued, errorKind = null, errorDetail = null, statusLine = ""))
         schedule(taskId)
     }
 

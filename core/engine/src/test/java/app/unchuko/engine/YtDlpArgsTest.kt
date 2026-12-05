@@ -521,4 +521,29 @@ class YtDlpArgsTest {
         val args = YtDlpArgs.build(req)
         assertEquals("bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1080]/bv*+ba/b", args[args.indexOf("-f") + 1])
     }
+
+    @Test
+    fun videoSelectionFallsBackWhenTheFetchedIdIsGone() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Video(formatId = "299", height = 1080, ext = "mp4"),
+            outputDir = "/tmp/out",
+        )
+        val spec = YtDlpArgs.build(req).let { it[it.indexOf("-f") + 1] }
+        assertEquals(
+            "299+bestaudio[ext=m4a]/299+bestaudio/299/bv*[height=1080][ext=mp4]+ba/bv*[height=1080]+ba/" +
+                "b[height=1080]/bv*[height<=1080]+ba/b[height<=1080]",
+            spec,
+        )
+    }
+
+    @Test
+    fun audioSelectionFallsBackToSameContainerThenBest() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Audio(formatId = "140", ext = "m4a"),
+            outputDir = "/tmp/out",
+        )
+        assertEquals("140/ba[ext=m4a]/ba", YtDlpArgs.build(req).let { it[it.indexOf("-f") + 1] })
+    }
 }

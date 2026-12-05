@@ -19,5 +19,7 @@ data class DownloadTask(
     val errorKind: String? = null,
     val libraryItemId: Long? = null,
     val createdAt: Long,
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    /** Redacted yt-dlp/exception text for a Failed task (≤ ~2 KB); null otherwise. Shown under "Technical details". */
+    val errorDetail: String? = null,
 )

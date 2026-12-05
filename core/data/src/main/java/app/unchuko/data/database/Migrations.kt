@@ -12,3 +12,10 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
     }
 }
+
+/** Adds the failed task's redacted technical detail (nullable, so existing rows stay valid). */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE download_tasks ADD COLUMN errorDetail TEXT")
+    }
+}

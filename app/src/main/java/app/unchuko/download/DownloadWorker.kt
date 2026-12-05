@@ -1,6 +1,7 @@
 package app.unchuko.download
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import app.unchuko.data.entities.DownloadTask
@@ -9,6 +10,7 @@ import app.unchuko.data.entities.TaskState
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.DownloadRequest
 import app.unchuko.engine.EngineFailure
+import app.unchuko.engine.ErrorDetail
 import app.unchuko.engine.Selection
 import app.unchuko.engine.siteDisplayName
 import kotlinx.coroutines.CancellationException
@@ -48,7 +50,9 @@ class DownloadWorker(
         val stored = try {
             Json.decodeFromString(DownloadRequest.serializer(), task.requestJson)
         } catch (e: IllegalArgumentException) { // SerializationException is a subclass
-            return markFailed(task, DownloadErrorKind.Unknown)
+            val detail = ErrorDetail.format("Stored request unreadable: ${ErrorDetail.describe(e)}")
+            logFailure(task, DownloadErrorKind.Unknown, detail)
+            return markFailed(task, DownloadErrorKind.Unknown, detail)
         }
         // Stable staging dir + no cookies path => identical yt-dlp args on every re-run, so --continue resumes.
         val stagingDir = DownloadPaths.stagingDir(deps.stagingRoot, taskId).apply { mkdirs() }
@@ -165,6 +169,7 @@ class DownloadWorker(
                 progress = 1f,
                 statusLine = SAVED,
                 errorKind = null,
+                errorDetail = null,
                 libraryItemId = itemId,
             )
         )
@@ -191,29 +196,38 @@ class DownloadWorker(
                 DownloadErrorKind.NoSpace
             else -> DownloadErrorKind.Unknown
         }
+        val detail = ErrorDetail.of(error)
+        logFailure(current, kind, detail)
         if (kind == DownloadErrorKind.Network && runAttemptCount + 1 < MAX_NETWORK_ATTEMPTS) {
             deps.taskDao.update(
                 current.copy(
                     state = TaskState.Queued,
                     errorKind = null,
+                    errorDetail = null,
                     statusLine = ErrorCopy.statusLine(kind, siteDisplayName(current.site)),
                 )
             )
             return Result.retry()
         }
         // NeedsLogin, Unsupported and the rest are never retried automatically.
-        return markFailed(current, kind)
+        return markFailed(current, kind, detail)
     }
 
-    private suspend fun markFailed(task: DownloadTask, kind: DownloadErrorKind): Result {
+    private suspend fun markFailed(task: DownloadTask, kind: DownloadErrorKind, detail: String): Result {
         deps.taskDao.update(
             task.copy(
                 state = TaskState.Failed,
                 errorKind = kind.name,
+                errorDetail = detail,
                 statusLine = ErrorCopy.finalStatusLine(kind, siteDisplayName(task.site)),
             )
         )
         return Result.failure()
+    }
+
+    /** [detail] is already tailed and redacted ([ErrorDetail]); cookie files are never read here. */
+    private fun logFailure(task: DownloadTask, kind: DownloadErrorKind, detail: String) {
+        Log.w(LOG_TAG, failureLogLine(task.id, task.site, kind, detail))
     }
 
     /** System stop (constraints lost, quota) or user pause/cancel. */
@@ -252,6 +266,11 @@ class DownloadWorker(
         internal const val PAUSED = "Paused"
         internal const val WAITING = "Waiting"
         internal const val STARTING = "Starting…"
+
+        const val LOG_TAG = "Unchuko/Download"
+
+        fun failureLogLine(taskId: Long, site: String, kind: DownloadErrorKind, detail: String) =
+            "task $taskId site=$site kind=${kind.name}: $detail"
 
         fun uniqueName(taskId: Long) = "download-$taskId"
         fun taskKey(taskId: Long) = "download-$taskId"

@@ -117,14 +117,14 @@ object YtDlpArgs {
             }
             is Selection.Video -> {
                 args.addAll(listOf(
-                    "-f", "${sel.formatId}+bestaudio[ext=m4a]/${sel.formatId}+bestaudio/${sel.formatId}",
+                    "-f", videoFormat(sel),
                     "--merge-output-format", "mp4",
                     "--remux-video", "avi>mkv"
                 ))
             }
             is Selection.Audio -> {
                 args.addAll(listOf(
-                    "-f", sel.formatId,
+                    "-f", audioFormat(sel),
                     "--embed-thumbnail"
                 ))
             }
@@ -167,4 +167,22 @@ object YtDlpArgs {
 
         return args
     }
+
+    /**
+     * The picked format id first. Ids come from the sheet's fetch (fast YouTube fetch uses player_skip=js,
+     * the download doesn't), so on a later run or Retry the id can be gone ("Requested format is not
+     * available"). Then fall back to the same height (same ext first), then the nearest lower height.
+     */
+    fun videoFormat(sel: Selection.Video): String {
+        val id = sel.formatId
+        val h = sel.height
+        return listOf(
+            "$id+bestaudio[ext=m4a]", "$id+bestaudio", id,
+            "bv*[height=$h][ext=${sel.ext}]+ba", "bv*[height=$h]+ba", "b[height=$h]",
+            "bv*[height<=$h]+ba", "b[height<=$h]",
+        ).joinToString("/")
+    }
+
+    /** The picked audio id, then the best audio in the same container, then any best audio. */
+    fun audioFormat(sel: Selection.Audio): String = "${sel.formatId}/ba[ext=${sel.ext}]/ba"
 }

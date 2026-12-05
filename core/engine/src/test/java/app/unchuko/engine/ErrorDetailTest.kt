@@ -1,0 +1,100 @@
+package app.unchuko.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.IOException
+
+class ErrorDetailTest {
+    @Test
+    fun redactsSignedGooglevideoQueryButKeepsHostAndPath() {
+        val s = ErrorDetail.redact(
+            "ERROR: unable to download video data: HTTP Error 403: Forbidden " +
+                "https://rr3---sn-a5mekn6s.googlevideo.com/videoplayback?expire=1796000000&ei=abc&ip=1.2.3.4" +
+                "&id=o-AB&itag=137&sig=AJfQdSswRQIhAKx&lsig=AG3C_xAwRg&n=zXyQ"
+        )
+        assertTrue(s, s.contains("https://rr3---sn-a5mekn6s.googlevideo.com/videoplayback?<redacted>"))
+        assertFalse(s, s.contains("AJfQdSswRQIhAKx"))
+        assertFalse(s, s.contains("1.2.3.4"))
+        assertTrue(s, s.contains("HTTP Error 403: Forbidden"))
+    }
+
+    @Test
+    fun keepsPlainWatchUrls() {
+        val line = "ERROR: [youtube] dQw4w9WgXcQ: Requested format is not available https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1"
+        assertEquals(line, ErrorDetail.redact(line))
+    }
+
+    @Test
+    fun redactsCookiesTokensAndAuth() {
+        val s = ErrorDetail.redact(
+            """
+            [debug] Cookie: SID=abc123; HSID=def456; __Secure-3PSID=ghi789
+            Set-Cookie: YSC=xyz; path=/
+            Authorization: SAPISIDHASH 1796_abcdef
+            header Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig
+            {"token": "s3cr3t", "visitor_data": "Cgt2aXNpdG9y", "po_token=MnQ1ZDc"}
+            access_token=abc.def&other=1
+            """.trimIndent()
+        )
+        listOf("abc123", "def456", "ghi789", "YSC=xyz", "SAPISIDHASH", "eyJhbGci", "s3cr3t", "Cgt2aXNpdG9y", "MnQ1ZDc", "abc.def")
+            .forEach { assertFalse("$it leaked in:\n$s", s.contains(it)) }
+        assertTrue(s.contains("Cookie: <redacted>"))
+        assertTrue(s.contains("Authorization: <redacted>"))
+    }
+
+    @Test
+    fun redactsNetscapeCookieFileLines() {
+        val s = ErrorDetail.redact(
+            "reading cookies\n.youtube.com\tTRUE\t/\tTRUE\t1796000000\tLOGIN_INFO\tAFmmF2swRQIgSecretValue\ndone"
+        )
+        assertFalse(s, s.contains("AFmmF2swRQIgSecretValue"))
+        assertFalse(s, s.contains("LOGIN_INFO"))
+        assertTrue(s, s.startsWith("reading cookies\n<cookie line <redacted>>\ndone"))
+    }
+
+    @Test
+    fun redactsLongOpaqueBlobsButNotPaths() {
+        val blob = "CgtVbGdKZ1RhX3lOcyiP2ZK4BjIKCgJERRIEEgAgYQ%3D%3DCgtVbGdKZ1RhX3lOcyiP2ZK4Bj".replace("%3D", "")
+        val s = ErrorDetail.redact("visitor $blob\nERROR: /data/user/0/app.unchuko/files/staging/12/Song [abc].mp4: No such file")
+        assertFalse(s, s.contains(blob))
+        assertTrue(s, s.contains("/data/user/0/app.unchuko/files/staging/12/Song [abc].mp4"))
+    }
+
+    @Test
+    fun tailKeepsLastTwentyLines() {
+        val raw = (1..50).joinToString("\n") { "line $it" }
+        val t = ErrorDetail.tail(raw)
+        assertEquals(20, t.lines().size)
+        assertEquals("line 31", t.lines().first())
+        assertEquals("line 50", t.lines().last())
+    }
+
+    @Test
+    fun capKeepsTheEndWithinTwoKilobytes() {
+        val raw = "x".repeat(5000) + "ERROR: the real reason"
+        val c = ErrorDetail.cap(raw)
+        assertEquals(ErrorDetail.MAX_CHARS, c.length)
+        assertTrue(c.startsWith("…"))
+        assertTrue(c.endsWith("ERROR: the real reason"))
+        assertEquals("short", ErrorDetail.cap("short"))
+    }
+
+    @Test
+    fun formatTailsRedactsAndCaps() {
+        val raw = (1..30).joinToString("\n") { "WARNING: noise $it " + "y".repeat(200) } +
+            "\nERROR: HTTP 403 https://x.googlevideo.com/videoplayback?sig=SECRET"
+        val f = ErrorDetail.format(raw)
+        assertTrue(f.length <= ErrorDetail.MAX_CHARS)
+        assertTrue(f.endsWith("ERROR: HTTP 403 https://x.googlevideo.com/videoplayback?<redacted>"))
+        assertFalse(f.contains("SECRET"))
+    }
+
+    @Test
+    fun describesEngineFailureByStderrAndOthersByType() {
+        assertEquals("ERROR: boom", ErrorDetail.describe(EngineFailure(DownloadErrorKind.Unknown, "ERROR: boom")))
+        assertEquals("IOException: disk gone", ErrorDetail.describe(IOException("disk gone")))
+        assertEquals("IllegalStateException", ErrorDetail.describe(IllegalStateException()))
+    }
+}

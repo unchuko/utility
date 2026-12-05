@@ -123,6 +123,16 @@ fun DownloadsScreen(
         }
     }
 
+    val detailsId by vm.detailsId.collectAsStateWithLifecycle()
+    // Looked up in the live list: once retried the row leaves "Needs attention" and the sheet closes.
+    detailsId?.let { id -> state.attention.firstOrNull { it.id == id } }?.let { row ->
+        FailureDetailsSheet(
+            row,
+            onRetry = { vm.retryFromDetails(row.id) },
+            onClose = vm::closeDetails,
+        )
+    }
+
     confirmRemove?.let { row ->
         RemoveConfirmDialog(
             row = row,

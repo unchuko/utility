@@ -32,7 +32,7 @@ interface TaskDao {
      * → Running only if still Queued (a pause/cancel in between wins). A stale Running row (process died
      * mid-download) is also re-run so --continue resumes. Returns rows changed.
      */
-    @Query("UPDATE download_tasks SET state = 'Running', errorKind = NULL WHERE id = :id AND state IN ('Queued', 'Running')")
+    @Query("UPDATE download_tasks SET state = 'Running', errorKind = NULL, errorDetail = NULL WHERE id = :id AND state IN ('Queued', 'Running')")
     suspend fun markRunningIfQueued(id: Long): Int
 
     @Query("SELECT * FROM download_tasks WHERE id = :id")

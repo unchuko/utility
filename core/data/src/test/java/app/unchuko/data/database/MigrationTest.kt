@@ -39,6 +39,35 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate2To3AddsNullErrorDetailAndKeepsRows() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO download_tasks (id, url, title, site, thumbnailUrl, requestJson, state, progress, " +
+                    "statusLine, errorKind, libraryItemId, createdAt, isHidden) " +
+                    "VALUES (7, 'https://example.com/7', 'Task 7', 'example.com', NULL, '{}', 'Failed', 0.5, " +
+                    "'Something went wrong', 'Unknown', NULL, 0, 0)"
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 3, true, MIGRATION_2_3)
+
+        db.query("SELECT id, state, errorKind, errorDetail FROM download_tasks").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(7L, c.getLong(0))
+            assertEquals("Failed", c.getString(1))
+            assertEquals("Unknown", c.getString(2))
+            assertEquals(true, c.isNull(3))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate1To3RunsBothSteps() {
+        helper.createDatabase(DB, 1).use { db -> db.execSQL(taskSql(id = 1, libraryItemId = "NULL")) }
+        helper.runMigrationsAndValidate(DB, 3, true, MIGRATION_1_2, MIGRATION_2_3).close()
+    }
+
     private fun libraryItemSql(id: Long, hidden: Int) =
         "INSERT INTO library_items (id, sourceUrl, mediaId, title, uploader, site, kind, contentUri, " +
             "thumbnailUri, durationSec, sizeBytes, formatLabel, addedAt, isHidden, resumePositionMs) " +

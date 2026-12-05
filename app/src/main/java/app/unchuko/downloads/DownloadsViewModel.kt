@@ -47,6 +47,8 @@ data class DownloadRow(
     val isHidden: Boolean,
     // Unmasked site key for the NeedsLogin fix; never rendered.
     val loginSite: String = site,
+    /** Redacted technical text for a failed row ("Technical details"); null for hidden rows. */
+    val errorDetail: String? = null,
 )
 
 data class DownloadsState(
@@ -79,6 +81,9 @@ class DownloadsViewModel(
     private val editing = MutableStateFlow(false)
     private val updating = MutableStateFlow<Set<Long>>(emptySet())
     private val device = MutableStateFlow<DeviceStorage?>(null)
+    private val _detailsId = MutableStateFlow<Long?>(null)
+    /** The failed row whose details sheet is open ("tap for details"); null = closed. */
+    val detailsId: StateFlow<Long?> = _detailsId
     private val _events = Channel<DownloadsEvent>(Channel.BUFFERED)
     val events: Flow<DownloadsEvent> = _events.receiveAsFlow()
 
@@ -154,8 +159,19 @@ class DownloadsViewModel(
                     updating.value -= row.id
                 }
             }
-            else -> actions.retry(row.id)
+            // "Something went wrong — tap for details" etc.: explain first; the sheet offers Try again.
+            else -> _detailsId.value = row.id
         }
+    }
+
+    /** "Try again" in the details sheet. */
+    fun retryFromDetails(id: Long) = launch {
+        _detailsId.value = null
+        actions.retry(id)
+    }
+
+    fun closeDetails() {
+        _detailsId.value = null
     }
 
     private fun launch(block: suspend () -> Unit) {
@@ -191,6 +207,7 @@ class DownloadsViewModel(
             libraryItemId = t.libraryItemId,
             isHidden = t.isHidden,
             loginSite = t.site,
+            errorDetail = if (t.isHidden) null else t.errorDetail,
         )
     }
 
