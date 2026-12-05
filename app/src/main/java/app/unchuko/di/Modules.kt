@@ -130,7 +130,7 @@ val appModule = module {
     viewModel { HomeViewModel(get(), get()) }
     viewModel {
         val tasks = get<TaskDao>()
-        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get()), onHidden = { tasks.markHiddenForItem(it) }, onDeleted = { tasks.deleteDoneForItem(it) })
+        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get()), onHidden = { tasks.setHiddenForItem(it, true) }, onDeleted = { tasks.deleteDoneForItem(it) })
     }
     viewModel {
         val library = get<LibraryDao>()
@@ -184,7 +184,11 @@ val appModule = module {
     }
     viewModel {
         val library = get<LibraryDao>()
-        val unhider = ItemUnhider(get<HiddenStore>()) { library.update(it) }
+        val tasks = get<TaskDao>()
+        val unhider = ItemUnhider(get<HiddenStore>()) {
+            library.update(it)
+            tasks.setHiddenForItem(it.id, false)
+        }
         HiddenItemsViewModel(get<SettingsStore>().lock, library.observeHidden(), unhider::unhide)
     }
 }

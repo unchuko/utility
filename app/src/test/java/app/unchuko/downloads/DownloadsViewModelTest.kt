@@ -162,4 +162,36 @@ class DownloadsViewModelTest {
         assertEquals(listOf(10L), cancelled)
         assertEquals(emptyList<Long>(), deleted)
     }
+
+    @Test
+    fun hiddenTaskShowsHiddenTitleAndMaskedMetadata() = runTest {
+        val tasks = MutableStateFlow(
+            listOf(
+                task(1, TaskState.Done).copy(isHidden = true),
+                task(2, TaskState.Done).copy(isHidden = false),
+            )
+        )
+        val vm = DownloadsViewModel(
+            tasks = tasks,
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = NoopActions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+
+        val rows = vm.state.value.completed
+        val hidden = rows.find { it.isHidden }!!
+        val visible = rows.find { !it.isHidden }!!
+
+        assertEquals("Unchuko", hidden.title)
+        assertEquals(null, hidden.thumbnail)
+        assertEquals("", hidden.site)
+        assertEquals(true, hidden.isHidden)
+
+        assertEquals("Video 2", visible.title)
+        assertEquals("youtube.com", visible.site)
+        assertEquals(false, visible.isHidden)
+    }
 }

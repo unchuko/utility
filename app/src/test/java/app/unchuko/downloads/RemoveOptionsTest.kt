@@ -40,16 +40,7 @@ class RemoveOptionsTest {
     }
 
     @Test
-    fun completedWithVisibleLibraryItemShowsBothOptions() {
-        val options = removeOptions(ItemState.Done, hasLibraryItem = true)
-        assertEquals(
-            listOf(RemoveOption.RemoveFromList, RemoveOption.DeleteFileToo),
-            options
-        )
-    }
-
-    @Test
-    fun completedWithHiddenLibraryItemShowsBothOptions() {
+    fun completedWithLibraryItemShowsBothOptions() {
         val options = removeOptions(ItemState.Done, hasLibraryItem = true)
         assertEquals(
             listOf(RemoveOption.RemoveFromList, RemoveOption.DeleteFileToo),

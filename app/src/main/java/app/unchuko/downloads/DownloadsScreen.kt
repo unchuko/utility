@@ -183,7 +183,6 @@ private fun Section(
 @Composable
 private fun RemoveConfirmDialog(
     row: DownloadRow,
-    
     onCancel: () -> Unit,
     onRemoveFromList: () -> Unit,
     onDeleteFileToo: () -> Unit,

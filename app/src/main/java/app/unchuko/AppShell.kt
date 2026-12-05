@@ -163,11 +163,11 @@ fun AppShell(
                                 onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
                             )
                             Tab.Downloads -> {
-                            DownloadsScreen(
-                                    vm = koinViewModel(),
-                                    onOpenLogin = { nav.navigate(Login(it)) },
-                                    onPlay = { nav.navigate(Player(it)) },
-                                )
+                                DownloadsScreen(
+                                vm = koinViewModel(),
+                                onOpenLogin = { nav.navigate(Login(it)) },
+                                onPlay = { nav.navigate(Player(it)) },
+                            )
                             }
                             Tab.Settings -> {
                                 fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
