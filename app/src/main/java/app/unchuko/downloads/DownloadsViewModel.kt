@@ -29,6 +29,7 @@ interface DownloadActions {
     suspend fun retry(id: Long)
     suspend fun cancel(id: Long)
     suspend fun pauseAll()
+    suspend fun resumeAll()
     suspend fun updateEngine(): UpdateOutcome
     suspend fun setWifiOnly(on: Boolean)
     suspend fun setWhileCharging(on: Boolean)
@@ -60,7 +61,20 @@ data class DownloadsState(
     val editing: Boolean = false,
     val updatingIds: Set<Long> = emptySet(),
     val storage: StorageStats? = null,
+    val bulkAction: BulkAction = BulkAction.PauseAll,
 )
+
+/** The pinned bulk chip: one toggle between pausing and resuming the whole queue. */
+enum class BulkAction { PauseAll, ResumeAll }
+
+/**
+ * "Resume all" only in the all-paused state: something is Paused and nothing is Queued/Running.
+ * Any mix keeps "Pause all" (paused rows still resume individually). Failed/Done don't count.
+ */
+fun bulkAction(states: Collection<TaskState>): BulkAction {
+    val active = states.any { it == TaskState.Queued || it == TaskState.Running }
+    return if (!active && TaskState.Paused in states) BulkAction.ResumeAll else BulkAction.PauseAll
+}
 
 sealed interface DownloadsEvent {
     /** NeedsLogin fix: open the login screen for this site key. */
@@ -70,7 +84,7 @@ sealed interface DownloadsEvent {
 }
 
 class DownloadsViewModel(
-    tasks: Flow<List<DownloadTask>>,
+    private val tasks: Flow<List<DownloadTask>>,
     private val settings: Flow<DownloadSettings>,
     videoBytes: Flow<Long>,
     musicBytes: Flow<Long>,
@@ -104,6 +118,7 @@ class DownloadsViewModel(
             editing = edit,
             updatingIds = upd,
             storage = store,
+            bulkAction = bulkAction(all.map { it.state }),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadsState())
 
@@ -126,7 +141,13 @@ class DownloadsViewModel(
     fun toggleWhileCharging() = launch {
         settingsLock.withLock { actions.setWhileCharging(!settings.first().whileChargingOnly) }
     }
-    fun pauseAll() = launch { actions.pauseAll() }
+    /** The bulk chip: decide from the live task list (not a possibly-default state.value). */
+    fun toggleAll() = launch {
+        when (bulkAction(tasks.first().map { it.state })) {
+            BulkAction.ResumeAll -> actions.resumeAll()
+            BulkAction.PauseAll -> actions.pauseAll()
+        }
+    }
     fun remove(id: Long) = launch { actions.cancel(id) }
 
     /** Remove from Downloads AND delete the library item (file + subtitles + resume state). */

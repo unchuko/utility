@@ -57,6 +57,7 @@ class QueueDownloadActions(
     override suspend fun retry(id: Long) = queue.retry(id)
     override suspend fun cancel(id: Long) = queue.cancel(id)
     override suspend fun pauseAll() = queue.pauseAll()
+    override suspend fun resumeAll() = queue.resumeAll()
     override suspend fun updateEngine(): UpdateOutcome = updater.updateIfNewer()
     override suspend fun setWifiOnly(on: Boolean) = settings.updateDownloads { it.copy(wifiOnly = on) }
     override suspend fun setWhileCharging(on: Boolean) = settings.updateDownloads { it.copy(whileChargingOnly = on) }
@@ -104,7 +105,12 @@ fun DownloadsScreen(
             ) {
                 UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)
                 UChip("While charging", selected = state.whileCharging, onClick = vm::toggleWhileCharging)
-                UChip("Pause all", selected = false, onClick = vm::pauseAll)
+                // One toggle; same text-only chip, so the pinned row keeps its height.
+                UChip(
+                    if (state.bulkAction == BulkAction.ResumeAll) "Resume all" else "Pause all",
+                    selected = false,
+                    onClick = vm::toggleAll,
+                )
             }
         },
     ) {

@@ -85,6 +85,18 @@ class DownloadQueue(
             .forEach { pause(it.id) }
     }
 
+    /**
+     * Requeues every Paused task, oldest first (the order they were added), through [resume] so each one
+     * gets the current Wi-Fi/charging constraints; the worker's download slots still cap concurrency.
+     * Failed tasks are left alone (they have their own retry).
+     */
+    suspend fun resumeAll() {
+        taskDao.observeAll().first()
+            .filter { it.state == TaskState.Paused }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { resume(it.id) }
+    }
+
     private fun stop(taskId: Long) {
         workManager().cancelUniqueWork(DownloadWorker.uniqueName(taskId))
         engine.cancel(DownloadWorker.taskKey(taskId))
