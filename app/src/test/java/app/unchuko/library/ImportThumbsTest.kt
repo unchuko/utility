@@ -22,30 +22,40 @@ class ImportThumbsTest {
     fun sidecarWinsAndNoPosterIsMade() {
         val poster = FakePoster("file:///p.jpg")
         assertEquals("https://i.ytimg.com/a.jpg",
-            ImportThumbs.choose("https://i.ytimg.com/a.jpg", "content://t/a.webp", YT, poster))
+            ImportThumbs.choose("https://i.ytimg.com/a.jpg", "content://t/a.webp", YT, false, poster))
+        assertEquals("https://i.ytimg.com/a.jpg", ImportThumbs.choose("https://i.ytimg.com/a.jpg", null, YT, true, poster))
         assertEquals(0, poster.calls)
     }
 
     @Test
     fun siblingBeatsDerivedAndPoster() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals("content://t/a.webp", ImportThumbs.choose(null, "content://t/a.webp", YT, poster))
+        assertEquals("content://t/a.webp", ImportThumbs.choose(null, "content://t/a.webp", YT, false, poster))
+        assertEquals("content://t/a.webp", ImportThumbs.choose(null, "content://t/a.webp", YT, true, poster))
         assertEquals(0, poster.calls)
     }
 
     @Test
-    fun derivedYoutubeUrlBeatsPoster() {
+    fun videoPrefersDerivedYoutubeUrlOverPoster() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals(YT, ImportThumbs.choose(null, null, YT, poster))
+        assertEquals(YT, ImportThumbs.choose(null, null, YT, false, poster))
         assertEquals(0, poster.calls)
+    }
+
+    @Test
+    fun audioPrefersEmbeddedCoverOverDerivedUrl() {
+        val cover = FakePoster("file:///cover.jpg")
+        assertEquals("file:///cover.jpg", ImportThumbs.choose(null, null, YT, true, cover))
+        assertEquals(1, cover.calls)
+        assertEquals(YT, ImportThumbs.choose(null, null, YT, true, FakePoster(null))) // no cover: YouTube still
     }
 
     @Test
     fun posterIsTheLastResort() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals("file:///p.jpg", ImportThumbs.choose(null, null, null, poster))
+        assertEquals("file:///p.jpg", ImportThumbs.choose(null, null, null, false, poster))
         assertEquals(1, poster.calls)
-        assertNull(ImportThumbs.choose(null, null, null, FakePoster(null))) // poster failed: import goes on
+        assertNull(ImportThumbs.choose(null, null, null, false, FakePoster(null))) // poster failed: import goes on
     }
 
     private companion object {

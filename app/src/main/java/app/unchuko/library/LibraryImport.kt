@@ -176,7 +176,7 @@ object ImportRules {
             return null
         }
         val host = siteKey(url)
-        if (host != "youtube.com" && host != "music.youtube.com") return null
+        if (host != "youtube.com" && host != "music.youtube.com" && host != "youtube-nocookie.com") return null
         val path = uri.rawPath.orEmpty().trim('/').split('/')
         val candidate = when {
             uri.host.orEmpty().lowercase().endsWith("youtu.be") -> path.firstOrNull()
@@ -185,7 +185,7 @@ object ImportRules {
             path.size >= 2 && path[0] in setOf("shorts", "live", "embed", "v") -> path[1]
             else -> null
         }
-        return candidate?.takeIf { ytId.matches(it) }
+        return candidate?.takeIf { ytId.matches(it) && it != "videoseries" } // /embed/videoseries is a playlist
     }
 
     /** `https://i.ytimg.com/vi/<id>/hqdefault.jpg` for a YouTube URL; null for other sites. */
@@ -315,8 +315,9 @@ class LibraryImporter(
         var imported = 0
         var already = 0
         var failed = 0
+        val tagReader = RunTagReader { readEmbeddedTags(context, Uri.parse(it)) }
         media.forEachIndexed { i, f ->
-            when (importOne(f, sidecars, images, subtitles, keys, uris)) {
+            when (importOne(f, sidecars, images, subtitles, keys, uris, tagReader)) {
                 1 -> imported++
                 0 -> already++
                 else -> failed++
@@ -334,6 +335,7 @@ class LibraryImporter(
         subtitles: Map<String, List<FoundFile>>,
         keys: MutableSet<String>,
         uris: MutableSet<String>,
+        tagReader: RunTagReader,
     ): Int {
         if (ImportRules.isDuplicate(f, keys, uris)) return 0
         val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
@@ -342,11 +344,14 @@ class LibraryImporter(
         val sibling = ImportThumbs.siblingImage(f.dir, f.name, images)
         val uri = Uri.parse(f.uri)
         // Our own downloads carry the source page URL in the file's tags (yt-dlp --embed-metadata).
-        val tags = if (sidecar?.webpageUrl == null) readEmbeddedTags(context, uri) else null
+        val tags = if (sidecar?.webpageUrl == null) tagReader.tagsFor(f.name, f.uri) else null
         val derived = ImportRules.youtubeThumbnail(sidecar?.webpageUrl ?: tags?.sourceUrl)
+        val audio = ImportRules.kindOf(f.mime, f.name) == MediaKind.Audio
         val item = withRetriever(uri) { r ->
             val probe = r?.let(::probe)
-            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling, derived) { r?.let { makePoster(it, f.uri) } }
+            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling, derived, audio) {
+                r?.let { makePoster(it, f.uri, coverOnly = audio) }
+            }
             ImportRules.toLibraryItem(f, sidecar, probe, thumbnail, tags)
         }
         if (item == null) return -1
@@ -451,10 +456,11 @@ class LibraryImporter(
      * A local poster in filesDir/thumbs/<sha1 of the document uri>.jpg: the embedded cover (audio), else a
      * frame near the start. Best effort: null on any failure, the import goes on without a thumbnail.
      */
-    private fun makePoster(r: MediaMetadataRetriever, documentUri: String): String? {
+    private fun makePoster(r: MediaMetadataRetriever, documentUri: String, coverOnly: Boolean = false): String? {
         var tmp: File? = null
         return try {
-            val bitmap = r.embeddedPicture?.let(::decodeCover) ?: frame(r) ?: return null
+            val cover = r.embeddedPicture?.let(::decodeCover)
+            val bitmap = cover ?: (if (coverOnly) null else frame(r)) ?: return null
             val dir = ImportThumbs.thumbsDir(context.filesDir).apply { mkdirs() }
             val target = File(dir, ImportThumbs.posterFileName(documentUri))
             val partial = File(dir, target.name + ".tmp").also { tmp = it }

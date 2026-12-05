@@ -4,8 +4,12 @@ import androidx.media3.extractor.metadata.id3.CommentFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.id3.UrlLinkFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EmbeddedTagsTest {
@@ -26,6 +30,53 @@ class EmbeddedTagsTest {
     fun id3PurlAndUrlFrames() {
         assertEquals(url, EmbeddedTags.from(listOf(TextInformationFrame("TXXX", "purl", listOf(url)))).sourceUrl)
         assertEquals(url, EmbeddedTags.from(listOf(UrlLinkFrame("WXXX", "purl", url))).sourceUrl)
+        assertEquals(url, EmbeddedTags.from(listOf(UrlLinkFrame("WOAS", null, url))).sourceUrl)
+        assertEquals(url, EmbeddedTags.from(listOf(UrlLinkFrame("WOAF", null, url))).sourceUrl)
+        // Artist / publisher / payment links are not the source page.
+        listOf("WOAR", "WPUB", "WPAY", "WCOM").forEach {
+            assertNull(it, EmbeddedTags.from(listOf(UrlLinkFrame(it, null, "https://artist.example/"))).sourceUrl)
+        }
+    }
+
+    @Test
+    fun matroskaIsSkipped() {
+        assertEquals(false, EmbeddedTags.readable("Clip [a].webm"))
+        assertEquals(false, EmbeddedTags.readable("Clip [a].MKV"))
+        assertEquals(false, EmbeddedTags.readable("Song.mka"))
+        assertEquals(true, EmbeddedTags.readable("Clip [a].mp4"))
+        assertEquals(true, EmbeddedTags.readable("Song.mp3"))
+        assertEquals(true, EmbeddedTags.readable("Song.opus"))
+    }
+
+    @Test
+    fun runReaderSkipsMatroskaWithoutReading() = runBlocking {
+        var reads = 0
+        val reader = RunTagReader(timeoutMs = 1_000) { reads++; EmbeddedTags(url) }
+        assertNull(reader.tagsFor("Clip.webm", "content://t/Clip.webm"))
+        assertEquals(EmbeddedTags(url), reader.tagsFor("Clip.mp4", "content://t/Clip.mp4"))
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun runReaderGivesUpAfterTheFirstTimeout() = runBlocking {
+        val reads = mutableListOf<String>()
+        val reader = RunTagReader(timeoutMs = 50) { uri ->
+            reads += uri
+            if (uri.endsWith("stall.mp4")) delay(60_000)
+            EmbeddedTags(url)
+        }
+        assertEquals(EmbeddedTags(url), reader.tagsFor("a.mp4", "content://t/a.mp4"))
+        assertNull(reader.tagsFor("stall.mp4", "content://t/stall.mp4")) // timed out, cancelled
+        assertTrue(reader.gaveUp)
+        assertNull(reader.tagsFor("b.mp4", "content://t/b.mp4")) // not even tried
+        assertEquals(listOf("content://t/a.mp4", "content://t/stall.mp4"), reads)
+    }
+
+    @Test
+    fun runReaderKeepsGoingWhenAFileHasNoTags() = runBlocking {
+        val reader = RunTagReader(timeoutMs = 1_000) { null }
+        assertNull(reader.tagsFor("a.mp4", "content://t/a.mp4"))
+        assertFalse(reader.gaveUp)
     }
 
     @Test

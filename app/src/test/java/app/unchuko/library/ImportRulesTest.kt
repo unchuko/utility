@@ -136,6 +136,8 @@ class ImportRulesTest {
         assertNull(ImportRules.youtubeThumbnail("https://www.youtube.com/playlist?list=PL1"))
         assertNull(ImportRules.youtubeThumbnail("https://www.youtube.com/watch?v=short"))
         assertNull(ImportRules.youtubeThumbnail(null))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://www.youtube-nocookie.com/embed/SO4t-jxcMlQ"))
+        assertNull(ImportRules.youtubeThumbnail("https://www.youtube.com/embed/videoseries?list=PL1")) // a playlist
     }
 
     @Test

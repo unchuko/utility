@@ -34,10 +34,11 @@ object ImportThumbs {
 
     /**
      * Sidecar URL, else sibling image, else a URL derived from the embedded source (YouTube's
-     * `hqdefault.jpg`), else [poster] (only asked for when all of those are missing).
+     * `hqdefault.jpg`), else [poster] (only asked for when all of those are missing). For [audio] the
+     * poster (the embedded square cover) comes before the derived 16:9 video still.
      */
-    fun choose(sidecarThumb: String?, sibling: String?, derived: String?, poster: PosterMaker): String? =
-        sidecarThumb ?: sibling ?: derived ?: poster.make()
+    fun choose(sidecarThumb: String?, sibling: String?, derived: String?, audio: Boolean, poster: PosterMaker): String? =
+        sidecarThumb ?: sibling ?: if (audio) poster.make() ?: derived else derived ?: poster.make()
 
     /** Stable poster file name for a document: sha1 of its URI. */
     fun posterFileName(documentUri: String): String =
