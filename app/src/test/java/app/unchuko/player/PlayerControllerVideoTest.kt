@@ -148,6 +148,11 @@ class PlayerControllerVideoTest {
             index = 0
             return Futures.immediateVoidFuture()
         }
+
+        override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
+            items = items.toMutableList().apply { addAll(index.coerceIn(0, size), mediaItems) }
+            return Futures.immediateVoidFuture()
+        }
     }
 
     private class FakeConnection(override val player: Player) : PlayerConnection {
@@ -177,6 +182,49 @@ class PlayerControllerVideoTest {
             )
         },
     )
+
+    @Test
+    fun playClearsEndedAtOnce() {
+        controller.playVideo(video)
+        idle()
+        fake.update { fState = Player.STATE_ENDED }
+        assertTrue(controller.video.value.ended)
+
+        controller.playVideo(libraryItem(8, "youtube.com"))
+
+        assertFalse(controller.video.value.ended) // before the player reports its new state
+    }
+
+    @Test
+    fun addToAnEndedQueueResumesAtTheFirstAddedItem() {
+        val a = libraryItem(1, "youtube.com")
+        val b = libraryItem(2, "youtube.com")
+        controller.playVideo(a)
+        idle()
+        fake.update { fState = Player.STATE_ENDED; fPlayWhenReady = false }
+
+        assertEquals(QueueAddResult.Added(1), controller.addToQueue(listOf(b)))
+        idle()
+
+        assertEquals(listOf("1", "2"), fake.items.map { it.mediaId })
+        assertEquals(1, fake.index)
+        assertTrue(fake.fPlayWhenReady)
+    }
+
+    @Test
+    fun removingTheCurrentItemDropsItFromPlayerAndState() {
+        val a = libraryItem(1, "youtube.com", title = "Secret")
+        val b = libraryItem(2, "youtube.com", title = "Next")
+        controller.play(a, queue = listOf(a, b))
+        idle()
+
+        controller.removeFromQueue(setOf(1))
+        idle()
+
+        assertEquals(listOf("2"), fake.items.map { it.mediaId })
+        assertEquals(listOf(b), controller.queue.value)
+        assertEquals("Next", controller.nowPlaying.value?.item?.title)
+    }
 
     @Test
     fun playVideoReplacesQueue() {

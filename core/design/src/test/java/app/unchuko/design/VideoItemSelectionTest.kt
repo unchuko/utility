@@ -4,8 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -64,10 +64,10 @@ class VideoItemSelectionTest {
 
         selectionMode = true
         rule.onNodeWithTag(SelectionTags.Indicator, useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithText("Song").assertIsNotSelected()
+        rule.onNodeWithText("Song").assertIsOff()
 
         selected = true
-        rule.onNodeWithText("Song").assertIsSelected()
+        rule.onNodeWithText("Song").assertIsOn()
 
         selectionMode = false
         rule.onNodeWithTag(SelectionTags.Indicator, useUnmergedTree = true).assertDoesNotExist()
@@ -88,6 +88,6 @@ class VideoItemSelectionTest {
 
         selectionMode = true
         rule.onNodeWithTag(SelectionTags.Indicator, useUnmergedTree = true).assertIsDisplayed()
-        rule.onNodeWithText("Clip").assertIsSelected()
+        rule.onNodeWithText("Clip").assertIsOn()
     }
 }

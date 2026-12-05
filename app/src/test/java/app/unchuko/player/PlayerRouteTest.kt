@@ -8,6 +8,31 @@ import org.junit.Test
 
 class PlayerRouteTest {
     @Test
+    fun rerunAttachesToTheQueueThatMovedOn() {
+        // Opened on V1, the queue now plays V3; recreation re-runs the route with V1.
+        assertEquals(ReopenAction.Reattach, reopenAction(3, ended = false, itemId = 1, rerun = true, queueIds = listOf(1, 2, 3)))
+        // The first open of a tapped video still plays it on its own, even if a queue holds it.
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = false, itemId = 1, rerun = false, queueIds = listOf(1, 2, 3)))
+        // A queue that ended, or one that no longer holds the item, starts again.
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = true, itemId = 1, rerun = true, queueIds = listOf(1, 3)))
+        assertEquals(ReopenAction.PlayVideo, reopenAction(3, ended = false, itemId = 1, rerun = true, queueIds = listOf(3)))
+    }
+
+    @Test
+    fun videoScreenFollowsItsQueueToTheNextVideoOnly() {
+        val a = app.unchuko.library.libraryItem(1, "youtube.com")
+        val b = app.unchuko.library.libraryItem(2, "youtube.com")
+        val song = app.unchuko.library.libraryItem(3, "youtube.com", kind = MediaKind.Audio)
+        val other = app.unchuko.library.libraryItem(4, "youtube.com")
+
+        assertEquals(a, videoShown(a, a, listOf(a, b)))
+        assertEquals(b, videoShown(a, b, listOf(a, b))) // the queue advanced
+        assertEquals(a, videoShown(a, null, listOf(a, b)))
+        assertEquals(a, videoShown(a, song, listOf(a, song)))
+        assertEquals(a, videoShown(a, other, listOf(other))) // a different queue
+    }
+
+    @Test
     fun reopenActionSameItemReattaches() {
         // Mini player tap, or "Show video" after Audio: same item still playing → reattach, no restart.
         assertEquals(ReopenAction.Reattach, reopenAction(nowPlayingId = 7, ended = false, itemId = 7))
