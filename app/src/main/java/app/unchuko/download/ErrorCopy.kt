@@ -13,19 +13,16 @@ object ErrorCopy {
         DownloadErrorKind.NoSpace -> "Not enough storage"
         DownloadErrorKind.NoMedia -> NO_MEDIA_TITLE
         DownloadErrorKind.Unavailable -> unavailableTitle(site)
-        DownloadErrorKind.Private -> PRIVATE_BODY
         DownloadErrorKind.Unknown -> "Something went wrong — tap for details"
     }
 
     fun unavailableTitle(site: String) = "Not available on $site"
-    const val UNAVAILABLE_BODY = "This track was removed or is blocked in your region. Retrying won't help."
-    const val PRIVATE_BODY = "This video is private."
+    const val UNAVAILABLE_BODY = "This item was removed or blocked. Retrying won't help."
 
-    /** Can Retry succeed for this kind? Unavailable/Private never change, so no Retry is offered. */
-    fun canRetry(kind: DownloadErrorKind?): Boolean =
-        kind != DownloadErrorKind.Unavailable && kind != DownloadErrorKind.Private
+    /** Can Retry succeed for this kind? An unavailable (removed) item never comes back, so no Retry. */
+    fun canRetry(kind: DownloadErrorKind?): Boolean = kind != DownloadErrorKind.Unavailable
 
-    const val NETWORK_FINAL = "Connection lost — tap to retry"
+    const val NETWORK_FINAL = "Connection lost — tap for details"
     const val NO_MEDIA_TITLE = "No video or audio here"
 
     /** Status line once a task has failed for good (no automatic retry left). */
@@ -40,7 +37,7 @@ object ErrorCopy {
         DownloadErrorKind.NeedsLogin -> "$site needs you to sign in"
         DownloadErrorKind.Network -> "Couldn't reach $site"
         DownloadErrorKind.Unknown -> "Something went wrong"
-        DownloadErrorKind.Unavailable, DownloadErrorKind.Private -> unavailableTitle(site)
+        DownloadErrorKind.Unavailable -> unavailableTitle(site)
         DownloadErrorKind.ExtractorOutdated,
         DownloadErrorKind.GeoBlocked,
         DownloadErrorKind.Unsupported,
@@ -55,7 +52,6 @@ object ErrorCopy {
         DownloadErrorKind.NoMedia -> "Only videos and music can be downloaded. " +
             if (siteKey == "instagram.com") "Choose a video, reel or audio post." else "Choose a link to a video or song."
         DownloadErrorKind.Unavailable -> UNAVAILABLE_BODY
-        DownloadErrorKind.Private -> PRIVATE_BODY
         else -> null
     }
 
@@ -72,7 +68,7 @@ object ErrorCopy {
         DownloadErrorKind.NeedsLogin -> "Sign in to $site"
         DownloadErrorKind.ExtractorOutdated -> "Update & retry"
         DownloadErrorKind.Network, DownloadErrorKind.Unknown -> "Try again"
-        DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.Private -> "Close"
+        DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable -> "Close"
         else -> null
     }
 

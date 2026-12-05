@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A removed / region-blocked / private track: say so plainly, and don't offer a Retry that can't work. */
+/** A removed / taken-down item: say so plainly, and don't offer a Retry that can't work. */
 class ErrorCopyUnavailableTest {
     @Test
     fun unavailableCopy() {
@@ -15,37 +15,38 @@ class ErrorCopyUnavailableTest {
         assertEquals("Not available on YouTube", ErrorCopy.statusLine(k, "YouTube"))
         assertEquals("Not available on YouTube", ErrorCopy.finalStatusLine(k, "YouTube"))
         assertEquals("Not available on YouTube", ErrorCopy.sheetTitle(k, "YouTube"))
-        assertEquals(
-            "This track was removed or is blocked in your region. Retrying won't help.",
-            ErrorCopy.sheetBody(k, "music.youtube.com"),
-        )
+        assertEquals("This item was removed or blocked. Retrying won't help.", ErrorCopy.sheetBody(k, "music.youtube.com"))
         assertEquals("Close", ErrorCopy.sheetPrimary(k, "YouTube"))
         assertNull(ErrorCopy.button(k, "YouTube"))
     }
 
     @Test
-    fun privateCopy() {
-        val k = DownloadErrorKind.Private
-        assertEquals("This video is private.", ErrorCopy.statusLine(k, "YouTube"))
-        assertEquals("Not available on YouTube", ErrorCopy.sheetTitle(k, "YouTube"))
-        assertEquals("This video is private.", ErrorCopy.sheetBody(k, "youtube.com"))
-        assertEquals("Close", ErrorCopy.sheetPrimary(k, "YouTube"))
+    fun geoBlockedKeepsItsOwnCopyAndRetry() {
+        val k = DownloadErrorKind.GeoBlocked
+        assertEquals("Not available in your region", ErrorCopy.statusLine(k, "YouTube"))
+        assertNull(ErrorCopy.sheetBody(k, "youtube.com"))
+        assertTrue(ErrorCopy.canRetry(k))
     }
 
     @Test
     fun copyNeverGuessesACause() {
-        val all = listOf(DownloadErrorKind.Unavailable, DownloadErrorKind.Private).flatMap {
-            listOfNotNull(ErrorCopy.statusLine(it, "YouTube"), ErrorCopy.sheetTitle(it, "YouTube"), ErrorCopy.sheetBody(it, null))
-        }
-        all.forEach { assertFalse(it, it.contains("government", ignoreCase = true)) }
+        val k = DownloadErrorKind.Unavailable
+        listOfNotNull(ErrorCopy.statusLine(k, "YouTube"), ErrorCopy.sheetTitle(k, "YouTube"), ErrorCopy.sheetBody(k, null))
+            .forEach {
+                assertFalse(it, it.contains("government", ignoreCase = true))
+                assertFalse(it, it.contains("VPN", ignoreCase = true))
+            }
     }
 
     @Test
-    fun onlyUnavailableAndPrivateCannotRetry() {
+    fun onlyUnavailableCannotRetry() {
         assertFalse(ErrorCopy.canRetry(DownloadErrorKind.Unavailable))
-        assertFalse(ErrorCopy.canRetry(DownloadErrorKind.Private))
-        (DownloadErrorKind.entries - DownloadErrorKind.Unavailable - DownloadErrorKind.Private)
-            .forEach { assertTrue(it.name, ErrorCopy.canRetry(it)) }
+        (DownloadErrorKind.entries - DownloadErrorKind.Unavailable).forEach { assertTrue(it.name, ErrorCopy.canRetry(it)) }
         assertTrue(ErrorCopy.canRetry(null))
+    }
+
+    @Test
+    fun finalNetworkFailureOpensDetails() {
+        assertEquals("Connection lost — tap for details", ErrorCopy.finalStatusLine(DownloadErrorKind.Network, "YouTube"))
     }
 }

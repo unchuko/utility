@@ -48,7 +48,8 @@ import app.unchuko.engine.siteDisplayName
 fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
     val colors = UnchukoTheme.colors
     val kind = row.errorKind ?: DownloadErrorKind.Unknown
-    val site = siteDisplayName(row.loginSite).ifBlank { "This site" }
+    // Vault rows mask their site everywhere else; keep it masked here too.
+    val site = if (row.isHidden) "This site" else siteDisplayName(row.loginSite).ifBlank { "This site" }
     USheet(onDismiss = onClose, skipPartiallyExpanded = true) {
         Column(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.xxl, vertical = Spacing.xxl),
@@ -62,7 +63,7 @@ fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onRemove: () -> U
             }
             Spacer(Modifier.height(Spacing.lg))
             Text(ErrorCopy.sheetTitle(kind, site), style = UnchukoTheme.type.title3, color = colors.label, textAlign = TextAlign.Center)
-            ErrorCopy.sheetBody(kind, row.loginSite)?.let {
+            ErrorCopy.sheetBody(kind, row.loginSite.takeUnless { row.isHidden })?.let {
                 Spacer(Modifier.height(Spacing.sm))
                 Text(it, style = UnchukoTheme.type.subhead, color = colors.label2, textAlign = TextAlign.Center)
             }

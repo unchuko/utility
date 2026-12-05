@@ -546,4 +546,45 @@ class YtDlpArgsTest {
         )
         assertEquals("140/ba[ext=m4a]/ba", YtDlpArgs.build(req).let { it[it.indexOf("-f") + 1] })
     }
+
+    @Test
+    fun videoFallbackOnlyNamesDecodableCodecsFirst() {
+        // No AV1 decoder; VP9 only up to 1080, avc1 up to 2160.
+        val cap = DeviceVideoCap(avc = 2160, vp9 = 1080, av1 = null)
+        val spec = YtDlpArgs.videoFormat(Selection.Video(formatId = "313", height = 2160, ext = "webm"), cap)
+        assertEquals(
+            "313+bestaudio[ext=m4a]/313+bestaudio/313/" +
+                "bv*[height=2160][vcodec^=avc1]+ba/" +
+                "bv*[height<=2160][vcodec^=avc1]+ba/bv*[height<=1080][vcodec^=vp9]+ba/bv*[height<=1080][vcodec^=vp09]+ba/" +
+                "b[height<=2160]/bv*[height<=2160]+ba",
+            spec,
+        )
+        assertFalse(spec.contains("av01"))
+        // Every codec-free alternative comes after all the decodable ones.
+        val alts = spec.split("/").drop(3)
+        assertTrue(alts.indexOfFirst { "vcodec" !in it } > alts.indexOfLast { "vcodec" in it })
+    }
+
+    @Test
+    fun videoFallbackPrefersAvcThenVp9ThenAv1AtTheSameHeight() {
+        val cap = DeviceVideoCap(avc = 1080, vp9 = 1080, av1 = 1080)
+        val alts = YtDlpArgs.videoFormat(Selection.Video("399", 1080, "mp4"), cap).split("/")
+        assertEquals(
+            listOf("bv*[height=1080][vcodec^=avc1]+ba", "bv*[height=1080][vcodec^=vp9]+ba", "bv*[height=1080][vcodec^=vp09]+ba", "bv*[height=1080][vcodec^=av01]+ba"),
+            alts.subList(3, 7),
+        )
+    }
+
+    @Test
+    fun videoRequestPassesItsCapToTheFallback() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Video(formatId = "299", height = 1080, ext = "mp4"),
+            outputDir = "/tmp/out",
+            videoCap = DeviceVideoCap(avc = 1080),
+        )
+        val spec = YtDlpArgs.build(req).let { it[it.indexOf("-f") + 1] }
+        assertTrue(spec, spec.contains("bv*[height=1080][vcodec^=avc1]+ba"))
+        assertFalse(spec, spec.contains("[ext=mp4]+ba"))
+    }
 }

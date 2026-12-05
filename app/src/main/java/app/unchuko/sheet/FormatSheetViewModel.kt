@@ -189,8 +189,14 @@ class FormatSheetViewModel(
         if (selections.isEmpty()) return emptyList()
         _state.update { it.copy(submitting = true) }
         try {
+            // A stored format id can be gone by download time; the fallback then needs this phone's decoders.
+            val cap = if (selections.any { it is Selection.Video }) withContext(io) { runCatching { videoCap() }.getOrNull() } else null
             val ids = selections.map { sel ->
-                queue.enqueue(info, DownloadRequest(url = link, selection = sel, subtitlesLang = s.subtitlesLang, trim = s.trim, outputDir = ""))
+                val selCap = if (sel is Selection.Video) cap else null
+                queue.enqueue(
+                    info,
+                    DownloadRequest(url = link, selection = sel, subtitlesLang = s.subtitlesLang, trim = s.trim, outputDir = "", videoCap = selCap),
+                )
             }
             s.siteKey?.let { presets.remember(it, s.activeChip?.selection ?: selections.first(), s.subtitlesLang) }
             return ids

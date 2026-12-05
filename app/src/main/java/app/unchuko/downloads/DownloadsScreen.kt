@@ -2,6 +2,7 @@ package app.unchuko.downloads
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,7 @@ import app.unchuko.data.settings.SettingsStore
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.CollapsingLargeTitleScaffold
+import app.unchuko.design.components.ItemState
 import app.unchuko.design.components.UChip
 import app.unchuko.design.components.UDownloadItem
 import app.unchuko.design.components.UGroup
@@ -171,7 +173,12 @@ private fun Section(
                     thumbnail = row.thumbnail,
                     retryable = app.unchuko.download.ErrorCopy.canRetry(row.errorKind),
                     onAction = { vm.onRowAction(row) },
-                    modifier = Modifier.weight(1f),
+                    // Failed rows: tap = the row action; long-press = details (also for sign-in / update fixes).
+                    modifier = Modifier.weight(1f).then(
+                        if (row.state == ItemState.Failed && !editing) {
+                            Modifier.combinedClickable(onClick = { vm.onRowAction(row) }, onLongClick = { vm.showDetails(row.id) })
+                        } else Modifier
+                    ),
                 )
                 if (editing) {
                     Box(

@@ -164,6 +164,11 @@ class DownloadsViewModel(
         }
     }
 
+    /** Long-press on a failed row: the details sheet for any kind (sign-in / update rows included). */
+    fun showDetails(id: Long) {
+        _detailsId.value = id
+    }
+
     /** "Try again" in the details sheet. */
     fun retryFromDetails(id: Long) = launch {
         _detailsId.value = null

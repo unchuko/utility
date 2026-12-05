@@ -216,7 +216,7 @@ class DownloadWorkerTest {
     }
 
     @Test
-    fun finalNetworkFailureSaysTapToRetry() = runTest {
+    fun finalNetworkFailureSaysTapForDetails() = runTest {
         val taskId = insertTask("https://youtube.com/watch?v=xyz", "youtube.com")
         engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Network, "Timed out")))
         val worker = TestListenableWorkerBuilder<DownloadWorker>(context)
@@ -228,7 +228,7 @@ class DownloadWorkerTest {
         assertEquals(ListenableWorker.Result.failure(), worker.doWork())
         val task = assertNotNull(taskDao.byId(taskId))
         assertEquals(TaskState.Failed, task.state)
-        assertEquals("Connection lost — tap to retry", task.statusLine)
+        assertEquals("Connection lost — tap for details", task.statusLine)
     }
 
     @Test
@@ -466,6 +466,39 @@ class DownloadWorkerTest {
         val logged = org.robolectric.shadows.ShadowLog.getLogsForTag(DownloadWorker.LOG_TAG).last()
         assertEquals(android.util.Log.WARN, logged.type)
         assertEquals("task $taskId site=youtube.com kind=Unknown: $detail", logged.msg)
+    }
+
+    @Test
+    fun hiddenTaskLogsNoTitleAndStoresNoDetail() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com", title = "Vault Secret Title")
+        taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(isHidden = true))
+        val stderr = "[download] Destination: /data/user/0/app.unchuko/files/staging/$taskId/Vault Secret Title [abc].mp4\n" +
+            "ERROR: Postprocessing: Conversion failed for Vault Secret Title"
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, stderr)))
+
+        createWorker(taskId).doWork()
+
+        val logged = org.robolectric.shadows.ShadowLog.getLogsForTag(DownloadWorker.LOG_TAG).last().msg
+        assertEquals("task $taskId kind=Unknown (hidden)", logged)
+        assertFalse(logged.contains("Vault Secret Title"))
+        assertFalse(logged.contains("youtube"))
+        assertNull(taskDao.byId(taskId)?.errorDetail)
+    }
+
+    @Test
+    fun visibleTaskDetailHasNoFileName() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com", title = "Some Title")
+        val stderr = "[Merger] Merging formats into \"/data/user/0/app.unchuko/files/staging/$taskId/Some Title [abc].mp4\"\n" +
+            "ERROR: Postprocessing: Conversion failed!"
+        engine.enqueueDownloadResult(Result.failure(EngineFailure(DownloadErrorKind.Unknown, stderr)))
+
+        createWorker(taskId).doWork()
+
+        val detail = assertNotNull(taskDao.byId(taskId)?.errorDetail)
+        assertFalse(detail.contains("Some Title"))
+        assertTrue(detail.contains("<file>.mp4"))
+        assertTrue(detail.endsWith("ERROR: Postprocessing: Conversion failed!"))
+        assertFalse(org.robolectric.shadows.ShadowLog.getLogsForTag(DownloadWorker.LOG_TAG).last().msg.contains("Some Title"))
     }
 
     @Test

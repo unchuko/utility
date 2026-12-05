@@ -218,16 +218,20 @@ class DownloadWorker(
             task.copy(
                 state = TaskState.Failed,
                 errorKind = kind.name,
-                errorDetail = detail,
+                // Vault items never show it, and it can name the file (title): don't keep it.
+                errorDetail = if (task.isHidden) null else detail,
                 statusLine = ErrorCopy.finalStatusLine(kind, siteDisplayName(task.site)),
             )
         )
         return Result.failure()
     }
 
-    /** [detail] is already tailed and redacted ([ErrorDetail]); cookie files are never read here. */
+    /**
+     * [detail] is already tailed and redacted ([ErrorDetail]); cookie files are never read here. Log.w ships in
+     * release builds, so a vault (hidden) task logs only its id and kind.
+     */
     private fun logFailure(task: DownloadTask, kind: DownloadErrorKind, detail: String) {
-        Log.w(LOG_TAG, failureLogLine(task.id, task.site, kind, detail))
+        Log.w(LOG_TAG, failureLogLine(task.id, task.site, kind, detail, hidden = task.isHidden))
     }
 
     /** System stop (constraints lost, quota) or user pause/cancel. */
@@ -269,8 +273,8 @@ class DownloadWorker(
 
         const val LOG_TAG = "Unchuko/Download"
 
-        fun failureLogLine(taskId: Long, site: String, kind: DownloadErrorKind, detail: String) =
-            "task $taskId site=$site kind=${kind.name}: $detail"
+        fun failureLogLine(taskId: Long, site: String, kind: DownloadErrorKind, detail: String, hidden: Boolean = false) =
+            if (hidden) "task $taskId kind=${kind.name} (hidden)" else "task $taskId site=$site kind=${kind.name}: $detail"
 
         fun uniqueName(taskId: Long) = "download-$taskId"
         fun taskKey(taskId: Long) = "download-$taskId"

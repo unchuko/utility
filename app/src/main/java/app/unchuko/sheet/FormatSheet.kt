@@ -342,7 +342,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             DownloadErrorKind.NeedsLogin -> key?.let { k -> { actions.onSignIn(k) } }
             DownloadErrorKind.ExtractorOutdated -> vm::updateAndRetry
             DownloadErrorKind.Network, DownloadErrorKind.Unknown -> vm::retry
-            DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.Private -> actions.onClose
+            DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable -> actions.onClose
             else -> null
         }
         if (primary != null && onPrimary != null) {
@@ -354,7 +354,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             Spacer(Modifier.height(Spacing.sm))
         }
         // These kinds' primary is already "Close"; a second dismiss button would be noise.
-        if (kind != DownloadErrorKind.NoMedia && kind != DownloadErrorKind.Unavailable && kind != DownloadErrorKind.Private) {
+        if (kind != DownloadErrorKind.NoMedia && kind != DownloadErrorKind.Unavailable) {
             UButton("Not now", onClick = actions.onClose, style = UButtonStyle.Plain, modifier = full)
         }
     }

@@ -30,6 +30,9 @@ object ErrorDetail {
     // Netscape cookie-file line: domain \t TRUE/FALSE \t path \t TRUE/FALSE \t expiry \t name \t value.
     private val COOKIE_FILE_LINE =
         Regex("(?im)^[^\\t\\n]*\\t(?:TRUE|FALSE)\\t[^\\t\\n]*\\t(?:TRUE|FALSE)\\t-?\\d+\\t[^\\t\\n]*\\t[^\\n]*$")
+    /** The same line as printed via repr() in yt-dlp warnings: literal backslash-t separators. */
+    private val COOKIE_FILE_LINE_ESCAPED =
+        Regex("(?i)[^\\s'\"]*\\\\t(?:TRUE|FALSE)\\\\t[^'\"\\n]*?\\\\t(?:TRUE|FALSE)\\\\t-?\\d+\\\\t[^'\"\\n]*")
     private val COOKIE_HEADER = Regex("(?i)\\b(set-cookie|cookie)(\\s*[:=]\\s*)[^\\n]*")
     private val AUTH_HEADER = Regex("(?i)\\b(authorization|proxy-authorization)(\\s*[:=]\\s*)[^\\n]*")
     private val BEARER = Regex("(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]+")
@@ -45,11 +48,30 @@ object ErrorDetail {
         "policy", "key-pair-id", "x-amz-signature", "x-amz-credential", "x-amz-security-token", "hdnts", "hdnea",
         "access_token", "auth", "jwt", "secret", "session",
     )
+    /** Signed values in URL path segments (googlevideo / manifest URLs: `/ip/1.2.3.4/…/sig/…`). */
+    private val URL = Regex("https?://[^\\s\"'<>]+")
+    private val SIGNED_PATH_SEGMENT =
+        Regex("(?i)/(ip|ipbits|sig|lsig|signature|expire|sparams|ei|pot|n|key)/[^/\\s\"'?#]+")
+    private val IPV4 = Regex("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])")
+
+    // Output files are named "%(title) [%(id)s].%(ext)s": file names carry titles (including vault items).
+    private const val EXT = "(\\.[A-Za-z0-9]{2,5})"
+    private val DESTINATION = Regex("(?im)(Destination:\\s*)(.+?)$EXT\\s*$")
+    private val MERGER = Regex("(?i)(Merging formats into\\s*\")([^\"\\n]+?)$EXT\"")
+    private val ALREADY = Regex("(?im)^(\\[download\\]\\s+)(.+?)$EXT( has already been downloaded)")
+    /** An absolute path's last segment (spaces and apostrophes allowed), keeping the directory and extension. */
+    private val ABS_PATH_FILE =
+        Regex("(?m)(?<![\\w:/.])((?:/[^/\\s\"'\\n]+)+/)([^/\\n\"]+?)$EXT(?=$|[\"'\\s,:;)\\]])")
+    private const val FILE = "<file>"
+
     /** Long opaque runs (tokens, visitor data, base64 blobs) with no path separators. */
     private val OPAQUE = Regex("(?<![A-Za-z0-9_/-])[A-Za-z0-9_-]{48,}={0,2}(?![A-Za-z0-9_/-])")
 
     fun redact(text: String): String {
         var s = COOKIE_FILE_LINE.replace(text, "<cookie line $REDACTED>")
+        s = COOKIE_FILE_LINE_ESCAPED.replace(s, "<cookie line $REDACTED>")
+        // File names first, while URLs are still intact (so URL paths can be told apart and skipped).
+        s = redactFileNames(s)
         s = COOKIE_HEADER.replace(s) { "${it.groupValues[1]}${it.groupValues[2]}$REDACTED" }
         s = AUTH_HEADER.replace(s) { "${it.groupValues[1]}${it.groupValues[2]}$REDACTED" }
         s = BEARER.replace(s, "Bearer $REDACTED")
@@ -58,8 +80,28 @@ object ErrorDetail {
             val signed = keys.any { it in SENSITIVE_QUERY_KEYS || it.startsWith("x-amz-") } || m.groupValues[2].length > 200
             if (signed) "${m.groupValues[1]}?$REDACTED" else m.value
         }
+        s = URL.replace(s) { m -> SIGNED_PATH_SEGMENT.replace(m.value) { "/${it.groupValues[1]}/$REDACTED" } }
         s = SECRET_PAIR.replace(s) { "${it.groupValues[1]}${it.groupValues[2]}$REDACTED" }
+        s = IPV4.replace(s, "<ip>")
         s = OPAQUE.replace(s, REDACTED)
         return s
     }
+
+    /** Replaces output file names (which contain the title) with `<file>`, keeping the extension. */
+    fun redactFileNames(text: String): String {
+        var s = DESTINATION.replace(text) { "${it.groupValues[1]}$FILE${it.groupValues[3]}" }
+        s = MERGER.replace(s) { "${it.groupValues[1]}$FILE${it.groupValues[3]}\"" }
+        s = ALREADY.replace(s) { "${it.groupValues[1]}$FILE${it.groupValues[3]}${it.groupValues[4]}" }
+        // Local paths only: URL paths are left alone.
+        val out = StringBuilder()
+        var last = 0
+        for (url in URL.findAll(s)) {
+            out.append(redactLocalPaths(s.substring(last, url.range.first))).append(url.value)
+            last = url.range.last + 1
+        }
+        return out.append(redactLocalPaths(s.substring(last))).toString()
+    }
+
+    private fun redactLocalPaths(text: String): String =
+        ABS_PATH_FILE.replace(text) { "${it.groupValues[1]}$FILE${it.groupValues[3]}" }
 }

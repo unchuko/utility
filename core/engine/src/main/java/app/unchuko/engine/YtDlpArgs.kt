@@ -117,7 +117,7 @@ object YtDlpArgs {
             }
             is Selection.Video -> {
                 args.addAll(listOf(
-                    "-f", videoFormat(sel),
+                    "-f", videoFormat(sel, r.videoCap),
                     "--merge-output-format", "mp4",
                     "--remux-video", "avi>mkv"
                 ))
@@ -171,16 +171,32 @@ object YtDlpArgs {
     /**
      * The picked format id first. Ids come from the sheet's fetch (fast YouTube fetch uses player_skip=js,
      * the download doesn't), so on a later run or Retry the id can be gone ("Requested format is not
-     * available"). Then fall back to the same height (same ext first), then the nearest lower height.
+     * available"). Then fall back to the same height, then the nearest lower height.
+     *
+     * With [cap] (this phone's decoders), the fallbacks only name codecs it decodes: at the same height each
+     * decodable codec (avc1, vp9, av01), then lower heights per codec within its limit, then a combined
+     * stream; a codec it can't decode is only reached by the last-resort generic forms. yt-dlp's own sort
+     * would otherwise prefer AV1 at the same height.
      */
-    fun videoFormat(sel: Selection.Video): String {
+    fun videoFormat(sel: Selection.Video, cap: DeviceVideoCap? = null): String {
         val id = sel.formatId
         val h = sel.height
-        return listOf(
-            "$id+bestaudio[ext=m4a]", "$id+bestaudio", id,
-            "bv*[height=$h][ext=${sel.ext}]+ba", "bv*[height=$h]+ba", "b[height=$h]",
-            "bv*[height<=$h]+ba", "b[height<=$h]",
-        ).joinToString("/")
+        val picked = listOf("$id+bestaudio[ext=m4a]", "$id+bestaudio", id)
+        if (cap?.maxHeight == null) {
+            return (picked + listOf(
+                "bv*[height=$h][ext=${sel.ext}]+ba", "bv*[height=$h]+ba", "b[height=$h]",
+                "bv*[height<=$h]+ba", "b[height<=$h]",
+            )).joinToString("/")
+        }
+        val codecs = listOf("avc1" to cap.avc, "vp9" to cap.vp9, "av01" to cap.av1).filter { it.second != null }
+        fun prefixes(codec: String) = if (codec == "vp9") listOf("vp9", "vp09") else listOf(codec)
+        val sameHeight = codecs.filter { it.second!! >= h }
+            .flatMap { (c, _) -> prefixes(c).map { "bv*[height=$h][vcodec^=$it]+ba" } }
+        val lower = codecs.map { (c, max) -> c to minOf(h, max!!) }
+            .sortedByDescending { it.second } // stable: ties keep avc1, vp9, av01
+            .flatMap { (c, limit) -> prefixes(c).map { "bv*[height<=$limit][vcodec^=$it]+ba" } }
+        val lastResort = listOf("b[height<=$h]", "bv*[height<=$h]+ba")
+        return (picked + sameHeight + lower + lastResort).joinToString("/")
     }
 
     /** The picked audio id, then the best audio in the same container, then any best audio. */

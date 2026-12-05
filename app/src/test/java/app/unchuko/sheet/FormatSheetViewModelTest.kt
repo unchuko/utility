@@ -137,6 +137,21 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun videoDownloadCarriesTheDecoderCapForTheFallback() = runTest {
+        engine.setInfoFor("https://youtu.be/abc", sampleInfo())
+        val cap = app.unchuko.engine.DeviceVideoCap(avc = 1080, vp9 = 2160)
+        val vm = FormatSheetViewModel(engine, presets, queue, freeSpace = { 41 * GIB }, io = dispatcher, videoCap = { cap })
+        vm.load("https://youtu.be/abc")
+        vm.toggle(RowKeys.MP3)
+
+        vm.download()
+
+        val bySelection = queue.calls.associate { it.second.selection::class to it.second.videoCap }
+        assertEquals(cap, bySelection[Selection.Video::class])
+        assertNull(bySelection[Selection.AudioMp3::class])
+    }
+
+    @Test
     fun emptyYoutubeMusicArtistShowsArtistMessageNotEmptyPicker() = runTest {
         val url = "https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w"
         engine.setInfoFor(url, playlistInfo(url, 0))

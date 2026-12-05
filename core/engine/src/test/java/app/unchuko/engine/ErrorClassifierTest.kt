@@ -69,9 +69,7 @@ class ErrorClassifierTest {
             "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is not available",
             "ERROR: [youtube] 8d3Fz2kQmLs: This video is not available",
             "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video has been removed by the uploader",
-            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is not available in your country",
-            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. The uploader has blocked it in your country",
-            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video contains content from SME, who has blocked it in your country on copyright grounds",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is no longer available due to a copyright claim on copyright grounds",
         ).forEach { stderr ->
             assertEquals(stderr, DownloadErrorKind.Unavailable, ErrorClassifier.classify(stderr))
             assertEquals(stderr, DownloadErrorKind.Unavailable, ErrorClassifier.classify(stderr, fetch = true))
@@ -79,12 +77,38 @@ class ErrorClassifierTest {
     }
 
     @Test
-    fun classifiesPrivateEvenWithSignInHint() {
-        val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Private video. Sign in if you've been granted access to this video. " +
-            "Use --cookies-from-browser or --cookies for the authentication."
-        assertEquals(DownloadErrorKind.Private, ErrorClassifier.classify(stderr))
+    fun regionBlocksStayGeoBlocked() {
+        listOf(
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video is not available in your country",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. The uploader has blocked it in your country",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This video contains content from SME, who has blocked it in your country on copyright grounds",
+            "ERROR: [youtube] 8d3Fz2kQmLs: The uploader has not made this video available in your country. " +
+                "You might want to use a VPN or a proxy server (with --proxy) to workaround.",
+            "ERROR: [Dailymotion] x8abc: Geo restricted video",
+        ).forEach { assertEquals(it, DownloadErrorKind.GeoBlocked, ErrorClassifier.classify(it)) }
     }
 
+    @Test
+    fun privateVideoKeepsTheSignInFix() {
+        val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Private video. Sign in if you've been granted access to this video. " +
+            "Use --cookies-from-browser or --cookies for the authentication."
+        assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(stderr))
+    }
+
+    @Test
+    fun ageAndBotChecksStayNeedsLogin() {
+        listOf(
+            "ERROR: [youtube] 8d3Fz2kQmLs: Sign in to confirm your age. This video may be inappropriate for some users. " +
+                "Use --cookies-from-browser or --cookies for the authentication.",
+            "ERROR: [youtube] 8d3Fz2kQmLs: Sign in to confirm you’re not a bot. " +
+                "Use --cookies-from-browser or --cookies for the authentication.",
+        ).forEach {
+            assertEquals(it, DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(it))
+            assertEquals(it, DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(it, fetch = true))
+        }
+    }
+
+    /** Intended: YouTube's "Video unavailable" wins over the generic sign-in hint yt-dlp appends. */
     @Test
     fun unavailableWithSignInHintIsStillUnavailable() {
         val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This content isn't available. " +
