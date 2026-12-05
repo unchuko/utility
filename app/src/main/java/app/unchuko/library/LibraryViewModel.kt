@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
+import app.unchuko.data.settings.LibraryViewModes
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.library.selection.LibraryPlayback
 import app.unchuko.library.selection.LibrarySelection
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -68,6 +70,9 @@ class LibraryViewModel(
     private val onDeleted: suspend (itemId: Long) -> Unit = {},
     /** The player for the bulk Play / Add to queue actions; null makes those two no-ops. */
     private val playback: LibraryPlayback? = null,
+    /** Persisted grid/list mode per segment (in the app: [app.unchuko.data.settings.SettingsStore]). */
+    viewModes: Flow<LibraryViewModes> = flowOf(LibraryViewModes()),
+    private val saveViewModes: suspend ((LibraryViewModes) -> LibraryViewModes) -> Unit = {},
 ) : ViewModel() {
     private data class Filter(val segment: Int = 0, val site: String? = null, val query: String = "")
 
@@ -113,6 +118,19 @@ class LibraryViewModel(
             )
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
+
+    /**
+     * Grid or list per segment; the screen shows `forSegment(state.segment)`. Null until the setting is read, so
+     * the screen doesn't flash the default layout (or reset a restored scroll position) before the real one.
+     */
+    val viewModes: StateFlow<LibraryViewModes?> =
+        viewModes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Switches the current segment between grid and list; the other segment keeps its mode. */
+    fun toggleViewMode() {
+        val segment = filter.value.segment
+        viewModelScope.launch { saveViewModes { it.with(segment, it.forSegment(segment).toggled()) } }
+    }
 
     fun selectSegment(index: Int) {
         // Sites differ per kind, so the selected site must be cleared when switching segments.

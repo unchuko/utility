@@ -614,6 +614,72 @@ object UIcons {
         }.build()
     }
 
+    /** Four rounded squares (show as grid). */
+    val Grid: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Grid",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            listOf(4f to 4f, 14f to 4f, 4f to 14f, 14f to 14f).forEach { (x, y) ->
+                path(
+                    fill = null,
+                    stroke = SolidColor(Color.Black),
+                    strokeLineWidth = 2f,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                    pathFillType = PathFillType.NonZero
+                ) {
+                    moveTo(x + 1f, y)
+                    horizontalLineToRelative(4f)
+                    arcToRelative(1f, 1f, 0f, false, true, 1f, 1f)
+                    verticalLineToRelative(4f)
+                    arcToRelative(1f, 1f, 0f, false, true, -1f, 1f)
+                    horizontalLineToRelative(-4f)
+                    arcToRelative(1f, 1f, 0f, false, true, -1f, -1f)
+                    verticalLineToRelative(-4f)
+                    arcToRelative(1f, 1f, 0f, false, true, 1f, -1f)
+                    close()
+                }
+            }
+        }.build()
+    }
+
+    /** Three bulleted lines (show as list). */
+    val ListView: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "ListView",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(9f, 6f)
+                horizontalLineTo(20f)
+                moveTo(9f, 12f)
+                horizontalLineTo(20f)
+                moveTo(9f, 18f)
+                horizontalLineTo(20f)
+                moveTo(4f, 6f)
+                horizontalLineToRelative(0.01f)
+                moveTo(4f, 12f)
+                horizontalLineToRelative(0.01f)
+                moveTo(4f, 18f)
+                horizontalLineToRelative(0.01f)
+            }
+        }.build()
+    }
+
     val Music: ImageVector by lazy {
         ImageVector.Builder(
             name = "Music",
