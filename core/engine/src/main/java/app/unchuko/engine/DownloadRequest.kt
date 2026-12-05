@@ -33,5 +33,5 @@ data class DownloadRequest(
     val trim: TrimRange? = null,
     val outputDir: String,
     val cookiesPath: String? = null,
-    val cacheDir: String
+    val cacheDir: String? = null
 )

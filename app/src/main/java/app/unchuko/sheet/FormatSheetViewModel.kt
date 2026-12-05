@@ -168,7 +168,7 @@ class FormatSheetViewModel(
         _state.update { it.copy(submitting = true) }
         try {
             val ids = selections.map { sel ->
-                queue.enqueue(info, DownloadRequest(url = link, selection = sel, subtitlesLang = s.subtitlesLang, trim = s.trim, outputDir = "", cacheDir = ""))
+                queue.enqueue(info, DownloadRequest(url = link, selection = sel, subtitlesLang = s.subtitlesLang, trim = s.trim, outputDir = ""))
             }
             s.siteKey?.let { presets.remember(it, s.activeChip?.selection ?: selections.first(), s.subtitlesLang) }
             return ids
@@ -231,7 +231,7 @@ class FormatSheetViewModel(
                     durationSec = entry.durationSec, thumbnailUrl = null,
                     videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
                 )
-                queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = "", cacheDir = ""))
+                queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = ""))
             }
         } catch (e: CancellationException) {
             throw e

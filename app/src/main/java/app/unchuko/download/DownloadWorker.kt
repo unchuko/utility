@@ -55,7 +55,7 @@ class DownloadWorker(
         val request = stored.copy(
             outputDir = stagingDir.absolutePath,
             cookiesPath = null,
-            cacheDir = applicationContext.cacheDir.absolutePath
+            cacheDir = stored.cacheDir ?: applicationContext.cacheDir.absolutePath
         )
 
         // Ruling R31: at most MAX_CONCURRENT downloads; the rest stay Queued ("Waiting").

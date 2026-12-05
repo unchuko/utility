@@ -39,19 +39,30 @@ object YtDlpArgs {
 
     /**
      * Determines if a retry without player_skip is needed.
+     * Only retries when player_skip could be the cause: ExtractorOutdated, Unknown, or empty formats.
+     * Does NOT retry on errors unrelated to player_skip: NeedsLogin, GeoBlocked, Unsupported, Network, NoSpace.
      *
      * @param result The Result from a fetchInfo attempt
-     * @return true if should retry (failure OR non-playlist with zero formats)
+     * @return true if should retry (retriable failure OR non-playlist with zero formats)
      */
     fun shouldRetryFull(result: Result<MediaInfo>): Boolean {
-        return result.isFailure || result.getOrNull()?.let { info ->
+        result.exceptionOrNull()?.let { ex ->
+            if (ex is EngineFailure) {
+                // Only retry on ExtractorOutdated or Unknown, not on user/network/policy errors
+                return ex.kind == DownloadErrorKind.ExtractorOutdated || ex.kind == DownloadErrorKind.Unknown
+            }
+            // Non-EngineFailure exceptions (e.g., unexpected crashes) → retry
+            return true
+        }
+        // Success: retry if non-playlist with zero formats
+        return result.getOrNull()?.let { info ->
             !info.isPlaylist && info.videoFormats.isEmpty() && info.audioFormats.isEmpty()
         } ?: false
     }
 
     private fun isYouTubeUrl(url: String): Boolean {
         val key = siteKey(url)
-        return key == "youtube.com" || key == "music.youtube.com"
+        return key == "youtube.com" || key == "music.youtube.com" || key == "youtube-nocookie.com"
     }
 
     fun build(r: DownloadRequest): List<String> {
@@ -70,7 +81,9 @@ object YtDlpArgs {
         ))
 
         // Cache directory
-        args.addAll(listOf("--cache-dir", "${r.cacheDir}/yt-dlp"))
+        r.cacheDir?.let { cacheDir ->
+            args.addAll(listOf("--cache-dir", "$cacheDir/yt-dlp"))
+        }
 
         // Selection-specific arguments
         when (val sel = r.selection) {
