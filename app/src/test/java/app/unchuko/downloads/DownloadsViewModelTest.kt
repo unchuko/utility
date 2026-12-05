@@ -6,6 +6,7 @@ import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.design.components.ItemState
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.UpdateOutcome
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -148,9 +149,65 @@ class DownloadsViewModelTest {
         override suspend fun retry(id: Long) {}
         override suspend fun cancel(id: Long) {}
         override suspend fun pauseAll() {}
+        override suspend fun resumeAll() {}
         override suspend fun updateEngine(): UpdateOutcome = UpdateOutcome.UpToDate
         override suspend fun setWifiOnly(on: Boolean) {}
         override suspend fun setWhileCharging(on: Boolean) {}
+    }
+
+    @Test
+    fun bulkToggleResumesWhenAllPausedAndPausesOnMix() = runTest {
+        val calls = mutableListOf<String>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun pauseAll() { calls += "pause" }
+            override suspend fun resumeAll() { calls += "resume" }
+        }
+        val tasks = MutableStateFlow(listOf(task(1, TaskState.Paused), task(2, TaskState.Failed)))
+        val vm = DownloadsViewModel(
+            tasks = tasks,
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { DeviceStorage(0, 1) },
+            actions = actions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        assertEquals(BulkAction.ResumeAll, vm.state.value.bulkAction)
+        vm.toggleAll()
+
+        tasks.value = listOf(task(1, TaskState.Paused), task(3, TaskState.Running))
+        assertEquals(BulkAction.PauseAll, vm.state.value.bulkAction)
+        vm.toggleAll()
+
+        assertEquals(listOf("resume", "pause"), calls)
+    }
+
+    @Test
+    fun doubleTapOnBulkChipIsIgnoredWhileOneIsRunning() = runTest {
+        val calls = mutableListOf<String>()
+        var gate = CompletableDeferred<Unit>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun pauseAll() { calls += "pause"; gate.await() }
+            override suspend fun resumeAll() { calls += "resume"; gate.await() }
+        }
+        val vm = DownloadsViewModel(
+            tasks = MutableStateFlow(listOf(task(1, TaskState.Paused))),
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { DeviceStorage(0, 1) },
+            actions = actions,
+        )
+
+        vm.toggleAll()
+        vm.toggleAll() // second tap while resumeAll is still running: ignored
+        assertEquals(listOf("resume"), calls)
+
+        gate.complete(Unit)
+        gate = CompletableDeferred()
+        vm.toggleAll() // once finished, the chip works again
+        assertEquals(listOf("resume", "resume"), calls)
+        gate.complete(Unit)
     }
 
     @Test

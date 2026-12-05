@@ -607,4 +607,73 @@ class DownloadWorkerTest {
         assertFalse(constraints.requiresCharging())
         assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
     }
+
+    @Test
+    fun resumeAllRequeuesOnlyPausedTasksOldestFirstWithConstraints() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        suspend fun add(state: TaskState, createdAt: Long) = taskDao.insert(
+            DownloadTask(
+                url = "https://youtube.com/watch?v=$createdAt", title = "T$createdAt", site = "youtube.com",
+                thumbnailUrl = null, requestJson = "{}", state = state, statusLine = "s", createdAt = createdAt,
+            )
+        )
+        val newerPaused = add(TaskState.Paused, 300)
+        val failed = add(TaskState.Failed, 100)
+        val olderPaused = add(TaskState.Paused, 200)
+        val running = add(TaskState.Running, 150)
+        val done = add(TaskState.Done, 50)
+        val requeued = mutableListOf<Long>()
+        val recordingDao = object : TaskDao by taskDao {
+            override suspend fun update(task: DownloadTask) {
+                if (task.state == TaskState.Queued) requeued += task.id
+                taskDao.update(task)
+            }
+        }
+        val queue = DownloadQueue(context, recordingDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+
+        queue.resumeAll()
+
+        assertEquals(listOf(olderPaused, newerPaused), requeued)
+        assertEquals(TaskState.Queued, taskDao.byId(olderPaused)?.state)
+        assertEquals("", taskDao.byId(newerPaused)?.statusLine)
+        assertEquals(TaskState.Failed, taskDao.byId(failed)?.state)
+        assertEquals(TaskState.Running, taskDao.byId(running)?.state)
+        assertEquals(TaskState.Done, taskDao.byId(done)?.state)
+        val wm = WorkManager.getInstance(context)
+        val constraints = wm.getWorkInfosForUniqueWork("download-$olderPaused").get().single().constraints
+        assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
+        assertTrue(constraints.requiresCharging())
+        assertTrue(wm.getWorkInfosForUniqueWork("download-$newerPaused").get().isNotEmpty())
+        assertTrue(wm.getWorkInfosForUniqueWork("download-$failed").get().isEmpty())
+    }
+
+    @Test
+    fun resumeAllResumesExactlyWhatPauseAllPaused() = runTest {
+        initTestWorkManager()
+        suspend fun add(state: TaskState, createdAt: Long, hidden: Boolean = false) = taskDao.insert(
+            DownloadTask(
+                url = "https://youtube.com/watch?v=$createdAt", title = "T$createdAt", site = "youtube.com",
+                thumbnailUrl = null, requestJson = "{}", state = state, createdAt = createdAt, isHidden = hidden,
+            )
+        )
+        val queued = add(TaskState.Queued, 1)
+        val running = add(TaskState.Running, 2)
+        val hiddenQueued = add(TaskState.Queued, 3, hidden = true)
+        val failed = add(TaskState.Failed, 4)
+        val done = add(TaskState.Done, 5, hidden = true)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        suspend fun ids(state: TaskState) =
+            taskDao.observeAll().first().filter { it.state == state }.map { it.id }.toSet()
+
+        queue.pauseAll()
+        val paused = ids(TaskState.Paused)
+        assertEquals(setOf(queued, running, hiddenQueued), paused)
+
+        queue.resumeAll()
+        assertEquals(paused, ids(TaskState.Queued))
+        assertEquals(emptySet(), ids(TaskState.Paused))
+        assertEquals(TaskState.Failed, taskDao.byId(failed)?.state)
+        assertEquals(TaskState.Done, taskDao.byId(done)?.state)
+    }
 }
