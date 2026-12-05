@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's dark bg. -->
+    <color name="splash_bg">#FF000000</color>
+    <item name="splash_glyph" type="drawable">@drawable/ic_launcher_glyph_white</item>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Neutral splash background (the app's light bg), so any chosen app icon sits on it. -->
+    <color name="splash_bg">#FFF2F2F7</color>
+    <!-- API 26–30 splash glyph: iris on the light background. -->
+    <item name="splash_glyph" type="drawable">@drawable/ic_launcher_glyph_iris</item>
+</resources>

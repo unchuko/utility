@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+: no icon override. With windowSplashScreenAnimatedIcon unset (null) the system splash draws the
+         launching component's icon, i.e. the enabled activity-alias's icon (the one picked in Appearance → App
+         icon). Only the background is set: neutral, day/night via values-night. -->
+    <style name="Theme.Unchuko.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@null</item>
+        <item name="postSplashScreenTheme">@style/Theme.Unchuko.Main</item>
+    </style>
+</resources>

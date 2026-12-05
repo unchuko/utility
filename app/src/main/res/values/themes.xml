@@ -4,10 +4,12 @@
          (an androidx.appcompat AlertDialog) can inflate; Compose draws everything else. -->
     <style name="Theme.Unchuko.Main" parent="Theme.AppCompat.DayNight.NoActionBar" />
 
-    <!-- Launch theme: splash (installSplashScreen) until the saved theme has loaded, then Theme.Unchuko.Main. -->
+    <!-- Launch theme: splash (installSplashScreen) until the saved theme has loaded, then Theme.Unchuko.Main.
+         API 26–30 (androidx compat splash): needs a fixed icon, so it shows the glyph, not the chosen app icon.
+         API 31+: see values-v31, where the system draws the launching alias's (= the chosen) icon. -->
     <style name="Theme.Unchuko.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#FF5856D6</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_glyph_white</item>
+        <item name="windowSplashScreenBackground">@color/splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_glyph</item>
         <item name="postSplashScreenTheme">@style/Theme.Unchuko.Main</item>
     </style>
 
