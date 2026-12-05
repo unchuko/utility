@@ -11,12 +11,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.Text
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,11 +21,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -62,9 +62,10 @@ import androidx.media3.ui.SubtitleView
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UButton
-import kotlin.math.roundToInt
+import app.unchuko.design.components.UButtonStyle
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
+import kotlin.math.roundToInt
 
 /** Controls hide this long after the last interaction while playing. */
 private const val CONTROLS_HIDE_MS = 3_000L
@@ -377,7 +378,7 @@ fun VideoPlayerScreen(
                     SeekHints(hint)
                 }
                 if (video.isBuffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(40.dp))
-                video.playbackError?.takeIf { current != null }?.let { PlaybackIssueOverlay(it, onOpenWith) }
+                video.playbackError?.takeIf { current != null }?.let { PlaybackIssueOverlay(it, onOpenWith, onClose) }
             }
             if (!fullscreen) {
                 VideoInfo(
@@ -409,7 +410,7 @@ private fun Activity.enterPip(aspect: Rational) {
 
 /** Over the black stage: why the video won't play, and a way out to another app. */
 @Composable
-private fun BoxScope.PlaybackIssueOverlay(issue: PlaybackIssue, onOpenWith: (() -> Unit)?) {
+private fun BoxScope.PlaybackIssueOverlay(issue: PlaybackIssue, onOpenWith: (() -> Unit)?, onClose: () -> Unit) {
     Column(
         Modifier.matchParentSize().background(Color.Black).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -417,5 +418,7 @@ private fun BoxScope.PlaybackIssueOverlay(issue: PlaybackIssue, onOpenWith: (() 
     ) {
         Text(issue.message, style = UnchukoTheme.type.headline, color = Color.White, textAlign = TextAlign.Center)
         if (onOpenWith != null) UButton(text = "Open with…", onClick = onOpenWith)
+        // The overlay covers the stage controls (⌄/✕), so it carries its own way out.
+        UButton(text = "Close", onClick = onClose, style = UButtonStyle.Plain)
     }
 }

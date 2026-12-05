@@ -2,8 +2,8 @@ package app.unchuko.player
 
 import android.view.SurfaceView
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player

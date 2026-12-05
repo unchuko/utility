@@ -58,6 +58,7 @@ class PlayerControllerVideoTest {
         var cues: CueGroup = CueGroup.EMPTY_TIME_ZERO
         var videoOutput: Any? = null
         var firstFrame = false
+        var error: androidx.media3.common.PlaybackException? = null
         var setMediaItemsCalls = 0
         var lastSetMediaItemsCount = -1
 
@@ -88,6 +89,7 @@ class PlayerControllerVideoTest {
             .setVideoSize(fVideoSize)
             .setCurrentCues(cues)
             .setNewlyRenderedFirstFrame(firstFrame)
+            .setPlayerError(error)
             .build()
 
         override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
@@ -383,5 +385,40 @@ class PlayerControllerVideoTest {
         controller.pause()
         idle()
         assertFalse(fake.fPlayWhenReady)
+    }
+
+    @Test
+    fun decoderErrorSetsPlaybackErrorAndNextPlayClearsIt() {
+        controller.playVideo(video)
+        idle()
+        val vp9 = Format.Builder().setSampleMimeType(MimeTypes.VIDEO_VP9).setWidth(3840).setHeight(2160).build()
+        fake.update {
+            tracks = Tracks(listOf(Tracks.Group(TrackGroup(vp9), false, intArrayOf(C.FORMAT_EXCEEDS_CAPABILITIES), booleanArrayOf(true))))
+        }
+        fake.update {
+            error = androidx.media3.common.PlaybackException(
+                "boom", null, androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+            )
+            fState = Player.STATE_IDLE
+        }
+        assertEquals(PlaybackIssue(PlaybackIssue.Kind.UnsupportedFormat, "4K VP9"), controller.video.value.playbackError)
+
+        fake.update { error = null }
+        controller.playVideo(video)
+        idle()
+        assertNull(controller.video.value.playbackError)
+    }
+
+    @Test
+    fun otherErrorsLeavePlaybackErrorNull() {
+        controller.playVideo(video)
+        idle()
+        fake.update {
+            error = androidx.media3.common.PlaybackException(
+                "io", null, androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            )
+            fState = Player.STATE_IDLE
+        }
+        assertNull(controller.video.value.playbackError)
     }
 }
