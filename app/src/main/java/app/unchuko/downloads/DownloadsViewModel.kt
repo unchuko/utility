@@ -68,8 +68,9 @@ class DownloadsViewModel(
     private val settings: Flow<DownloadSettings>,
     videoBytes: Flow<Long>,
     musicBytes: Flow<Long>,
-    private val deviceStorage: () -> DeviceStorage,
+    private val deviceStorage: () -> DeviceStorage?,
     private val actions: DownloadActions,
+    private val onDeleteLibraryItem: suspend (itemId: Long) -> Unit = {},
 ) : ViewModel() {
     private val editing = MutableStateFlow(false)
     private val updating = MutableStateFlow<Set<Long>>(emptySet())
@@ -102,7 +103,7 @@ class DownloadsViewModel(
     }
 
     fun refreshStorage() {
-        device.value = runCatching(deviceStorage).getOrNull()
+        device.value = runCatching { deviceStorage() }.getOrNull()?.let { it }
     }
 
     fun toggleEditing() {
@@ -118,6 +119,12 @@ class DownloadsViewModel(
     }
     fun pauseAll() = launch { actions.pauseAll() }
     fun remove(id: Long) = launch { actions.cancel(id) }
+
+    /** Remove from Downloads AND delete the library item (file + subtitles + resume state). */
+    fun removeWithDelete(downloadId: Long, libraryItemId: Long) = launch {
+        actions.cancel(downloadId)
+        onDeleteLibraryItem(libraryItemId)
+    }
 
     /** The row's trailing action: pause/resume, open the fix for a failure, or play a finished item. */
     fun onRowAction(row: DownloadRow) = launch {

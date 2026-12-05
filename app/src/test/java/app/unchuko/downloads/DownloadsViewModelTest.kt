@@ -113,4 +113,53 @@ class DownloadsViewModelTest {
         vm.toggleWhileCharging()
         assertEquals(false, stored.value.whileChargingOnly)
     }
+
+    @Test
+    fun removeWithDeleteFileTooCallsBothHistoryAndLibraryDelete() = runTest {
+        val cancelled = mutableListOf<Long>()
+        val deleted = mutableListOf<Long>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun cancel(id: Long) { cancelled += id }
+        }
+        val onDeleteLibraryItem: suspend (Long) -> Unit = { deleted += it }
+        val vm = DownloadsViewModel(
+            tasks = flowOf(emptyList()),
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = actions,
+            onDeleteLibraryItem = onDeleteLibraryItem,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+
+        vm.removeWithDelete(downloadId = 10L, libraryItemId = 20L)
+
+        assertEquals(listOf(10L), cancelled)
+        assertEquals(listOf(20L), deleted)
+    }
+
+    @Test
+    fun removeFromListOnlyCancelsDownloadNotLibraryItem() = runTest {
+        val cancelled = mutableListOf<Long>()
+        val deleted = mutableListOf<Long>()
+        val actions = object : DownloadActions by NoopActions {
+            override suspend fun cancel(id: Long) { cancelled += id }
+        }
+        val vm = DownloadsViewModel(
+            tasks = flowOf(emptyList()),
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = actions,
+            onDeleteLibraryItem = { deleted += it },
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+
+        vm.remove(10L)
+
+        assertEquals(listOf(10L), cancelled)
+        assertEquals(emptyList<Long>(), deleted)
+    }
 }
