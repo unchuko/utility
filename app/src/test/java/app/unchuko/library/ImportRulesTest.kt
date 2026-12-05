@@ -95,6 +95,50 @@ class ImportRulesTest {
     }
 
     @Test
+    fun embeddedSourceUrlGivesTheRealSite() {
+        val yt = EmbeddedTags("https://www.youtube.com/watch?v=SO4t-jxcMlQ", genre = "Music")
+        val video = ImportRules.toLibraryItem(file("Clip [SO4t-jxcMlQ].mp4"), null, null, tags = yt)!!
+        assertEquals("youtube.com", video.site) // a video stays YouTube even with genre=Music
+        assertEquals("https://www.youtube.com/watch?v=SO4t-jxcMlQ", video.sourceUrl)
+        val song = ImportRules.toLibraryItem(file("Song [SO4t-jxcMlQ].m4a", mime = "audio/mp4"), null, null, tags = yt)!!
+        assertEquals("music.youtube.com", song.site)
+        val insta = EmbeddedTags("https://www.instagram.com/reel/DgkdM3sSssB/")
+        assertEquals("instagram.com", ImportRules.toLibraryItem(file("R [DgkdM3sSssB].mp4"), null, null, tags = insta)!!.site)
+        val x = EmbeddedTags("https://twitter.com/u/status/1234567890")
+        assertEquals("x.com", ImportRules.toLibraryItem(file("P [1234567890].mp4"), null, null, tags = x)!!.site)
+        assertEquals(ImportRules.IMPORTED_SITE, ImportRules.toLibraryItem(file("P.mp4"), null, null, tags = EmbeddedTags())!!.site)
+        // A sidecar URL still wins over the tags.
+        val sidecar = SidecarInfo(null, null, "https://vimeo.com/1", null, null, null, null)
+        assertEquals("vimeo.com", ImportRules.toLibraryItem(file("V.mp4"), sidecar, null, tags = insta)!!.site)
+    }
+
+    @Test
+    fun siteForRules() {
+        assertEquals("youtube.com", ImportRules.siteFor("https://www.youtube.com/watch?v=a", MediaKind.Audio, null))
+        assertEquals("youtube.com", ImportRules.siteFor("https://www.youtube.com/watch?v=a", MediaKind.Audio, "Gaming"))
+        assertEquals("music.youtube.com", ImportRules.siteFor("https://www.youtube.com/watch?v=a", MediaKind.Audio, "music"))
+        assertEquals("music.youtube.com", ImportRules.siteFor("https://music.youtube.com/watch?v=a", MediaKind.Audio, null))
+        assertEquals("youtube.com", ImportRules.siteFor("https://youtu.be/a", MediaKind.Video, "Music"))
+        assertEquals(ImportRules.IMPORTED_SITE, ImportRules.siteFor("", MediaKind.Video, null))
+    }
+
+    @Test
+    fun youtubeThumbnailFromUrl() {
+        val hq = "https://i.ytimg.com/vi/SO4t-jxcMlQ/hqdefault.jpg"
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://www.youtube.com/watch?v=SO4t-jxcMlQ"))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://www.youtube.com/watch?feature=x&v=SO4t-jxcMlQ&t=3"))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://music.youtube.com/watch?v=SO4t-jxcMlQ"))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://youtu.be/SO4t-jxcMlQ"))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://www.youtube.com/shorts/SO4t-jxcMlQ"))
+        assertEquals(hq, ImportRules.youtubeThumbnail("https://m.youtube.com/watch?v=SO4t-jxcMlQ"))
+        assertNull(ImportRules.youtubeThumbnail("https://www.instagram.com/reel/DgkdM3sSssB/"))
+        assertNull(ImportRules.youtubeThumbnail("https://x.com/u/status/1234567890"))
+        assertNull(ImportRules.youtubeThumbnail("https://www.youtube.com/playlist?list=PL1"))
+        assertNull(ImportRules.youtubeThumbnail("https://www.youtube.com/watch?v=short"))
+        assertNull(ImportRules.youtubeThumbnail(null))
+    }
+
+    @Test
     fun thumbnailIsPassedIn() {
         val local = ImportRules.toLibraryItem(file("Clip [id2].webm"), null, null, thumbnail = "file:///thumbs/x.jpg")!!
         assertEquals("file:///thumbs/x.jpg", local.thumbnailUri)

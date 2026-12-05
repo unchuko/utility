@@ -21,23 +21,35 @@ class ImportThumbsTest {
     @Test
     fun sidecarWinsAndNoPosterIsMade() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals("https://i.ytimg.com/a.jpg", ImportThumbs.choose("https://i.ytimg.com/a.jpg", "content://t/a.webp", poster))
+        assertEquals("https://i.ytimg.com/a.jpg",
+            ImportThumbs.choose("https://i.ytimg.com/a.jpg", "content://t/a.webp", YT, poster))
         assertEquals(0, poster.calls)
     }
 
     @Test
-    fun siblingBeatsPoster() {
+    fun siblingBeatsDerivedAndPoster() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals("content://t/a.webp", ImportThumbs.choose(null, "content://t/a.webp", poster))
+        assertEquals("content://t/a.webp", ImportThumbs.choose(null, "content://t/a.webp", YT, poster))
+        assertEquals(0, poster.calls)
+    }
+
+    @Test
+    fun derivedYoutubeUrlBeatsPoster() {
+        val poster = FakePoster("file:///p.jpg")
+        assertEquals(YT, ImportThumbs.choose(null, null, YT, poster))
         assertEquals(0, poster.calls)
     }
 
     @Test
     fun posterIsTheLastResort() {
         val poster = FakePoster("file:///p.jpg")
-        assertEquals("file:///p.jpg", ImportThumbs.choose(null, null, poster))
+        assertEquals("file:///p.jpg", ImportThumbs.choose(null, null, null, poster))
         assertEquals(1, poster.calls)
-        assertNull(ImportThumbs.choose(null, null, FakePoster(null))) // poster failed: no thumbnail, import goes on
+        assertNull(ImportThumbs.choose(null, null, null, FakePoster(null))) // poster failed: import goes on
+    }
+
+    private companion object {
+        const val YT = "https://i.ytimg.com/vi/SO4t-jxcMlQ/hqdefault.jpg"
     }
 
     @Test

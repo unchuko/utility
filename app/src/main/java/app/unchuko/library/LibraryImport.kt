@@ -125,22 +125,23 @@ object ImportRules {
 
     /**
      * Sidecar first, then embedded tags, then the file name. Null when [file] isn't media.
-     * [thumbnail] is chosen by the caller (see [ImportThumbs.choose]).
+     * [thumbnail] is chosen by the caller (see [ImportThumbs.choose]); [tags] are the embedded source URL / genre.
      */
     fun toLibraryItem(
         file: FoundFile,
         sidecar: SidecarInfo?,
         probe: Probe?,
         thumbnail: String? = sidecar?.thumbnail,
+        tags: EmbeddedTags? = null,
     ): LibraryItem? {
         val kind = kindOf(file.mime, file.name) ?: return null
-        val sourceUrl = sidecar?.webpageUrl.orEmpty()
+        val sourceUrl = sidecar?.webpageUrl ?: tags?.sourceUrl.orEmpty()
         return LibraryItem(
             sourceUrl = sourceUrl,
             mediaId = sidecar?.id ?: mediaIdFromFileName(file.name) ?: file.name,
             title = sidecar?.title ?: probe?.title?.takeIf { it.isNotBlank() } ?: titleFromFileName(file.name),
             uploader = sidecar?.uploader ?: probe?.artist?.takeIf { it.isNotBlank() },
-            site = if (sourceUrl.isNotEmpty()) siteKey(sourceUrl) else IMPORTED_SITE,
+            site = siteFor(sourceUrl, kind, tags?.genre),
             kind = kind,
             contentUri = file.uri,
             thumbnailUri = thumbnail,
@@ -152,6 +153,44 @@ object ImportRules {
     }
 
     const val IMPORTED_SITE = "imported"
+
+    /**
+     * The same site key an in-app download gets ([siteKey] of the URL), "imported" without a URL.
+     * yt-dlp embeds `webpage_url`, which is www.youtube.com even for YouTube Music links, so an audio file
+     * from youtube.com whose embedded genre is "Music" is filed under music.youtube.com (YouTube Music).
+     */
+    fun siteFor(sourceUrl: String, kind: MediaKind, genre: String?): String {
+        if (sourceUrl.isEmpty()) return IMPORTED_SITE
+        val key = siteKey(sourceUrl)
+        val music = key == "youtube.com" && kind == MediaKind.Audio && genre.equals("Music", ignoreCase = true)
+        return if (music) "music.youtube.com" else key
+    }
+
+    private val ytId = Regex("^[A-Za-z0-9_-]{11}$")
+
+    /** The 11-char video id of a YouTube / YouTube Music / youtu.be URL; null otherwise. */
+    fun youtubeId(url: String): String? {
+        val uri = try {
+            java.net.URI(url)
+        } catch (_: Exception) {
+            return null
+        }
+        val host = siteKey(url)
+        if (host != "youtube.com" && host != "music.youtube.com") return null
+        val path = uri.rawPath.orEmpty().trim('/').split('/')
+        val candidate = when {
+            uri.host.orEmpty().lowercase().endsWith("youtu.be") -> path.firstOrNull()
+            path.firstOrNull() == "watch" -> uri.rawQuery.orEmpty().split('&')
+                .firstOrNull { it.startsWith("v=") }?.removePrefix("v=")
+            path.size >= 2 && path[0] in setOf("shorts", "live", "embed", "v") -> path[1]
+            else -> null
+        }
+        return candidate?.takeIf { ytId.matches(it) }
+    }
+
+    /** `https://i.ytimg.com/vi/<id>/hqdefault.jpg` for a YouTube URL; null for other sites. */
+    fun youtubeThumbnail(url: String?): String? =
+        url?.let(::youtubeId)?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
 
     /** After picking Movies/Unchuko suggest Music/Unchuko, and the other way round. */
     fun otherFolderHint(treeDocId: String): String? {
@@ -301,10 +340,14 @@ class LibraryImporter(
             ?.let { readSmallText(Uri.parse(it)) }
             ?.let(ImportRules::parseSidecar)
         val sibling = ImportThumbs.siblingImage(f.dir, f.name, images)
-        val item = withRetriever(Uri.parse(f.uri)) { r ->
+        val uri = Uri.parse(f.uri)
+        // Our own downloads carry the source page URL in the file's tags (yt-dlp --embed-metadata).
+        val tags = if (sidecar?.webpageUrl == null) readEmbeddedTags(context, uri) else null
+        val derived = ImportRules.youtubeThumbnail(sidecar?.webpageUrl ?: tags?.sourceUrl)
+        val item = withRetriever(uri) { r ->
             val probe = r?.let(::probe)
-            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling) { r?.let { makePoster(it, f.uri) } }
-            ImportRules.toLibraryItem(f, sidecar, probe, thumbnail)
+            val thumbnail = ImportThumbs.choose(sidecar?.thumbnail, sibling, derived) { r?.let { makePoster(it, f.uri) } }
+            ImportRules.toLibraryItem(f, sidecar, probe, thumbnail, tags)
         }
         if (item == null) return -1
         val id = try {

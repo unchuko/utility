@@ -5,7 +5,8 @@ import java.security.MessageDigest
 
 /**
  * Pure thumbnail rules for imported files (unit-tested). Per item, in order: the sidecar's https `thumbnail`,
- * a sibling image with the same base name, else a poster made locally from the file into `filesDir/thumbs/`.
+ * a sibling image with the same base name, a YouTube thumbnail URL from the embedded source URL, else a
+ * poster made locally from the file into `filesDir/thumbs/`.
  */
 object ImportThumbs {
     /** Sibling image extensions, most preferred first (yt-dlp writes `.webp` by default). */
@@ -31,9 +32,12 @@ object ImportThumbs {
         return IMAGE_EXT.firstNotNullOfOrNull { images["$dir/$b.$it"] }
     }
 
-    /** Sidecar URL, else sibling image, else [poster] (only asked for when both are missing). */
-    fun choose(sidecarThumb: String?, sibling: String?, poster: PosterMaker): String? =
-        sidecarThumb ?: sibling ?: poster.make()
+    /**
+     * Sidecar URL, else sibling image, else a URL derived from the embedded source (YouTube's
+     * `hqdefault.jpg`), else [poster] (only asked for when all of those are missing).
+     */
+    fun choose(sidecarThumb: String?, sibling: String?, derived: String?, poster: PosterMaker): String? =
+        sidecarThumb ?: sibling ?: derived ?: poster.make()
 
     /** Stable poster file name for a document: sha1 of its URI. */
     fun posterFileName(documentUri: String): String =
