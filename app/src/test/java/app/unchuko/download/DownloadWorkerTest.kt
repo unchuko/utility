@@ -110,7 +110,7 @@ class DownloadWorkerTest {
         title: String = "Test Video",
         selection: Selection = Selection.Best,
     ): Long {
-        val request = DownloadRequest(url = url, selection = selection, outputDir = "/ignored", cacheDir = "/cache")
+        val request = DownloadRequest(url = url, selection = selection, outputDir = "/ignored")
         return taskDao.insert(
             DownloadTask(
                 url = url,
@@ -434,7 +434,7 @@ class DownloadWorkerTest {
         val info = parserShapedInfo("https://www.youtube.com/watch?v=x")
         assertEquals("YouTube", info.site)
 
-        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x", cacheDir = "/cache"))
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
         assertEquals("youtube.com", taskDao.byId(taskId)?.site)
 
         val staged = stagedFile(taskId, "Test Video [x].mp4")
@@ -467,7 +467,7 @@ class DownloadWorkerTest {
         val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
         val info = parserShapedInfo("https://youtube.com/watch?v=abc")
 
-        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x", cacheDir = "/cache"))
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
 
         val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("download-$taskId").get()
         val constraints = infos.single().constraints

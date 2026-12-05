@@ -246,6 +246,20 @@ class YtDlpArgsTest {
     }
 
     @Test
+    fun fetchArgsYoutubeNoCookieContainsPlayerSkip() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://www.youtube-nocookie.com/embed/test",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--extractor-args"))
+        val index = args.indexOf("--extractor-args")
+        assertEquals("youtube:player_skip=js", args[index + 1])
+    }
+
+    @Test
     fun fetchArgsNonYoutubeUrlNoPlayerSkip() {
         val vimeoArgs = YtDlpArgs.fetchArgs(
             url = "https://vimeo.com/123456",
@@ -308,8 +322,90 @@ class YtDlpArgsTest {
     }
 
     @Test
-    fun shouldRetryFullOnFailure() {
-        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(Exception("Network error"))
+    fun downloadArgsWithNullCacheDirOmitsCacheArg() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Best,
+            outputDir = "/tmp/out",
+            cacheDir = null
+        )
+        val args = YtDlpArgs.build(req)
+
+        assertFalse(args.contains("--cache-dir"))
+    }
+
+    @Test
+    fun backwardCompatibilityDeserializeWithoutCacheDir() {
+        // JSON from pre-cacheDir version (no cacheDir field)
+        val oldJson = """{"url":"https://youtu.be/test","selection":{"type":"best"},"outputDir":"/tmp"}"""
+
+        val decoded = Json.decodeFromString<DownloadRequest>(oldJson)
+
+        assertEquals("https://youtu.be/test", decoded.url)
+        assertEquals(Selection.Best, decoded.selection)
+        assertEquals("/tmp", decoded.outputDir)
+        assertNull(decoded.cacheDir)
+    }
+
+    @Test
+    fun shouldRetryFullOnExtractorOutdated() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.ExtractorOutdated, "unable to extract")
+        )
+        assertTrue(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldRetryFullOnUnknownError() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.Unknown, "some error")
+        )
+        assertTrue(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullOnNeedsLogin() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.NeedsLogin, "login required")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullOnGeoBlocked() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.GeoBlocked, "not available in your country")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullOnUnsupported() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.Unsupported, "unsupported url")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullOnNetwork() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.Network, "network is unreachable")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullOnNoSpace() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.NoSpace, "no space left on device")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldRetryFullOnNonEngineFailure() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(Exception("unexpected error"))
         assertTrue(YtDlpArgs.shouldRetryFull(result))
     }
 
@@ -383,3 +479,4 @@ class YtDlpArgsTest {
         assertFalse(YtDlpArgs.shouldRetryFull(result))
     }
 }
+

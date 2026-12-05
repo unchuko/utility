@@ -36,40 +36,12 @@ class YtDlpEngine(private val context: Context) : MediaEngine {
 
     override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {
         val cacheDir = context.cacheDir.absolutePath
-
-        // Try fast fetch for YouTube (with player_skip=js)
-        val fastArgs = YtDlpArgs.fetchArgs(url, cookiesPath, cacheDir, fastYoutube = true)
-        val fastResult = runCatching {
+        fetchInfoWithRetry(url, cookiesPath, cacheDir) { fast ->
+            val args = YtDlpArgs.fetchArgs(url, cookiesPath, cacheDir, fastYoutube = fast)
             val request = YoutubeDLRequest(url)
-            request.addCommands(fastArgs)
+            request.addCommands(args)
             val response = YoutubeDL.getInstance().execute(request, null)
             MediaInfoParser.parse(response.out)
-        }
-
-        // Retry without player_skip if fast fetch failed or returned empty formats
-        if (YtDlpArgs.shouldRetryFull(fastResult)) {
-            val fullArgs = YtDlpArgs.fetchArgs(url, cookiesPath, cacheDir, fastYoutube = false)
-            try {
-                val request = YoutubeDLRequest(url)
-                request.addCommands(fullArgs)
-                val response = YoutubeDL.getInstance().execute(request, null)
-                return@withContext MediaInfoParser.parse(response.out)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val stderr = e.message ?: ""
-                throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
-            }
-        }
-
-        // Fast fetch succeeded with formats, return it
-        try {
-            fastResult.getOrThrow()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            val stderr = e.message ?: ""
-            throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
         }
     }
 
@@ -136,6 +108,44 @@ class YtDlpEngine(private val context: Context) : MediaEngine {
         val prefs = context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE)
         return prefs.getString("dlpVersion", null)
     }
+}
+
+/**
+ * Executes fetchInfo with fast-then-full retry logic.
+ * Tries fast fetch first (player_skip=js for YouTube), retries without skip if needed.
+ *
+ * @param url The URL to fetch
+ * @param cookiesPath Optional cookies file path
+ * @param cacheDir Cache directory
+ * @param fetch Lambda that performs the actual fetch (receives fastYoutube flag)
+ * @return MediaInfo on success
+ * @throws EngineFailure on failure
+ */
+internal suspend fun fetchInfoWithRetry(
+    url: String,
+    cookiesPath: String?,
+    cacheDir: String,
+    fetch: suspend (fast: Boolean) -> MediaInfo
+): MediaInfo {
+    // Try fast fetch for YouTube (with player_skip=js)
+    val fastResult = runCatching {
+        fetch(true)
+    }
+
+    // Retry without player_skip if fast fetch failed or returned empty formats
+    if (YtDlpArgs.shouldRetryFull(fastResult)) {
+        try {
+            return fetch(false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val stderr = e.message ?: ""
+            throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
+        }
+    }
+
+    // Fast fetch succeeded with formats, return it
+    return fastResult.getOrThrow()
 }
 
 /**
