@@ -137,11 +137,14 @@ val appModule = module {
     viewModel {
         val tasks = get<TaskDao>()
         val db = get<UnchukoDatabase>()
+        val settings = get<SettingsStore>()
         LibraryViewModel(
             get(),
             AndroidLibraryFileOps(androidContext(), get(), get()),
             saveHidden = { db.updateItemHidden(it) },
             onDeleted = { tasks.deleteDoneForItem(it) },
+            viewModes = settings.libraryViewModes,
+            saveViewModes = settings::updateLibraryViewModes,
         )
     }
     viewModel {
