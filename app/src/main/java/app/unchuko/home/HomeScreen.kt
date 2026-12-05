@@ -93,14 +93,17 @@ fun HomeScreen(
         onRefresh = {
             scope.launch {
                 isRefreshing = true
-                val startTime = System.currentTimeMillis()
-                vm.checkClipboard()
-                // Keep refreshing indicator visible for at least 600ms
-                val elapsed = System.currentTimeMillis() - startTime
-                if (elapsed < 600) {
-                    delay(600 - elapsed)
+                try {
+                    val startTime = System.currentTimeMillis()
+                    vm.checkClipboard()
+                    // Keep refreshing indicator visible for at least 600ms
+                    val elapsed = System.currentTimeMillis() - startTime
+                    if (elapsed < 600) {
+                        delay(600 - elapsed)
+                    }
+                } finally {
+                    isRefreshing = false
                 }
-                isRefreshing = false
             }
         },
     ) {
@@ -185,7 +188,12 @@ private fun CardSection(title: String, items: List<LibraryItem>, onSeeAll: () ->
 
     LaunchedEffect(items.firstOrNull()?.id) {
         val newFirstId = items.firstOrNull()?.id
-        val wasAtStart = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 50
+        val wasAtStart = wasAtStartAfterInsert(
+            previousFirstId,
+            items.map { it.id },
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset
+        )
         if (shouldJumpToStart(previousFirstId, newFirstId, wasAtStart)) {
             listState.scrollToItem(0)
         }
@@ -210,6 +218,18 @@ internal fun shouldJumpToStart(previousFirstId: Long?, newFirstId: Long?, wasAtS
     if (previousFirstId == null) return false
     if (previousFirstId == newFirstId) return false
     return wasAtStart
+}
+
+internal fun wasAtStartAfterInsert(
+    previousFirstId: Long?,
+    ids: List<Long>,
+    firstVisibleIndex: Int,
+    firstVisibleOffset: Int
+): Boolean {
+    if (previousFirstId == null) return true
+    val anchorIndex = ids.indexOfFirst { it == previousFirstId }
+    if (anchorIndex < 0) return false
+    return firstVisibleIndex == anchorIndex && firstVisibleOffset == 0
 }
 
 @Composable
