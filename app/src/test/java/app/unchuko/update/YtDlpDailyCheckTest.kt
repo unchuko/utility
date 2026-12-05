@@ -2,6 +2,7 @@ package app.unchuko.update
 
 import android.content.SharedPreferences
 import app.unchuko.engine.UpdateOutcome
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -74,12 +75,27 @@ class YtDlpDailyCheckTest {
         currentTime = 1000L
         outcome = UpdateOutcome.Failed("timeout")
         checker().runIfDue()
-        // Failure leaves the app version unchecked: the next launch tries again straight away.
+        // The first-run marker is set on failure too: retries follow the 1 h gap, not every cold start.
         currentTime += 1
+        assertEquals(CheckRun.NotDue, checker().runIfDue())
+        currentTime += hour
         assertTrue(checker().runIfDue() is CheckRun.Ran)
-        outcome = UpdateOutcome.UpToDate
-        checker().runIfDue()
-        assertEquals(3, updateCalls)
+        assertEquals(2, updateCalls)
+    }
+
+    @Test
+    fun concurrentChecksFetchOnce() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val c = YtDlpDailyCheck(prefs, { updateCalls++; gate.await(); UpdateOutcome.Updated("2026.11.23") },
+            { recorded = it }, { 1000L }, { true }, appVersion = 3L)
+        val a = async { c.runIfDue() }
+        val b = async { c.runIfDue(YtDlpSchedule.WORKER_MIN_GAP_MS) }
+        testScheduler.advanceUntilIdle()
+        gate.complete(Unit)
+        val runs = listOf(a.await(), b.await())
+        assertEquals(1, updateCalls)
+        assertTrue(CheckRun.NotDue in runs)
+        assertEquals(UpdateOutcome.Updated("2026.11.23"), recorded)
     }
 
     @Test

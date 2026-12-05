@@ -5,6 +5,8 @@ import androidx.work.Constraints
 import androidx.work.NetworkType
 import app.unchuko.engine.UpdateOutcome
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** What one automatic check did. Only [Ran] touches the network. */
 sealed interface CheckRun {
@@ -67,9 +69,14 @@ class YtDlpDailyCheck(
         private const val PREF_KEY = "ytdlp_last_check_ms"
         private const val PREF_FAILED = "ytdlp_last_check_failed"
         private const val PREF_APP_VERSION = "ytdlp_checked_app_version"
+
+        /** Process-wide: the launch check and a worker run can't both pass isDue before either writes. */
+        private val checkMutex = Mutex()
     }
 
-    suspend fun runIfDue(minGapMs: Long = CHECK_INTERVAL_MS): CheckRun {
+    suspend fun runIfDue(minGapMs: Long = CHECK_INTERVAL_MS): CheckRun = checkMutex.withLock { runLocked(minGapMs) }
+
+    private suspend fun runLocked(minGapMs: Long): CheckRun {
         val currentTime = now()
         val due = YtDlpSchedule.isDue(
             now = currentTime,
@@ -94,9 +101,9 @@ class YtDlpDailyCheck(
         prefs.edit().apply {
             putLong(PREF_KEY, currentTime)
             putBoolean(PREF_FAILED, failed)
-            // A failure leaves the app version unchecked, so the next launch tries again straight away.
-            if (!failed) putLong(PREF_APP_VERSION, appVersion)
-        }.apply()
+            // Set on failure too: a failed first check follows the 1 h retry gap, not every cold start.
+            putLong(PREF_APP_VERSION, appVersion)
+        }.commit()
         record(outcome)
         if (outcome is UpdateOutcome.Updated) onUpdated(outcome.version)
         return CheckRun.Ran(outcome)

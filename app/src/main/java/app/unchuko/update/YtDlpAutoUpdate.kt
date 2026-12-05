@@ -78,7 +78,7 @@ class YtDlpUpdateNotifier(
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE) }
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(app.unchuko.R.drawable.ic_launcher_glyph_white)
             .setContentTitle(text)
             .setSilent(true)
             .setAutoCancel(true)
@@ -104,6 +104,8 @@ class YtDlpCheckScheduler(private val context: Context) {
     fun schedulePeriodic(wifiOnly: Boolean) {
         val request = PeriodicWorkRequestBuilder<YtDlpCheckWorker>(24, TimeUnit.HOURS)
             .setConstraints(YtDlpSchedule.constraints(wifiOnly))
+            // The launch check covers now; the first periodic run must not race it.
+            .setInitialDelay(PERIODIC_INITIAL_DELAY_HOURS, TimeUnit.HOURS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
             .addTag(TAG)
             .build()
@@ -126,6 +128,7 @@ class YtDlpCheckScheduler(private val context: Context) {
         const val TAG = "ytdlp-check"
         const val PERIODIC_NAME = "ytdlp-check-periodic"
         const val RETRY_NAME = "ytdlp-check-retry"
+        const val PERIODIC_INITIAL_DELAY_HOURS = 12L
 
         /** What to do after a launch check: null = nothing; otherwise retry after that many minutes. */
         fun retryDelayAfterLaunch(run: CheckRun): Long? = when (run) {

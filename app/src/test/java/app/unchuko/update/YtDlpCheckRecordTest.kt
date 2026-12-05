@@ -26,6 +26,23 @@ class YtDlpCheckRecordTest {
     }
 
     @Test
+    fun statusIgnoresAnOlderResult() {
+        val prefs = FakePrefs()
+        val status = YtDlpStatus(prefs)
+        status.record(UpdateOutcome.Updated("2026.11.23"), atMs = 2000L)
+        status.record(UpdateOutcome.UpToDate, atMs = 1000L) // a slower check that started earlier
+        assertEquals(YtDlpCheckRecord(2000L, UpdateOutcome.Updated("2026.11.23")), status.lastCheck.value)
+        assertEquals(YtDlpCheckRecord(2000L, UpdateOutcome.Updated("2026.11.23")), YtDlpStatus(prefs).lastCheck.value)
+        status.record(UpdateOutcome.UpToDate, atMs = 3000L)
+        assertEquals(UpdateOutcome.UpToDate, status.lastCheck.value?.outcome)
+    }
+
+    @Test
+    fun periodicWorkWaitsBeforeItsFirstRun() {
+        assertEquals(12L, YtDlpCheckScheduler.PERIODIC_INITIAL_DELAY_HOURS)
+    }
+
+    @Test
     fun statusPersistsAcrossInstances() {
         val prefs = FakePrefs()
         YtDlpStatus(prefs) { 1000L }.record(UpdateOutcome.Updated("2026.11.23"))

@@ -45,8 +45,12 @@ class YtDlpStatus(
     private val _lastCheck = MutableStateFlow(YtDlpCheckRecord.decode(prefs?.getString(PREF_KEY, null)))
     val lastCheck: StateFlow<YtDlpCheckRecord?> = _lastCheck.asStateFlow()
 
-    fun record(outcome: UpdateOutcome) {
-        val rec = YtDlpCheckRecord(now(), outcome)
+    /** Ignores a result older than the one already recorded (two checks finishing out of order). */
+    @Synchronized
+    fun record(outcome: UpdateOutcome, atMs: Long = now()) {
+        val current = _lastCheck.value
+        if (current != null && atMs < current.atMs) return
+        val rec = YtDlpCheckRecord(atMs, outcome)
         prefs?.edit()?.putString(PREF_KEY, rec.encode())?.apply()
         _lastCheck.value = rec
     }
