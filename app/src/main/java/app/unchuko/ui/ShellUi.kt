@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UVideoCard
+import app.unchuko.design.components.UVideoRow
 
 /** Height of the bottom overlay (tab bar + mini-player) that tab content must clear. */
 val LocalBottomInset = compositionLocalOf { 0.dp }
@@ -85,13 +86,19 @@ fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = 
     }
 }
 
-/** A video card for a library row. */
+/**
+ * A library item as a grid card. Selection contract (same for [LibraryRow]): [onClick] = tap, [onLongClick] =
+ * long press (null = none); [selectionMode] shows a circle check on the card, [selected] fills it and tints the
+ * artwork. Defaults render the plain card.
+ */
 @Composable
 fun LibraryCard(
     item: LibraryItem,
     width: Dp,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
 ) {
     UVideoCard(
         title = item.title,
@@ -102,6 +109,36 @@ fun LibraryCard(
         onClick = onClick,
         width = width,
         onLongClick = onLongClick,
+        selectionMode = selectionMode,
+        selected = selected,
+    )
+}
+
+/**
+ * A library item as a full-width list row: the card's artwork and source pill, the title, "uploader · duration"
+ * and "format · size". Selection contract as [LibraryCard]: [selectionMode] shows a leading circle check,
+ * [selected] fills it and tints the row.
+ */
+@Composable
+fun LibraryRow(
+    item: LibraryItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
+) {
+    UVideoRow(
+        title = item.title,
+        subtitle = item.rowSubtitle(),
+        meta = item.cardMeta(),
+        source = item.sourceLabel(),
+        thumbnail = item.thumbnailUri,
+        onClick = onClick,
+        modifier = modifier,
+        onLongClick = onLongClick,
+        selectionMode = selectionMode,
+        selected = selected,
     )
 }
 
