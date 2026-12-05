@@ -126,9 +126,11 @@ class LibraryViewModel(
     val viewModes: StateFlow<LibraryViewModes?> =
         viewModes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Switches the current segment between grid and list; the other segment keeps its mode. */
-    fun toggleViewMode() {
-        val segment = filter.value.segment
+    /**
+     * Switches [segment] between grid and list; the other segment keeps its mode. The screen passes the segment
+     * it shows (`state.segment`), which can lag a segment tap until the list re-emits.
+     */
+    fun toggleViewMode(segment: Int) {
         viewModelScope.launch { saveViewModes { it.with(segment, it.forSegment(segment).toggled()) } }
     }
 

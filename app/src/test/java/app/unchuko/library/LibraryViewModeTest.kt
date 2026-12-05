@@ -39,13 +39,29 @@ class LibraryViewModeTest {
 
         assertEquals(LibraryViewModes(LibraryViewMode.Grid, LibraryViewMode.List), vm.viewModes.value)
 
-        vm.toggleViewMode() // Videos
+        vm.toggleViewMode(0) // Videos
         assertEquals(LibraryViewModes(LibraryViewMode.List, LibraryViewMode.List), vm.viewModes.value)
 
         vm.selectSegment(1)
-        vm.toggleViewMode() // Music
+        vm.toggleViewMode(1) // Music
         assertEquals(LibraryViewModes(LibraryViewMode.List, LibraryViewMode.Grid), vm.viewModes.value)
         assertEquals(LibraryViewMode.Grid, vm.viewModes.value?.forSegment(1))
         assertEquals(LibraryViewMode.List, vm.viewModes.value?.forSegment(0))
+    }
+
+    @Test
+    fun toggleUsesTheSegmentOnScreenNotTheLatestTap() = runTest {
+        val stored = MutableStateFlow(LibraryViewModes())
+        val vm = LibraryViewModel(
+            FakeLibraryDao(emptyList()), noFiles,
+            viewModes = stored,
+            saveViewModes = { transform -> stored.value = transform(stored.value) },
+        )
+        backgroundScope.launch(dispatcher) { vm.viewModes.collect {} }
+
+        vm.selectSegment(1) // Music tapped, but the screen still shows Videos when the toggle lands
+        vm.toggleViewMode(0)
+
+        assertEquals(LibraryViewModes(LibraryViewMode.List, LibraryViewMode.List), stored.value)
     }
 }

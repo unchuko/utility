@@ -1,12 +1,16 @@
 package app.unchuko.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,15 +27,22 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.entities.LibraryItem
+import app.unchuko.data.entities.MediaKind
 import app.unchuko.data.settings.LibraryViewMode
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
@@ -40,6 +51,12 @@ import app.unchuko.design.components.UChip
 import app.unchuko.design.components.USearchField
 import app.unchuko.design.components.USearchTrailing
 import app.unchuko.design.components.USegmented
+import app.unchuko.library.selection.BulkDeleteConfirmDialog
+import app.unchuko.library.selection.LibrarySelection
+import app.unchuko.library.selection.LibrarySelectionActionBar
+import app.unchuko.library.selection.LibrarySelectionTopBar
+import app.unchuko.library.selection.SelectionBackHandler
+import app.unchuko.library.selection.SelectionPlayTarget
 import app.unchuko.ui.CircleIconButton
 import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LibraryCard
@@ -47,118 +64,205 @@ import app.unchuko.ui.LibraryRow
 import app.unchuko.ui.LocalBottomInset
 import app.unchuko.ui.LocalSnackbar
 
-/** Figma "05 Library". */
+/**
+ * Figma "05 Library". Long-press an item to start selecting (tap then toggles); the selection bars replace the
+ * header's top bar and sit above the tab bar. [isCurrentTab] false (swiped to another tab) ends the selection.
+ */
 @Composable
 fun LibraryScreen(
     vm: LibraryViewModel,
     onPlay: (itemId: Long, audioOnly: Boolean) -> Unit,
+    onOpenNowPlaying: () -> Unit = {},
+    isCurrentTab: Boolean = true,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
+    val density = LocalDensity.current
     var menuFor by remember { mutableStateOf<LibraryItem?>(null) }
     var confirmDelete by remember { mutableStateOf<LibraryItem?>(null) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
+    var actionBarHeight by remember { mutableStateOf(0.dp) }
+
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selectionMode by vm.selectionMode.collectAsStateWithLifecycle()
+    val busy by vm.selectionBusy.collectAsStateWithLifecycle()
 
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(vm) {
+        vm.openPlayer.collect {
+            when (it) {
+                // Not onPlay(id, true): the Player route would replace the queue with the whole music library.
+                SelectionPlayTarget.NowPlaying -> onOpenNowPlaying()
+                // The queue already plays this video: the Player route reattaches, no restart.
+                is SelectionPlayTarget.Video -> onPlay(it.itemId, false)
+            }
+        }
+    }
+    LaunchedEffect(isCurrentTab) { if (!isCurrentTab) vm.clearSelection() }
+    SelectionBackHandler(enabled = selectionMode && isCurrentTab, onBack = vm::clearSelection)
 
     val viewModes by vm.viewModes.collectAsStateWithLifecycle()
-    val mode = viewModes?.forSegment(state.segment)
-    val grid = rememberLazyGridState()
-    val list = rememberLazyListState()
-    // The grid and the list keep their own states; when the shown one changes (toggle or segment), the new one
-    // starts at the old one's first item, so the collapsing title stays in step with what's on screen.
+    val segment = state.segment
+    val mode = viewModes?.forSegment(segment)
+    // Each segment has its own grid and list state, so each keeps its own position. Toggling grid/list within a
+    // segment starts the new view at the old one's first item, so the collapsing title stays in step.
+    val grids = listOf(rememberLazyGridState(), rememberLazyGridState())
+    val lists = listOf(rememberLazyListState(), rememberLazyListState())
+    val grid = grids[segment.coerceIn(0, 1)]
+    val list = lists[segment.coerceIn(0, 1)]
+    val shownView = mode?.let { ShownView(segment, it) }
     val shown = remember { ShownMode() }
-    if (mode != null && shown.mode != mode) {
-        shown.mode?.let { old -> carryScrollPosition(stateFor(old, grid, list), stateFor(mode, grid, list)) }
-        shown.mode = mode
-    }
-    val onLongPress: (LibraryItem) -> Unit = { menuFor = it }
-
-    CollapsingLargeTitleScaffold(
-        title = "Library",
-        scrollState = stateFor(mode ?: LibraryViewMode.Grid, grid, list),
-        trailing = {
-            when (mode) {
-                LibraryViewMode.Grid ->
-                    CircleIconButton(UIcons.ListView, contentDescription = "Show as list", onClick = vm::toggleViewMode)
-                LibraryViewMode.List ->
-                    CircleIconButton(UIcons.Grid, contentDescription = "Show as grid", onClick = vm::toggleViewMode)
-                null -> Unit // not read yet: nothing to toggle
+    SideEffect {
+        val old = shown.view
+        if (shownView != null && old != shownView) {
+            if (old != null && old.segment == shownView.segment) {
+                carryScrollPosition(stateFor(old.mode, grid, list), stateFor(shownView.mode, grid, list))
             }
-        },
-        pinned = {
-            USearchField(
-                value = state.query,
-                onValueChange = vm::setQuery,
-                placeholder = "Search",
-                leadingIcon = UIcons.Search,
-                trailing = USearchTrailing.Clear,
-            )
-            USegmented(
-                options = listOf("Videos", "Music"),
-                selectedIndex = state.segment,
-                onSelect = vm::selectSegment,
-            )
-        },
-    ) {
-        val bottom = LocalBottomInset.current + 20.dp
-        when (mode) {
-            LibraryViewMode.Grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                val gap = 14.dp
-                val cell = (maxWidth - 32.dp - gap) / 2
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    state = grid,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalArrangement = Arrangement.spacedBy(gap),
+            shown.view = shownView
+        }
+    }
+    val onItemClick: (LibraryItem) -> Unit = { item ->
+        if (selectionMode) vm.toggleSelection(item.id) else onPlay(item.id, false)
+    }
+    val onItemLongClick: (LibraryItem) -> Unit = { item ->
+        if (selectionMode) vm.toggleSelection(item.id) else vm.startSelection(item.id)
+    }
+    val bottom = LocalBottomInset.current + 20.dp + if (selectionMode) actionBarHeight else 0.dp
+
+    Box(Modifier.fillMaxSize()) {
+        CollapsingLargeTitleScaffold(
+            title = "Library",
+            scrollState = stateFor(mode ?: LibraryViewMode.Grid, grid, list),
+            trailing = {
+                when {
+                    selectionMode -> Unit // covered by the selection top bar
+                    mode == LibraryViewMode.Grid ->
+                        CircleIconButton(UIcons.ListView, contentDescription = "Show as list") { vm.toggleViewMode(segment) }
+                    mode == LibraryViewMode.List ->
+                        CircleIconButton(UIcons.Grid, contentDescription = "Show as grid") { vm.toggleViewMode(segment) }
+                    else -> Unit // not read yet: nothing to toggle
+                }
+            },
+            pinned = {
+                USearchField(
+                    value = state.query,
+                    onValueChange = vm::setQuery,
+                    placeholder = "Search",
+                    leadingIcon = UIcons.Search,
+                    trailing = USearchTrailing.Clear,
+                )
+                USegmented(
+                    options = listOf("Videos", "Music"),
+                    selectedIndex = state.segment,
+                    onSelect = vm::selectSegment,
+                )
+            },
+        ) {
+            when (mode) {
+                LibraryViewMode.Grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val gap = 14.dp
+                    val cell = (maxWidth - 32.dp - gap) / 2
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
+                        state = grid,
+                        modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = HEADER_KEY, contentType = HEADER_KEY) {
+                            LibraryHeader(state, vm)
+                        }
+                        gridItems(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                            LibraryCard(
+                                item = item,
+                                width = cell,
+                                onClick = { onItemClick(item) },
+                                onLongClick = { onItemLongClick(item) },
+                                selectionMode = selectionMode,
+                                selected = item.id in selected,
+                            )
+                        }
+                    }
+                }
+                LibraryViewMode.List -> LazyColumn(
+                    state = list,
+                    modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = bottom),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }, key = HEADER_KEY) { LibraryHeader(state, vm) }
-                    gridItems(state.items, key = { it.id }) { item ->
-                        LibraryCard(
+                    item(key = HEADER_KEY, contentType = HEADER_KEY) {
+                        // Same width as in the grid (so the same height), and the grid's 14dp gap with the rows' 8dp.
+                        LibraryHeader(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
+                    }
+                    items(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                        LibraryRow(
                             item = item,
-                            width = cell,
-                            onClick = { onPlay(item.id, false) },
-                            onLongClick = { onLongPress(item) },
-                            selectionMode = false,
-                            selected = false,
+                            onClick = { onItemClick(item) },
+                            onLongClick = { onItemLongClick(item) },
+                            selectionMode = selectionMode,
+                            selected = item.id in selected,
                         )
                     }
                 }
+                null -> Unit // the setting loads in a moment; no default-layout flash
             }
-            LibraryViewMode.List -> LazyColumn(
-                state = list,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = bottom),
-            ) {
-                item(key = HEADER_KEY) {
-                    // Same width as in the grid (so the same height), and the grid's 14dp gap with the rows' 8dp.
-                    LibraryHeader(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
-                }
-                items(state.items, key = { it.id }) { item ->
-                    LibraryRow(
-                        item = item,
-                        onClick = { onPlay(item.id, false) },
-                        onLongClick = { onLongPress(item) },
-                        selectionMode = false,
-                        selected = false,
-                    )
-                }
-            }
-            null -> Unit // the setting loads in a moment; no default-layout flash
+        }
+
+        if (selectionMode) {
+            LibrarySelectionTopBar(
+                count = selected.size,
+                allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id }),
+                onSelectAll = vm::selectAll,
+                onClear = vm::clearSelection,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .pointerInput(Unit) {}, // keeps taps off the header bar underneath
+            )
+            // Exactly one selected: "More" opens the old long-press menu for it.
+            val single = selected.singleOrNull()?.let { id -> state.items.firstOrNull { it.id == id } }
+            LibrarySelectionActionBar(
+                onPlay = vm::playSelection,
+                onQueue = vm::addSelectionToQueue,
+                onHide = vm::hideSelection,
+                onDelete = { confirmBulkDelete = true },
+                enabled = !busy,
+                onMore = single?.let { item -> { menuFor = item } },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = LocalBottomInset.current)
+                    .onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
+            )
         }
     }
 
     menuFor?.let { item ->
+        // Opened from "More": picking an entry ends the selection; dismissing the menu keeps it.
+        fun pick(action: () -> Unit) {
+            vm.clearSelection()
+            action()
+        }
         LibraryItemMenu(
             item = item,
             onDismiss = { menuFor = null },
-            onPlay = { onPlay(item.id, false) },
-            onPlayAudio = { onPlay(item.id, true) },
-            onHide = { vm.hide(item) },
-            onDelete = { confirmDelete = item },
-            onShare = { shareFile(context, item) },
+            onPlay = { pick { onPlay(item.id, false) } },
+            onPlayAudio = { pick { onPlay(item.id, true) } },
+            onHide = { pick { vm.hide(item) } },
+            onDelete = { pick { confirmDelete = item } },
+            onShare = { pick { shareFile(context, item) } },
+        )
+    }
+
+    if (confirmBulkDelete && selectionMode) {
+        BulkDeleteConfirmDialog(
+            count = selected.size,
+            kind = if (segment == 1) MediaKind.Audio else MediaKind.Video,
+            onCancel = { confirmBulkDelete = false },
+            onDelete = {
+                confirmBulkDelete = false
+                vm.deleteSelection()
+            },
         )
     }
 
@@ -175,9 +279,16 @@ fun LibraryScreen(
 }
 
 private const val HEADER_KEY = "header"
+private const val ITEM_TYPE = "item"
 
-/** The grid/list mode the screen last showed (plain holder: read and written only during composition). */
-private class ShownMode(var mode: LibraryViewMode? = null)
+/** Test tag of the items grid or list. */
+internal const val LIBRARY_ITEMS_TAG = "library_items"
+
+/** A segment shown in a grid/list mode. */
+private data class ShownView(val segment: Int, val mode: LibraryViewMode)
+
+/** The view the screen last showed (plain holder: written only in a SideEffect, after a composition applied). */
+private class ShownMode(var view: ShownView? = null)
 
 private fun stateFor(mode: LibraryViewMode, grid: LazyGridState, list: LazyListState): ScrollableState =
     if (mode == LibraryViewMode.Grid) grid else list
