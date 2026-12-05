@@ -24,6 +24,14 @@ import app.unchuko.design.Radius
 import app.unchuko.design.UnchukoTheme
 import coil3.compose.AsyncImage
 
+/**
+ * A video card: 16:9 artwork with a source pill and duration badge, a two-line title and a meta line.
+ *
+ * Selection contract (shared with [UVideoRow]): [onClick] is the tap (open/play, or toggle while selecting);
+ * [onLongClick] is the long press (null = none). While [selectionMode] is true a circle checkmark
+ * ([USelectionCheck]) shows on the artwork's top-end corner and the item reads as a checkbox; [selected] fills
+ * that check and washes the artwork with the accent. Both default to false, which renders the plain card.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun UVideoCard(
@@ -35,13 +43,16 @@ fun UVideoCard(
     onClick: () -> Unit,
     width: Dp = 172.dp,
     modifier: Modifier = Modifier,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    selectionMode: Boolean = false,
+    selected: Boolean = false,
 ) {
     val colors = UnchukoTheme.colors
 
     Column(
         modifier = modifier
             .width(width)
+            .selectionSemantics(selectionMode, selected)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -95,6 +106,13 @@ fun UVideoCard(
                     style = UnchukoTheme.type.caption,
                     color = Color.White
                 )
+            }
+
+            if (selectionMode && selected) {
+                Box(Modifier.matchParentSize().background(colors.accent.copy(alpha = SELECTED_TINT_ALPHA)))
+            }
+            if (selectionMode) {
+                USelectionCheck(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
             }
         }
 
