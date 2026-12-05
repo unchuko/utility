@@ -147,6 +147,21 @@ class PlayerController(
     /** Plays a video on its own (replaces the queue), resuming per [ResumePolicy]. */
     fun playVideo(item: LibraryItem) = play(item, audioOnly = false, queue = listOf(item))
 
+    /**
+     * Appends [items] to the end of the queue without interrupting playback. Returns false (and does nothing)
+     * when nothing is loaded, so the caller can start playback instead.
+     */
+    fun addToQueue(items: List<LibraryItem>): Boolean {
+        if (_queue.value.isEmpty()) return false
+        if (items.isEmpty()) return true
+        _queue.value = _queue.value + items
+        withController { c ->
+            c.addMediaItems(items.map(::toMediaItem))
+            refresh(c)
+        }
+        return true
+    }
+
     fun pause() = withController { it.pause() }
 
     fun attachVideoSurface(view: SurfaceView) = withController { c ->

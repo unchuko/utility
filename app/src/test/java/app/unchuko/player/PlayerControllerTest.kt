@@ -35,4 +35,20 @@ class PlayerControllerTest {
         assertEquals(listOf(song), controller.queue.value)
         assertEquals(1, connector.connectCalls)
     }
+
+    @Test
+    fun addToQueueNeedsSomethingLoadedThenAppends() {
+        val controller = PlayerController(FakeLibraryDao(), PendingConnector(), TestScope(UnconfinedTestDispatcher()))
+        val a = libraryItem(1, "youtube.com", kind = MediaKind.Audio)
+        val b = libraryItem(2, "youtube.com", kind = MediaKind.Audio)
+        val c = libraryItem(3, "youtube.com", kind = MediaKind.Audio)
+
+        assertEquals(false, controller.addToQueue(listOf(b)))
+        assertEquals(emptyList<Any>(), controller.queue.value)
+
+        controller.play(a)
+        assertTrue(controller.addToQueue(listOf(b, c)))
+        assertEquals(listOf(a, b, c), controller.queue.value)
+        assertEquals(a, controller.nowPlaying.value?.item) // playback not interrupted
+    }
 }

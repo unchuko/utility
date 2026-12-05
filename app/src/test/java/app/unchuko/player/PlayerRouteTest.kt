@@ -8,6 +8,20 @@ import org.junit.Test
 
 class PlayerRouteTest {
     @Test
+    fun videoScreenFollowsItsQueueToTheNextVideoOnly() {
+        val a = app.unchuko.library.libraryItem(1, "youtube.com")
+        val b = app.unchuko.library.libraryItem(2, "youtube.com")
+        val song = app.unchuko.library.libraryItem(3, "youtube.com", kind = MediaKind.Audio)
+        val other = app.unchuko.library.libraryItem(4, "youtube.com")
+
+        assertEquals(a, videoShown(a, a, listOf(a, b)))
+        assertEquals(b, videoShown(a, b, listOf(a, b))) // the queue advanced
+        assertEquals(a, videoShown(a, null, listOf(a, b)))
+        assertEquals(a, videoShown(a, song, listOf(a, song)))
+        assertEquals(a, videoShown(a, other, listOf(other))) // a different queue
+    }
+
+    @Test
     fun reopenActionSameItemReattaches() {
         // Mini player tap, or "Show video" after Audio: same item still playing → reattach, no restart.
         assertEquals(ReopenAction.Reattach, reopenAction(nowPlayingId = 7, ended = false, itemId = 7))

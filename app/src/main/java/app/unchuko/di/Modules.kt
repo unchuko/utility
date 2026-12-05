@@ -49,6 +49,7 @@ import app.unchuko.settings.YtDlpStatus
 import app.unchuko.update.UpdateChecker
 import app.unchuko.update.updateCheckerClient
 import app.unchuko.update.YtDlpDailyCheck
+import app.unchuko.library.selection.playerPlayback
 import android.content.Context
 import android.net.ConnectivityManager
 import androidx.core.content.getSystemService
@@ -142,6 +143,7 @@ val appModule = module {
             AndroidLibraryFileOps(androidContext(), get(), get()),
             saveHidden = { db.updateItemHidden(it) },
             onDeleted = { tasks.deleteDoneForItem(it) },
+            playback = playerPlayback(get()),
         )
     }
     viewModel {

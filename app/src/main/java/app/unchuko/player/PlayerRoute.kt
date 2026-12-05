@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
@@ -98,17 +99,33 @@ fun PlayerRoute(
             if (t.item.contentUri.startsWith("content://")) ({ openWith(context, t.item) }) else null,
             onClose,
         )
-        is PlayerTarget.Video -> VideoPlayerScreen(
-            item = t.item,
-            onAudioOnly = {
-                controller.setAudioOnly(true)
-                onOpenNowPlaying()
-            },
-            onClose = onClose,
-            canMinimize = canMinimize,
-            onOpenWith = if (t.item.contentUri.startsWith("content://")) ({ openWith(context, t.item) }) else null,
-        )
+        is PlayerTarget.Video -> {
+            // A queue of videos (bulk Play from the Library) moves on by itself: show whichever is playing.
+            val now by controller.nowPlaying.collectAsStateWithLifecycle()
+            val queue by controller.queue.collectAsStateWithLifecycle()
+            val shown = videoShown(t.item, now?.item, queue)
+            VideoPlayerScreen(
+                item = shown,
+                onAudioOnly = {
+                    controller.setAudioOnly(true)
+                    onOpenNowPlaying()
+                },
+                onClose = onClose,
+                canMinimize = canMinimize,
+                onOpenWith = if (shown.contentUri.startsWith("content://")) ({ openWith(context, shown) }) else null,
+            )
+        }
     }
+}
+
+/**
+ * The video the screen shows: the one it was opened on, or, once the queue it belongs to advanced to another
+ * video, that one. Anything else (an audio item, a different queue, nothing playing) keeps [opened].
+ */
+internal fun videoShown(opened: LibraryItem, playing: LibraryItem?, queue: List<LibraryItem>): LibraryItem {
+    if (playing == null || playing.id == opened.id || playing.kind != MediaKind.Video) return opened
+    val sameQueue = queue.any { it.id == opened.id } && queue.any { it.id == playing.id }
+    return if (sameQueue) playing else opened
 }
 
 /** Hidden items only play when opened from Hidden items (the route's fromHidden flag). */
