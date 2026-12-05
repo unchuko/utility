@@ -11,10 +11,12 @@ object ErrorCopy {
         DownloadErrorKind.Unsupported -> "This link isn't supported"
         DownloadErrorKind.Network -> "Connection lost — will retry"
         DownloadErrorKind.NoSpace -> "Not enough storage"
+        DownloadErrorKind.NoMedia -> NO_MEDIA_TITLE
         DownloadErrorKind.Unknown -> "Something went wrong — tap for details"
     }
 
     const val NETWORK_FINAL = "Connection lost — tap to retry"
+    const val NO_MEDIA_TITLE = "No video or audio here"
 
     /** Status line once a task has failed for good (no automatic retry left). */
     fun finalStatusLine(kind: DownloadErrorKind, site: String): String =
@@ -31,7 +33,17 @@ object ErrorCopy {
         DownloadErrorKind.ExtractorOutdated,
         DownloadErrorKind.GeoBlocked,
         DownloadErrorKind.Unsupported,
-        DownloadErrorKind.NoSpace -> statusLine(kind, site)
+        DownloadErrorKind.NoSpace,
+        DownloadErrorKind.NoMedia -> statusLine(kind, site)
+    }
+
+    /** Format-sheet body under the title; null = none. [siteKey] is "instagram.com" etc. */
+    fun sheetBody(kind: DownloadErrorKind, siteKey: String?): String? = when (kind) {
+        DownloadErrorKind.NeedsLogin ->
+            "This content is only visible when signed in. Sign in once — your session is encrypted and never leaves this phone."
+        DownloadErrorKind.NoMedia -> "Only videos and music can be downloaded. " +
+            if (siteKey == "instagram.com") "Choose a video, reel or audio post." else "Choose a link to a video or song."
+        else -> null
     }
 
     /** Format-sheet primary button; null = "Not now" only. */
@@ -39,6 +51,7 @@ object ErrorCopy {
         DownloadErrorKind.NeedsLogin -> "Sign in to $site"
         DownloadErrorKind.ExtractorOutdated -> "Update & retry"
         DownloadErrorKind.Network, DownloadErrorKind.Unknown -> "Try again"
+        DownloadErrorKind.NoMedia -> "Close"
         else -> null
     }
 

@@ -1,0 +1,44 @@
+package app.unchuko.download
+
+import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.siteKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Sharing an Instagram photo post: explain it, don't say "Something went wrong". */
+class ErrorCopyNoMediaTest {
+    @Test
+    fun titleAndPrimary() {
+        assertEquals("No video or audio here", ErrorCopy.sheetTitle(DownloadErrorKind.NoMedia, "Instagram"))
+        assertEquals("Close", ErrorCopy.sheetPrimary(DownloadErrorKind.NoMedia, "Instagram"))
+        assertNull(ErrorCopy.button(DownloadErrorKind.NoMedia, "Instagram"))
+    }
+
+    @Test
+    fun instagramHint() {
+        assertEquals(
+            "Only videos and music can be downloaded. Choose a video, reel or audio post.",
+            ErrorCopy.sheetBody(DownloadErrorKind.NoMedia, siteKey("https://www.instagram.com/p/C9xYz1AbCdE/")),
+        )
+    }
+
+    @Test
+    fun genericHint() {
+        assertEquals(
+            "Only videos and music can be downloaded. Choose a link to a video or song.",
+            ErrorCopy.sheetBody(DownloadErrorKind.NoMedia, "example.com"),
+        )
+        assertEquals(
+            "Only videos and music can be downloaded. Choose a link to a video or song.",
+            ErrorCopy.sheetBody(DownloadErrorKind.NoMedia, null),
+        )
+    }
+
+    @Test
+    fun otherKindsUnchanged() {
+        assertEquals("Try again", ErrorCopy.sheetPrimary(DownloadErrorKind.Unknown, "X"))
+        assertEquals("Update & retry", ErrorCopy.sheetPrimary(DownloadErrorKind.ExtractorOutdated, "X"))
+        assertNull(ErrorCopy.sheetBody(DownloadErrorKind.Unknown, "instagram.com"))
+    }
+}

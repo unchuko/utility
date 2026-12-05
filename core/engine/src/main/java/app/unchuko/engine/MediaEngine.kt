@@ -139,14 +139,19 @@ internal suspend fun fetchInfoWithRetry(
 
     // Retry without player_skip if fast fetch failed or returned empty formats
     if (YtDlpArgs.shouldRetryFull(fastResult)) {
-        try {
-            return fetch(false)
+        val full = try {
+            fetch(false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val stderr = e.message ?: ""
-            throw EngineFailure(ErrorClassifier.classify(stderr), stderr)
+            throw EngineFailure(ErrorClassifier.classify(stderr, fetch = true), stderr)
         }
+        // Still nothing to download (e.g. an Instagram photo post): say so instead of an empty sheet.
+        if (!full.isPlaylist && full.videoFormats.isEmpty() && full.audioFormats.isEmpty()) {
+            throw EngineFailure(DownloadErrorKind.NoMedia, "No video or audio formats")
+        }
+        return full
     }
 
     // Fast fetch succeeded with formats, return it

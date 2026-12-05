@@ -316,11 +316,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
     val key = state.siteKey
     val title = ErrorCopy.sheetTitle(kind, site)
     val primary = ErrorCopy.sheetPrimary(kind, site)
-    val body = when (kind) {
-        DownloadErrorKind.NeedsLogin ->
-            "This content is only visible when signed in. Sign in once — your session is encrypted and never leaves this phone."
-        else -> null
-    }
+    val body = ErrorCopy.sheetBody(kind, key)
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.xxl, vertical = Spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -346,6 +342,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             DownloadErrorKind.NeedsLogin -> key?.let { k -> { actions.onSignIn(k) } }
             DownloadErrorKind.ExtractorOutdated -> vm::updateAndRetry
             DownloadErrorKind.Network, DownloadErrorKind.Unknown -> vm::retry
+            DownloadErrorKind.NoMedia -> actions.onClose
             else -> null
         }
         if (primary != null && onPrimary != null) {
@@ -356,6 +353,9 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
             UButton("Import cookies file instead", onClick = { actions.onImportCookies(key) }, style = UButtonStyle.Tinted, modifier = full)
             Spacer(Modifier.height(Spacing.sm))
         }
-        UButton("Not now", onClick = actions.onClose, style = UButtonStyle.Plain, modifier = full)
+        // NoMedia's primary is already "Close"; a second dismiss button would be noise.
+        if (kind != DownloadErrorKind.NoMedia) {
+            UButton("Not now", onClick = actions.onClose, style = UButtonStyle.Plain, modifier = full)
+        }
     }
 }

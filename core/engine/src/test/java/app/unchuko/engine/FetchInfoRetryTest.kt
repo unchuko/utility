@@ -190,4 +190,21 @@ class FetchInfoRetryTest {
         assertTrue(fastCalled)
         assertFalse(fullCalled)
     }
+
+    @Test
+    fun emptyAfterFullRetryIsNoMedia() = runTest {
+        val photo = sampleInfo.copy(videoFormats = emptyList(), audioFormats = emptyList())
+        val e = runCatching { fetchInfoWithRetry("https://www.instagram.com/p/abc/", null, "/cache") { photo } }.exceptionOrNull()
+        assertEquals(DownloadErrorKind.NoMedia, (e as EngineFailure).kind)
+    }
+
+    @Test
+    fun noVideoStderrOnFullFetchIsNoMedia() = runTest {
+        val e = runCatching {
+            fetchInfoWithRetry("https://www.instagram.com/p/abc/", null, "/cache") {
+                throw RuntimeException("ERROR: [Instagram] abc: There is no video in this post")
+            }
+        }.exceptionOrNull()
+        assertEquals(DownloadErrorKind.NoMedia, (e as EngineFailure).kind)
+    }
 }

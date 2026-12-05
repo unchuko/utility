@@ -7,15 +7,18 @@ enum class DownloadErrorKind {
     Unsupported,
     Network,
     NoSpace,
+    /** The link has no video or audio (e.g. an Instagram photo post). Fetch only. */
+    NoMedia,
     Unknown
 }
 
 object ErrorClassifier {
     /**
      * Classifies a yt-dlp stderr string into an error kind.
-     * Patterns are checked in order as specified in the brief.
+     * Patterns are checked in order as specified in the brief. [fetch] = the error came from fetching info
+     * (format list), where "no video" means the post has none; during a download it means something else.
      */
-    fun classify(stderr: String): DownloadErrorKind {
+    fun classify(stderr: String, fetch: Boolean = false): DownloadErrorKind {
         val lowerStderr = stderr.lowercase()
 
         // 1. NoSpace
@@ -45,7 +48,12 @@ object ErrorClassifier {
             return DownloadErrorKind.Unsupported
         }
 
-        // 5. ExtractorOutdated
+        // 5. NoMedia (fetch only): before ExtractorOutdated, since these lines can carry "please report this issue".
+        if (fetch && NO_MEDIA.any { lowerStderr.contains(it) }) {
+            return DownloadErrorKind.NoMedia
+        }
+
+        // 6. ExtractorOutdated
         if (lowerStderr.contains("unable to extract") ||
             lowerStderr.contains("nsig extraction failed") ||
             lowerStderr.contains("please report this issue") ||
@@ -53,7 +61,7 @@ object ErrorClassifier {
             return DownloadErrorKind.ExtractorOutdated
         }
 
-        // 6. Network
+        // 7. Network
         if (lowerStderr.contains("unable to download webpage") ||
             lowerStderr.contains("timed out") ||
             lowerStderr.contains("network is unreachable") ||
@@ -61,7 +69,15 @@ object ErrorClassifier {
             return DownloadErrorKind.Network
         }
 
-        // 7. Unknown
+        // 8. Unknown
         return DownloadErrorKind.Unknown
     }
+
+    private val NO_MEDIA = listOf(
+        "there is no video in this post",
+        "no video formats found",
+        "no video could be found",
+        "this post has no video",
+        "requested format is not available",
+    )
 }
