@@ -58,6 +58,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
@@ -80,6 +82,7 @@ private const val SEEK_HINT_MS = 500L
  * is a tab screen, where the mini player shows); otherwise they close and pause. Both leave via [onClose].
  * Vertical swipes: down minimizes (only if [canMinimize]), up enters fullscreen; in fullscreen down exits it.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(
     item: LibraryItem,

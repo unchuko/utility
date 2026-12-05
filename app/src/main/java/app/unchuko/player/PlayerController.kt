@@ -1,6 +1,7 @@
 package app.unchuko.player
 
 import android.view.SurfaceView
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -11,6 +12,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +63,7 @@ data class VideoState(
  * The app side of [PlaybackService]: owns one MediaController connection, mirrors its state into [queue] and
  * [nowPlaying], and saves resume positions (every 5 s while playing, and on pause / stop / track change).
  */
+@OptIn(UnstableApi::class)
 class PlayerController(
     private val library: LibraryDao,
     private val connector: PlayerConnector,
