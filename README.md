@@ -58,12 +58,12 @@ Download the latest APK from the [Releases](https://github.com/unchuko/utility/r
 To verify the APK signature and certificate SHA-256:
 
 ```bash
-apksigner verify --print-certs unchuko-v1.0.0-universal-release.apk
+apksigner verify --print-certs unchuko-v1.1.0-arm64-v8a.apk
 ```
 
-**Signing certificate SHA-256:** `TO_BE_FILLED_AFTER_FIRST_RELEASE`
+**Signing certificate SHA-256:** `BA:BD:77:BD:CD:86:42:78:E3:93:4F:9A:25:EC:AA:6F:E0:12:60:59:29:2A:41:8D:F5:59:80:CD:D4:AD:3C:98`
 
-(This will be filled in after the first release is built with the actual signing certificate.)
+Releases from 1.1.0 on are signed with this certificate. Versions 1.0.x used a different key, so uninstall them once before installing 1.1.0.
 
 ## Building from Source
 
