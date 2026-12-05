@@ -1,5 +1,7 @@
 package app.unchuko.design.components
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +96,8 @@ fun USearchField(
                     .clickable(onClick = trailing.onClick)
             )
             USearchTrailing.Clear -> if (value.isNotEmpty()) {
+                // Keeps the 44dp touch area from reaching over the end of the text.
+                Spacer(Modifier.width(6.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
