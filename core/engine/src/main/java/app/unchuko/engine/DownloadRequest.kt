@@ -32,5 +32,6 @@ data class DownloadRequest(
     val subtitlesLang: String? = null,
     val trim: TrimRange? = null,
     val outputDir: String,
-    val cookiesPath: String? = null
+    val cookiesPath: String? = null,
+    val cacheDir: String
 )

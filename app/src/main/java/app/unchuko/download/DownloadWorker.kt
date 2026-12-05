@@ -52,7 +52,11 @@ class DownloadWorker(
         }
         // Stable staging dir + no cookies path => identical yt-dlp args on every re-run, so --continue resumes.
         val stagingDir = DownloadPaths.stagingDir(deps.stagingRoot, taskId).apply { mkdirs() }
-        val request = stored.copy(outputDir = stagingDir.absolutePath, cookiesPath = null)
+        val request = stored.copy(
+            outputDir = stagingDir.absolutePath,
+            cookiesPath = null,
+            cacheDir = applicationContext.cacheDir.absolutePath
+        )
 
         // Ruling R31: at most MAX_CONCURRENT downloads; the rest stay Queued ("Waiting").
         // R35: a waiting worker runs in the foreground (silent notification) so the system doesn't stop it.
