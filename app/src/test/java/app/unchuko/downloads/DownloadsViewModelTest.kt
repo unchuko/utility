@@ -194,4 +194,28 @@ class DownloadsViewModelTest {
         assertEquals("youtube.com", visible.site)
         assertEquals(false, visible.isHidden)
     }
+
+    @Test
+    fun hiddenNeedsLoginRowMasksSiteButOpensLoginForRealSite() = runTest {
+        val tasks = flowOf(listOf(task(1, TaskState.Failed, DownloadErrorKind.NeedsLogin.name).copy(isHidden = true)))
+        val vm = DownloadsViewModel(
+            tasks = tasks,
+            settings = flowOf(DownloadSettings()),
+            videoBytes = flowOf(0L),
+            musicBytes = flowOf(0L),
+            deviceStorage = { null },
+            actions = NoopActions,
+        )
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+        val events = mutableListOf<DownloadsEvent>()
+        backgroundScope.launch(dispatcher) { vm.events.collect { events += it } }
+
+        val row = vm.state.value.attention.single()
+        assertEquals("", row.site)
+        assertEquals("youtube.com", row.loginSite)
+
+        vm.onRowAction(row)
+
+        assertEquals(listOf<DownloadsEvent>(DownloadsEvent.OpenLogin("youtube.com")), events)
+    }
 }

@@ -164,10 +164,10 @@ fun AppShell(
                             )
                             Tab.Downloads -> {
                                 DownloadsScreen(
-                                vm = koinViewModel(),
-                                onOpenLogin = { nav.navigate(Login(it)) },
-                                onPlay = { nav.navigate(Player(it)) },
-                            )
+                                    vm = koinViewModel(),
+                                    onOpenLogin = { nav.navigate(Login(it)) },
+                                    onPlay = { nav.navigate(Player(it)) },
+                                )
                             }
                             Tab.Settings -> {
                                 fun go(route: Any) = nav.navigate(route) { launchSingleTop = true }
