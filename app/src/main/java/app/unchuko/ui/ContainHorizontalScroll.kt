@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.Velocity
  */
 fun Modifier.containHorizontalScroll(): Modifier = nestedScroll(ConsumeHorizontalLeftover)
 
-private object ConsumeHorizontalLeftover : NestedScrollConnection {
+internal object ConsumeHorizontalLeftover : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
         Offset(available.x, 0f)
 

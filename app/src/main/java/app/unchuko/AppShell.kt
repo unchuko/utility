@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,13 +115,14 @@ fun AppShell(
 
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val tab = if (dest.isTabs()) tabAt(pager.currentPage) else null
+    val onTabs = dest.isTabs()
     // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
             val targetTab = tabForRoute(pendingRoute)
+            // Guard for future tab deep links: EXTRA_ROUTE yields only Login/ImportCookies today.
             if (targetTab != null) {
                 nav.popBackStack<Tabs>(inclusive = false)
                 pager.scrollToPage(pageOf(targetTab))
@@ -131,7 +134,7 @@ fun AppShell(
     }
 
     CompositionLocalProvider(
-        LocalBottomInset provides if (tab != null) overlayHeight else 0.dp,
+        LocalBottomInset provides if (onTabs) overlayHeight else 0.dp,
         LocalSnackbar provides snackbar,
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
@@ -253,7 +256,7 @@ fun AppShell(
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
-                if (tab != null) {
+                if (onTabs) {
                     Column(Modifier.onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }) {
                         miniPlayer?.let { slot ->
                             val controller: PlayerController = koinInject()
@@ -267,12 +270,23 @@ fun AppShell(
                                 }
                             }
                         }
-                        UTabBar(selected = tab, onSelect = { selectTab(it) })
+                        PagerTabBar(pager, onSelect = { selectTab(it) })
                     }
                 }
             }
         }
     }
+}
+
+/**
+ * Tab bar bound to [pager]. Highlights the target page, so a tap across tabs (or a settling swipe) selects the
+ * destination at once without flashing intermediate tabs for TalkBack. Reads pager state in its own scope so
+ * page changes recompose only the bar, not AppShell.
+ */
+@Composable
+private fun PagerTabBar(pager: PagerState, onSelect: (Tab) -> Unit) {
+    val selected by remember(pager) { derivedStateOf { tabAt(pager.targetPage) } }
+    UTabBar(selected = selected, onSelect = onSelect)
 }
 
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
