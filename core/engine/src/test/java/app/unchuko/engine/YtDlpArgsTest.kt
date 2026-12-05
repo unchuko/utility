@@ -12,7 +12,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.Video(formatId = "299", height = 1080, ext = "mp4"),
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -30,7 +31,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.Video(formatId = "299", height = 1080, ext = "mp4"),
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -45,7 +47,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.Best,
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -59,7 +62,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.AudioMp3(bitrateKbps = 320),
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -78,7 +82,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.Audio(formatId = "140", ext = "m4a"),
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -91,7 +96,8 @@ class YtDlpArgsTest {
             url = "https://youtu.be/test",
             selection = Selection.Best,
             trim = TrimRange(startSec = 80, endSec = 165),
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -107,7 +113,8 @@ class YtDlpArgsTest {
             url = "https://youtu.be/test",
             selection = Selection.AudioMp3(320),
             subtitlesLang = "en",
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val mp3Args = YtDlpArgs.build(mp3Req)
         assertFalse(mp3Args.contains("--write-subs"))
@@ -116,7 +123,8 @@ class YtDlpArgsTest {
             url = "https://youtu.be/test",
             selection = Selection.Best,
             subtitlesLang = "en",
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val videoArgs = YtDlpArgs.build(videoReq)
         assertTrue(videoArgs.contains("--write-subs"))
@@ -133,7 +141,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test",
             selection = Selection.Best,
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -150,7 +159,8 @@ class YtDlpArgsTest {
         val req = DownloadRequest(
             url = "https://youtu.be/test123",
             selection = Selection.Best,
-            outputDir = "/tmp/out"
+            outputDir = "/tmp/out",
+            cacheDir = "/tmp/cache"
         )
         val args = YtDlpArgs.build(req)
 
@@ -163,22 +173,26 @@ class YtDlpArgsTest {
             DownloadRequest(
                 url = "https://youtu.be/a",
                 selection = Selection.Best,
-                outputDir = "/tmp"
+                outputDir = "/tmp",
+                cacheDir = "/tmp/cache"
             ),
             DownloadRequest(
                 url = "https://youtu.be/b",
                 selection = Selection.Video("299", 1080, "mp4"),
-                outputDir = "/tmp"
+                outputDir = "/tmp",
+                cacheDir = "/tmp/cache"
             ),
             DownloadRequest(
                 url = "https://youtu.be/c",
                 selection = Selection.Audio("140", "m4a"),
-                outputDir = "/tmp"
+                outputDir = "/tmp",
+                cacheDir = "/tmp/cache"
             ),
             DownloadRequest(
                 url = "https://youtu.be/d",
                 selection = Selection.AudioMp3(320),
-                outputDir = "/tmp"
+                outputDir = "/tmp",
+                cacheDir = "/tmp/cache"
             )
         )
 
@@ -187,5 +201,185 @@ class YtDlpArgsTest {
             val decoded = Json.decodeFromString<DownloadRequest>(json)
             assertEquals(req, decoded)
         }
+    }
+
+    @Test
+    fun fetchArgsYoutubeUrlContainsPlayerSkip() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://www.youtube.com/watch?v=test",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--extractor-args"))
+        val index = args.indexOf("--extractor-args")
+        assertEquals("youtube:player_skip=js", args[index + 1])
+    }
+
+    @Test
+    fun fetchArgsYoutubeShortUrlContainsPlayerSkip() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://youtu.be/test123",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--extractor-args"))
+        val index = args.indexOf("--extractor-args")
+        assertEquals("youtube:player_skip=js", args[index + 1])
+    }
+
+    @Test
+    fun fetchArgsMusicYoutubeContainsPlayerSkip() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://music.youtube.com/watch?v=test",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--extractor-args"))
+        val index = args.indexOf("--extractor-args")
+        assertEquals("youtube:player_skip=js", args[index + 1])
+    }
+
+    @Test
+    fun fetchArgsNonYoutubeUrlNoPlayerSkip() {
+        val vimeoArgs = YtDlpArgs.fetchArgs(
+            url = "https://vimeo.com/123456",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+        assertFalse(vimeoArgs.contains("--extractor-args"))
+
+        val instagramArgs = YtDlpArgs.fetchArgs(
+            url = "https://www.instagram.com/p/test/",
+            cookiesPath = null,
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+        assertFalse(instagramArgs.contains("--extractor-args"))
+    }
+
+    @Test
+    fun fetchArgsContainsCacheDir() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://youtube.com/watch?v=test",
+            cookiesPath = null,
+            cacheDir = "/data/app/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--cache-dir"))
+        val index = args.indexOf("--cache-dir")
+        assertEquals("/data/app/cache/yt-dlp", args[index + 1])
+    }
+
+    @Test
+    fun fetchArgsWithCookies() {
+        val args = YtDlpArgs.fetchArgs(
+            url = "https://youtube.com/watch?v=test",
+            cookiesPath = "/data/cookies.txt",
+            cacheDir = "/tmp/cache",
+            fastYoutube = true
+        )
+
+        assertTrue(args.contains("--cookies"))
+        val index = args.indexOf("--cookies")
+        assertEquals("/data/cookies.txt", args[index + 1])
+    }
+
+    @Test
+    fun downloadArgsContainsCacheDir() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test",
+            selection = Selection.Best,
+            outputDir = "/tmp/out",
+            cacheDir = "/data/cache"
+        )
+        val args = YtDlpArgs.build(req)
+
+        assertTrue(args.contains("--cache-dir"))
+        val index = args.indexOf("--cache-dir")
+        assertEquals("/data/cache/yt-dlp", args[index + 1])
+    }
+
+    @Test
+    fun shouldRetryFullOnFailure() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(Exception("Network error"))
+        assertTrue(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldRetryFullOnEmptyFormats() {
+        val info = app.unchuko.engine.model.MediaInfo(
+            url = "https://youtube.com/watch?v=test",
+            id = "test",
+            title = "Test",
+            uploader = "Tester",
+            site = "youtube.com",
+            durationSec = 120,
+            thumbnailUrl = null,
+            videoFormats = emptyList(),
+            audioFormats = emptyList(),
+            subtitleLangs = emptyList(),
+            isPlaylist = false
+        )
+        val result = Result.success(info)
+        assertTrue(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullWithFormats() {
+        val info = app.unchuko.engine.model.MediaInfo(
+            url = "https://youtube.com/watch?v=test",
+            id = "test",
+            title = "Test",
+            uploader = "Tester",
+            site = "youtube.com",
+            durationSec = 120,
+            thumbnailUrl = null,
+            videoFormats = listOf(
+                app.unchuko.engine.model.VideoFormat(
+                    formatId = "299",
+                    height = 1080,
+                    fps = 30,
+                    codec = "avc1",
+                    ext = "mp4",
+                    hdr = false,
+                    sizeBytes = 1000000,
+                    sizeIsEstimate = false,
+                    hasAudio = false
+                )
+            ),
+            audioFormats = emptyList(),
+            subtitleLangs = emptyList(),
+            isPlaylist = false
+        )
+        val result = Result.success(info)
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
+
+    @Test
+    fun shouldNotRetryFullForPlaylist() {
+        val info = app.unchuko.engine.model.MediaInfo(
+            url = "https://youtube.com/playlist?list=test",
+            id = "test",
+            title = "Test Playlist",
+            uploader = "Tester",
+            site = "youtube.com",
+            durationSec = null,
+            thumbnailUrl = null,
+            videoFormats = emptyList(),
+            audioFormats = emptyList(),
+            subtitleLangs = emptyList(),
+            isPlaylist = true,
+            entries = emptyList()
+        )
+        val result = Result.success(info)
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
     }
 }
