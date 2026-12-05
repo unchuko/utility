@@ -7,13 +7,16 @@ import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.data.settings.LibraryViewModes
 import app.unchuko.engine.siteDisplayName
+import app.unchuko.library.selection.ALREADY_QUEUED_MESSAGE
 import app.unchuko.library.selection.LibraryPlayback
+import app.unchuko.library.selection.MIXED_QUEUE_MESSAGE
 import app.unchuko.library.selection.LibrarySelection
 import app.unchuko.library.selection.SelectionPlayTarget
 import app.unchuko.library.selection.bulkDeleteMessage
 import app.unchuko.library.selection.bulkHideMessage
 import app.unchuko.library.selection.queuedMessage
 import app.unchuko.library.selection.selectionPlayTarget
+import app.unchuko.player.QueueAddResult
 import app.unchuko.ui.displaySize
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -156,8 +159,7 @@ class LibraryViewModel(
 
     fun delete(item: LibraryItem) {
         viewModelScope.launch {
-            val deleted = deleteLibraryItem(item, dao, files, onDeleted)
-            if (!deleted) _messages.send("Couldn't delete this file")
+            if (!deleteOne(item)) _messages.send("Couldn't delete this file")
         }
     }
 
@@ -189,11 +191,14 @@ class LibraryViewModel(
         val player = playback ?: return
         val items = takeSelection()
         val target = selectionPlayTarget(items) ?: return
-        if (player.addToQueue(items)) {
-            _messages.trySend(queuedMessage(items.size))
-        } else {
-            player.playQueue(items)
-            _openPlayer.trySend(target)
+        when (val result = player.addToQueue(items)) {
+            is QueueAddResult.Added -> _messages.trySend(queuedMessage(result.count))
+            QueueAddResult.AlreadyQueued -> _messages.trySend(ALREADY_QUEUED_MESSAGE)
+            QueueAddResult.MixedKinds -> _messages.trySend(MIXED_QUEUE_MESSAGE)
+            QueueAddResult.NothingLoaded -> {
+                player.playQueue(items)
+                _openPlayer.trySend(target)
+            }
         }
     }
 
@@ -201,7 +206,7 @@ class LibraryViewModel(
     fun hideSelection() = runBulk(::hideOne, ::bulkHideMessage)
 
     /** Deletes each selected item (shared [deleteLibraryItem]), then reports "Deleted 5 · 1 couldn't be deleted". */
-    fun deleteSelection() = runBulk({ deleteLibraryItem(it, dao, files, onDeleted) }, ::bulkDeleteMessage)
+    fun deleteSelection() = runBulk(::deleteOne, ::bulkDeleteMessage)
 
     /** The selected items in on-screen order; clears the selection (every action ends selection mode). */
     private fun takeSelection(): List<LibraryItem> {
@@ -236,15 +241,28 @@ class LibraryViewModel(
         }
     }
 
-    /** Hides [item]; false on any failure (the copy was rolled back). */
-    private suspend fun hideOne(item: LibraryItem): Boolean = try {
-        saveHidden(files.hide(item))
-        true
-    } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        // Not our MediaStore row any more, a provider that can't delete, I/O, …: the copy was rolled back.
-        false
+    /**
+     * Hides [item]; false on any failure (the copy was rolled back). A hidden item also leaves the play queue,
+     * so its title and artwork stop showing in the notification, mini player and Now Playing.
+     */
+    private suspend fun hideOne(item: LibraryItem): Boolean {
+        try {
+            saveHidden(files.hide(item))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not our MediaStore row any more, a provider that can't delete, I/O, …: the copy was rolled back.
+            return false
+        }
+        playback?.removeFromQueue(setOf(item.id))
+        return true
+    }
+
+    /** Deletes [item] (shared [deleteLibraryItem]); a deleted item also leaves the play queue. */
+    private suspend fun deleteOne(item: LibraryItem): Boolean {
+        val deleted = deleteLibraryItem(item, dao, files, onDeleted)
+        if (deleted) playback?.removeFromQueue(setOf(item.id))
+        return deleted
     }
 
     private fun kindOf(segment: Int) = if (segment == 1) MediaKind.Audio else MediaKind.Video

@@ -2,6 +2,7 @@ package app.unchuko.library.selection
 
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
+import app.unchuko.player.QueueAddResult
 
 /**
  * The player side of the bulk actions, implemented in the app by
@@ -11,8 +12,11 @@ interface LibraryPlayback {
     /** Replaces the play queue with [items] (in order) and starts the first, resuming per the resume policy. */
     fun playQueue(items: List<LibraryItem>)
 
-    /** Appends [items] to the current queue. Returns false when nothing is loaded (there is no queue to add to). */
-    fun addToQueue(items: List<LibraryItem>): Boolean
+    /** Appends [items] to the current queue (see [PlayerController.addToQueue][app.unchuko.player.PlayerController.addToQueue]). */
+    fun addToQueue(items: List<LibraryItem>): QueueAddResult
+
+    /** Drops hidden or deleted items from the queue (and from the notification / Now Playing). */
+    fun removeFromQueue(ids: Set<Long>)
 }
 
 /** Which screen to open after "Play" started the selection queue. */
@@ -42,6 +46,9 @@ fun bulkDeleteMessage(done: Int, failed: Int): String = bulkMessage(done, failed
 fun bulkHideMessage(done: Int, failed: Int): String = bulkMessage(done, failed, "Hid", "hide", "hidden")
 
 fun queuedMessage(count: Int): String = "Added $count to the queue"
+
+const val ALREADY_QUEUED_MESSAGE = "Already in queue"
+const val MIXED_QUEUE_MESSAGE = "Can't mix videos and music in one queue"
 
 /** Title of the bulk delete confirmation: "Delete 3 videos?", "Delete 1 song?". */
 fun bulkDeleteTitle(count: Int, kind: MediaKind): String {

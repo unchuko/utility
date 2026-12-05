@@ -312,10 +312,16 @@ private fun LyricsView(lines: List<LyricLine>, positionMs: Long, onSeek: (Long) 
     }
 }
 
+/**
+ * Lazy-list key of a queue entry. Position plus id: the controller keeps ids unique, but a repeated id must
+ * never crash the panel ("Key was already used").
+ */
+internal fun queueEntryKey(index: Int, id: Long): String = "$index:$id"
+
 @Composable
-private fun QueueView(queue: List<LibraryItem>, currentId: Long, onPick: (Int) -> Unit) {
+internal fun QueueView(queue: List<LibraryItem>, currentId: Long, onPick: (Int) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        itemsIndexed(queue, key = { _, it -> it.id }) { index, entry ->
+        itemsIndexed(queue, key = { index, it -> queueEntryKey(index, it.id) }) { index, entry ->
             val current = entry.id == currentId
             Row(
                 Modifier

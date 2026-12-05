@@ -29,6 +29,20 @@ import kotlinx.coroutines.launch
 
 enum class RepeatMode { Off, All, One }
 
+/** Outcome of [PlayerController.addToQueue]. */
+sealed interface QueueAddResult {
+    /** Nothing is loaded: there is no queue to add to. */
+    data object NothingLoaded : QueueAddResult
+
+    /** Every item was already in the queue. */
+    data object AlreadyQueued : QueueAddResult
+
+    /** Videos and music don't share a queue; nothing was added. */
+    data object MixedKinds : QueueAddResult
+
+    data class Added(val count: Int) : QueueAddResult
+}
+
 sealed interface SleepTimer {
     data class Minutes(val minutes: Int) : SleepTimer
     data object EndOfTrack : SleepTimer
@@ -127,7 +141,10 @@ class PlayerController(
         awaitingPlayback = true
         // Every newly played item starts with subtitles off and no size (the previous item's aspect would
         // otherwise drive the orientation lock until the new one reports its own).
-        _video.update { it.copy(audioOnly = audioOnly, subtitle = null, width = 0, height = 0, playbackError = null) }
+        // A new play is never "ended", even before the controller reports (the Player route reads it to reattach).
+        _video.update {
+            it.copy(audioOnly = audioOnly, subtitle = null, width = 0, height = 0, playbackError = null, ended = false)
+        }
         lastVideoFormat = null
         withController { c ->
             saveCurrent(c)
@@ -148,18 +165,60 @@ class PlayerController(
     fun playVideo(item: LibraryItem) = play(item, audioOnly = false, queue = listOf(item))
 
     /**
-     * Appends [items] to the end of the queue without interrupting playback. Returns false (and does nothing)
-     * when nothing is loaded, so the caller can start playback instead.
+     * Appends [items] to the end of the queue without interrupting playback. Items already queued are skipped
+     * (an id appears at most once in the queue), and videos and music never share a queue. A queue that had
+     * ended resumes at the first added item.
      */
-    fun addToQueue(items: List<LibraryItem>): Boolean {
-        if (_queue.value.isEmpty()) return false
-        if (items.isEmpty()) return true
-        _queue.value = _queue.value + items
+    fun addToQueue(items: List<LibraryItem>): QueueAddResult {
+        val queue = _queue.value
+        if (queue.isEmpty()) return QueueAddResult.NothingLoaded
+        if (items.any { item -> queue.any { it.kind != item.kind } }) return QueueAddResult.MixedKinds
+        val queued = queue.mapTo(HashSet()) { it.id }
+        val added = items.filter { queued.add(it.id) }
+        if (added.isEmpty()) return QueueAddResult.AlreadyQueued
+        _queue.value = queue + added
         withController { c ->
-            c.addMediaItems(items.map(::toMediaItem))
+            val firstAdded = c.mediaItemCount
+            c.addMediaItems(added.map(::toMediaItem))
+            if (c.playbackState == Player.STATE_ENDED) {
+                c.seekToDefaultPosition(firstAdded)
+                c.play()
+            }
             refresh(c)
         }
-        return true
+        return QueueAddResult.Added(added.size)
+    }
+
+    /**
+     * Drops [ids] from the queue (after Hide or Delete, so a hidden item's title and artwork leave the
+     * notification, mini player and Now Playing). If the current item goes, playback moves on to the next one;
+     * with nothing left it stops.
+     */
+    fun removeFromQueue(ids: Set<Long>) {
+        val queue = _queue.value
+        if (ids.isEmpty() || queue.none { it.id in ids }) return
+        val remaining = queue.filter { it.id !in ids }
+        val now = _nowPlaying.value
+        if (remaining.isEmpty()) {
+            _queue.value = emptyList()
+            _nowPlaying.value = null
+            stop()
+            return
+        }
+        _queue.value = remaining
+        if (now != null && now.item.id in ids) {
+            // Provisional until the controller reports: the next surviving item after the removed one.
+            val next = queue.drop(queue.indexOfFirst { it.id == now.item.id } + 1).firstOrNull { it.id !in ids }
+            _nowPlaying.value = next?.let {
+                now.copy(item = it, positionMs = 0, durationMs = (it.durationSec ?: 0) * 1000L)
+            }
+        }
+        withController { c ->
+            for (i in c.mediaItemCount - 1 downTo 0) {
+                if (c.getMediaItemAt(i).mediaId.toLongOrNull() in ids) c.removeMediaItem(i)
+            }
+            refresh(c)
+        }
     }
 
     fun pause() = withController { it.pause() }

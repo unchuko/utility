@@ -4,6 +4,10 @@ import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.library.selection.LibraryPlayback
 import app.unchuko.library.selection.SelectionPlayTarget
+import app.unchuko.library.selection.playerPlayback
+import app.unchuko.player.PlayerConnector
+import app.unchuko.player.PlayerController
+import app.unchuko.player.QueueAddResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,10 +42,17 @@ class LibraryViewModelSelectionTest {
             played += items.map { it.id }
             loaded = true
         }
-        override fun addToQueue(items: List<LibraryItem>): Boolean {
-            if (!loaded) return false
+        /** Forced outcome for the next addToQueue (null: append everything). */
+        var result: QueueAddResult? = null
+        val removed = mutableListOf<Long>()
+        override fun addToQueue(items: List<LibraryItem>): QueueAddResult {
+            if (!loaded) return QueueAddResult.NothingLoaded
+            result?.let { return it }
             appended += items.map { it.id }
-            return true
+            return QueueAddResult.Added(items.size)
+        }
+        override fun removeFromQueue(ids: Set<Long>) {
+            removed += ids
         }
     }
 
@@ -262,5 +273,62 @@ class LibraryViewModelSelectionTest {
         gate.complete(Unit)
         assertFalse(vm.selectionBusy.value)
         assertEquals(listOf("Deleted 1"), messages)
+    }
+
+    @Test
+    fun addToQueueReportsDuplicatesAndMixedKinds() = runTest {
+        val playback = FakePlayback(loaded = true)
+        val vm = LibraryViewModel(dao(), noFiles, playback = playback)
+        val messages = collected(vm)
+
+        playback.result = QueueAddResult.AlreadyQueued
+        vm.startSelection(3)
+        vm.addSelectionToQueue()
+        playback.result = QueueAddResult.MixedKinds
+        vm.startSelection(4)
+        vm.addSelectionToQueue()
+
+        assertEquals(listOf("Already in queue", "Can't mix videos and music in one queue"), messages)
+        assertEquals(emptyList<List<Long>>(), playback.played) // nothing replaced the queue
+    }
+
+    @Test
+    fun duplicateAddWithTheRealPlayerQueuesEachIdOnce() = runTest {
+        val pending = PlayerConnector { _ -> } // never connects: the queue state is all there is
+        val controller = PlayerController(FakeLibraryDao(), pending, this)
+        val dao = dao()
+        val vm = LibraryViewModel(dao, noFiles, playback = playerPlayback(controller))
+        val messages = collected(vm)
+        controller.play(dao.byId(4)!!, queue = listOf(dao.byId(4)!!, dao.byId(3)!!))
+
+        vm.startSelection(3)
+        vm.toggleSelection(2)
+        vm.addSelectionToQueue()
+
+        assertEquals(listOf(4L, 3L, 2L), controller.queue.value.map { it.id })
+        assertEquals(listOf("Added 1 to the queue"), messages)
+    }
+
+    @Test
+    fun hideAndDeleteTakeItemsOutOfThePlayQueue() = runTest {
+        val playback = FakePlayback(loaded = true)
+        val failing = object : LibraryFileOps {
+            override suspend fun hide(item: LibraryItem): LibraryItem {
+                if (item.id == 2L) throw java.io.IOException("busy")
+                return item.copy(isHidden = true)
+            }
+            override suspend fun deleteFile(item: LibraryItem) {}
+        }
+        val dao = dao()
+        val vm = LibraryViewModel(dao, failing, playback = playback)
+        collected(vm)
+
+        vm.hide(dao.byId(1)!!) // single Hide
+        vm.startSelection(3)
+        vm.toggleSelection(2) // fails: stays queued
+        vm.hideSelection()
+        vm.delete(dao.byId(4)!!) // single Delete
+
+        assertEquals(listOf(1L, 3L, 4L), playback.removed)
     }
 }

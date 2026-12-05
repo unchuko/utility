@@ -153,6 +153,7 @@ val appModule = module {
         val library = get<LibraryDao>()
         val tasks = get<TaskDao>()
         val files = AndroidLibraryFileOps(androidContext(), get(), get())
+        val player = get<PlayerController>()
         DownloadsViewModel(
             tasks = tasks.observeVisible(),
             settings = get<SettingsStore>().downloads,
@@ -161,7 +162,10 @@ val appModule = module {
             deviceStorage = ::externalDeviceStorage,
             actions = QueueDownloadActions(get(), get(), get()),
             onDeleteLibraryItem = { itemId ->
-                app.unchuko.library.deleteLibraryItem(itemId, library, files) { tasks.deleteDoneForItem(it) }
+                app.unchuko.library.deleteLibraryItem(itemId, library, files) {
+                    tasks.deleteDoneForItem(it)
+                    player.removeFromQueue(setOf(it)) // a deleted file must not stay queued
+                }
             },
         )
     }
