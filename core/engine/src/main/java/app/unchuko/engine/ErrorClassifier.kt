@@ -78,6 +78,5 @@ object ErrorClassifier {
         "no video formats found",
         "no video could be found",
         "this post has no video",
-        "requested format is not available",
     )
 }

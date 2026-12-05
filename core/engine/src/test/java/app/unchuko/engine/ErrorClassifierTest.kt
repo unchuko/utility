@@ -36,15 +36,21 @@ class ErrorClassifierTest {
             "ERROR: [twitter] 1789: No video could be found in this tweet",
             "ERROR: [facebook] 123: No video formats found!; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template",
             "ERROR: [Instagram] DAbc: This post has no video",
-            "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats",
         ).forEach { stderr ->
             assertEquals(stderr, DownloadErrorKind.NoMedia, ErrorClassifier.classify(stderr, fetch = true))
         }
     }
 
     @Test
-    fun noMediaPatternsDuringDownloadAreNotNoMedia() {
+    fun youtubeRequestedFormatUnavailableStaysUnknownOnFetch() {
+        // On YouTube this means blocked/outdated client, not "no media": keep "Try again".
         val stderr = "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats"
+        assertEquals(DownloadErrorKind.Unknown, ErrorClassifier.classify(stderr, fetch = true))
+    }
+
+    @Test
+    fun noMediaPatternsDuringDownloadAreNotNoMedia() {
+        val stderr = "ERROR: [Instagram] C9x: There is no video in this post"
         assertEquals(DownloadErrorKind.Unknown, ErrorClassifier.classify(stderr))
         val report = "ERROR: [facebook] 123: No video formats found!; please report this issue on https://github.com/yt-dlp/yt-dlp/issues"
         assertEquals(DownloadErrorKind.ExtractorOutdated, ErrorClassifier.classify(report, fetch = false))
