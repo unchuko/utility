@@ -59,6 +59,20 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun selectSegmentKeepsQueryAndClearsSite() = runTest {
+        val dao = FakeLibraryDao(listOf(libraryItem(1, "youtube.com"), libraryItem(2, "instagram.com")))
+        val vm = LibraryViewModel(dao, noFiles)
+        backgroundScope.launch(dispatcher) { vm.state.collect {} }
+
+        vm.setQuery("cats")
+        vm.selectSite("youtube.com")
+        vm.selectSegment(1)
+
+        assertEquals("cats", vm.state.value.query)
+        assertEquals(null, vm.state.value.selectedSite)
+    }
+
+    @Test
     fun deleteRemovesRowOnlyWhenFileIsGone() = runTest {
         val dao = FakeLibraryDao(listOf(libraryItem(1, "youtube.com"), libraryItem(2, "youtube.com")))
         val failing = object : LibraryFileOps {

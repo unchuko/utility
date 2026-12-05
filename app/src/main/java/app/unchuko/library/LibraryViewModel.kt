@@ -86,7 +86,7 @@ class LibraryViewModel(
 
     fun selectSegment(index: Int) {
         // Sites differ per kind, so the selected site must be cleared when switching segments.
-        filter.value = Filter(segment = index, site = null)
+        filter.value = filter.value.copy(segment = index, site = null)
     }
 
     fun selectSite(siteKey: String?) {
