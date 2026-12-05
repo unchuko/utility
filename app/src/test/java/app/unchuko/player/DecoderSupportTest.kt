@@ -125,4 +125,25 @@ class DecoderSupportTest {
             PlaybackIssue(PlaybackIssue.Kind.UnsupportedFormat).message,
         )
     }
+
+    @Test
+    fun deviceCapPerCodec() {
+        assertEquals(app.unchuko.engine.DeviceVideoCap(avc = 1080, vp9 = 1440, av1 = null), parrot.videoCap())
+        assertNull(DecoderSupport { emptyList() }.videoCap())
+    }
+
+    @Test
+    fun exactFrameRateIsUsed() {
+        val upTo30 = DecoderSupport { listOf(caps(1920, 1080, maxFps = 29.98)) }
+        val f = video("H.264", 1080, fps = 30).copy(frameRate = 29.97)
+        assertTrue(upTo30.canPlay(f))
+        assertFalse(upTo30.canPlay(f.copy(frameRate = null)))
+    }
+
+    @Test
+    fun playabilityAdapterForEngine() {
+        val p = parrot.asPlayability()
+        assertFalse(p.canPlay("VP9", 3840, 2160, 29.97))
+        assertTrue(p.canPlay("AV1", null, 0, null))
+    }
 }

@@ -486,5 +486,39 @@ class YtDlpArgsTest {
         val result = Result.success(info)
         assertFalse(YtDlpArgs.shouldRetryFull(result))
     }
-}
 
+    @Test
+    fun bestWithoutCapKeepsOldFormat() {
+        assertEquals("bv*+ba/b", YtDlpArgs.bestFormat(null))
+        assertEquals("bv*+ba/b", YtDlpArgs.bestFormat(DeviceVideoCap()))
+    }
+
+    @Test
+    fun bestCappedToDecodableCodecs() {
+        // Owner's phone: VP9 up to 1440p, AVC up to 1080p, no AV1.
+        assertEquals(
+            "bv*[height<=1440][vcodec^=vp9]+ba/bv*[height<=1440][vcodec^=vp09]+ba/" +
+                "bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1440]/bv*+ba/b",
+            YtDlpArgs.bestFormat(DeviceVideoCap(avc = 1080, vp9 = 1440)),
+        )
+    }
+
+    @Test
+    fun bestCapTiesPreferAvcThenVp9ThenAv1() {
+        assertEquals(
+            "bv*[height<=2160][vcodec^=avc1]+ba/bv*[height<=2160][vcodec^=vp9]+ba/bv*[height<=2160][vcodec^=vp09]+ba/" +
+                "bv*[height<=2160][vcodec^=av01]+ba/b[height<=2160]/bv*+ba/b",
+            YtDlpArgs.bestFormat(DeviceVideoCap(avc = 2160, vp9 = 2160, av1 = 2160)),
+        )
+    }
+
+    @Test
+    fun bestRequestUsesCap() {
+        val req = DownloadRequest(
+            url = "https://youtu.be/test", selection = Selection.Best, outputDir = "/tmp/out",
+            videoCap = DeviceVideoCap(avc = 1080),
+        )
+        val args = YtDlpArgs.build(req)
+        assertEquals("bv*[height<=1080][vcodec^=avc1]+ba/b[height<=1080]/bv*+ba/b", args[args.indexOf("-f") + 1])
+    }
+}

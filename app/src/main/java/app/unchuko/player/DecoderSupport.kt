@@ -1,6 +1,8 @@
 package app.unchuko.player
 
 import android.media.MediaCodecList
+import app.unchuko.engine.DeviceVideoCap
+import app.unchuko.engine.VideoPlayability
 import app.unchuko.engine.model.VideoFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -32,11 +34,28 @@ class DecoderSupport(private val capsFor: (mime: String) -> List<DecoderCaps>) {
      * True when the format plays here, or when we can't tell (unknown codec label, no height): only a sure
      * "no" marks a row. A missing width is derived from the height at 16:9 ([vertical] = 9:16).
      */
-    fun canPlay(format: VideoFormat, vertical: Boolean = false): Boolean {
-        val mime = mimeForCodec(format.codec) ?: return true
-        if (format.height <= 0) return true
-        val width = format.width?.takeIf { it > 0 } ?: derivedWidth(format.height, vertical)
-        return canDecode(mime, width, format.height, format.fps?.takeIf { it > 0 }?.toDouble())
+    fun canPlay(format: VideoFormat, vertical: Boolean = false): Boolean =
+        canPlay(format.codec, format.width, format.height, format.frameRate ?: format.fps?.toDouble(), vertical)
+
+    /** [codec] label or raw vcodec; exact [fps] (29.97, not 30) when known. */
+    fun canPlay(codec: String, width: Int?, height: Int, fps: Double?, vertical: Boolean = false): Boolean {
+        val mime = mimeForCodec(codec) ?: return true
+        if (height <= 0) return true
+        val w = width?.takeIf { it > 0 } ?: derivedWidth(height, vertical)
+        return canDecode(mime, w, height, fps?.takeIf { it > 0 })
+    }
+
+    /** For the engine's per-height codec pick. */
+    fun asPlayability(): VideoPlayability = VideoPlayability { codec, w, h, fps -> canPlay(codec, w, h, fps) }
+
+    /**
+     * Tallest decodable height per codec among [PROBE_HEIGHTS] (16:9, frame rate unchecked), for capping
+     * playlist "Best" downloads; null if no codec decodes even 720p (then don't cap at all).
+     */
+    fun videoCap(): DeviceVideoCap? {
+        fun max(mime: String) = PROBE_HEIGHTS.firstOrNull { canDecode(mime, derivedWidth(it), it, null) }
+        val cap = DeviceVideoCap(avc = max(AVC), vp9 = max(VP9), av1 = max(AV1))
+        return cap.takeIf { it.maxHeight != null }
     }
 
     companion object {
@@ -45,6 +64,7 @@ class DecoderSupport(private val capsFor: (mime: String) -> List<DecoderCaps>) {
         const val AVC = "video/avc"
         const val HEVC = "video/hevc"
         const val AV1 = "video/av01"
+        val PROBE_HEIGHTS = listOf(2160, 1440, 1080, 720)
 
         /** yt-dlp codec label ("H.264", "VP9", "AV1", raw "hvc1.1…") → MediaCodec mime; null if unknown. */
         fun mimeForCodec(codec: String): String? {

@@ -68,4 +68,24 @@ class PlayableFormatTest {
         vm.toggle("v:313")
         assertEquals(setOf("v:137", "v:313"), vm.state.value.selected)
     }
+
+    @Test
+    fun playlistBestCarriesDeviceCap() = runTest {
+        val engine = FakeMediaEngine()
+        val url = "https://youtube.com/playlist?list=x"
+        engine.setInfoFor(url, playlistInfo(url, 2))
+        val queue = RecordingEnqueuer()
+        val cap = app.unchuko.engine.DeviceVideoCap(avc = 1080, vp9 = 1440)
+        val vm = FormatSheetViewModel(
+            engine, PresetResolver(InMemoryPresetDao()) { 1L }, queue,
+            freeSpace = { Long.MAX_VALUE }, io = dispatcher, videoCap = { cap },
+        )
+        vm.load(url)
+        vm.confirmPlaylist()
+        assertEquals(2, queue.calls.size)
+        queue.calls.map { it.second }.forEach {
+            assertEquals(Selection.Best, it.selection)
+            assertEquals(cap, it.videoCap)
+        }
+    }
 }

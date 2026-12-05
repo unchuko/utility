@@ -106,4 +106,30 @@ class MediaInfoParserTest {
         assertEquals(listOf(212, null), info.entries.map { it.durationSec })
         assertEquals("", info.entries[1].title)
     }
+
+    private val twoCodecs4k = """
+        {"webpage_url":"https://youtu.be/x","id":"x","title":"t","duration":10,"formats":[
+          {"format_id":"313","height":2160,"width":3840,"fps":29.97,"vcodec":"vp9","acodec":"none","ext":"webm","tbr":20000},
+          {"format_id":"401","height":2160,"width":3840,"fps":29.97,"vcodec":"av01.0.12M.08","acodec":"none","ext":"mp4","tbr":15000},
+          {"format_id":"140","vcodec":"none","acodec":"mp4a.40.2","abr":128,"ext":"m4a","tbr":128}
+        ]}
+    """.trimIndent()
+
+    @Test
+    fun defaultPrefersVp9OverAv1PerHeight() {
+        val f = MediaInfoParser.parse(twoCodecs4k).videoFormats.single()
+        assertEquals("313", f.formatId)
+        assertEquals(29.97, f.frameRate!!, 0.001)
+    }
+
+    @Test
+    fun prefersDecodableCodecPerHeight() {
+        // Phone decodes AV1 4K but not VP9 4K: use the AV1 variant.
+        var seenFps: Double? = null
+        val av1Only = VideoPlayability { codec, _, _, fps -> seenFps = fps; codec == "AV1" }
+        val f = MediaInfoParser.parse(twoCodecs4k, av1Only).videoFormats.single()
+        assertEquals("401", f.formatId)
+        assertEquals("AV1", f.codec)
+        assertEquals(29.97, seenFps!!, 0.001)
+    }
 }

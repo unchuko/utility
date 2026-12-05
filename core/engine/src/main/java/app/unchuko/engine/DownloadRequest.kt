@@ -33,5 +33,13 @@ data class DownloadRequest(
     val trim: TrimRange? = null,
     val outputDir: String,
     val cookiesPath: String? = null,
-    val cacheDir: String? = null
+    val cacheDir: String? = null,
+    /** For [Selection.Best]: the tallest video this phone decodes per codec; null = no limit (old behaviour). */
+    val videoCap: DeviceVideoCap? = null,
 )
+
+/** Max decodable height per codec (null = this phone can't decode that codec). */
+@Serializable
+data class DeviceVideoCap(val avc: Int? = null, val vp9: Int? = null, val av1: Int? = null) {
+    val maxHeight: Int? get() = listOfNotNull(avc, vp9, av1).maxOrNull()
+}

@@ -69,6 +69,23 @@ object YtDlpArgs {
         return key == "youtube.com" || key == "music.youtube.com" || key == "youtube-nocookie.com"
     }
 
+    /**
+     * yt-dlp `-f` for Best. Uncapped: `bv*+ba/b`. Capped: one alternative per decodable codec, tallest cap first
+     * (ties: avc1, vp9, av01), each `bv*[height<=H][vcodec^=X]+ba`; yt-dlp takes the first alternative that
+     * resolves, best within it. Then combined `b[height<=max]`, then the uncapped form so something downloads.
+     */
+    fun bestFormat(cap: DeviceVideoCap?): String {
+        val max = cap?.maxHeight ?: return "bv*+ba/b"
+        val order = listOf("avc1" to cap.avc, "vp9" to cap.vp9, "av01" to cap.av1)
+            .filter { it.second != null }
+            .sortedByDescending { it.second }
+        val alts = order.flatMap { (codec, h) ->
+            val prefixes = if (codec == "vp9") listOf("vp9", "vp09") else listOf(codec)
+            prefixes.map { "bv*[height<=$h][vcodec^=$it]+ba" }
+        }
+        return (alts + "b[height<=$max]" + "bv*+ba" + "b").joinToString("/")
+    }
+
     fun build(r: DownloadRequest): List<String> {
         val args = mutableListOf<String>()
 
@@ -93,7 +110,7 @@ object YtDlpArgs {
         when (val sel = r.selection) {
             is Selection.Best -> {
                 args.addAll(listOf(
-                    "-f", "bv*+ba/b",
+                    "-f", bestFormat(r.videoCap),
                     "--merge-output-format", "mp4",
                     "--remux-video", "avi>mkv"
                 ))

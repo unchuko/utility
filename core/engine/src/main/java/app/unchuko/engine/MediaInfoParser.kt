@@ -15,10 +15,23 @@ import kotlinx.serialization.json.jsonObject
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+/**
+ * Can this phone decode a video stream? [codec] is the display label ("H.264", "VP9", "AV1") or the raw
+ * yt-dlp vcodec when unmapped; [width]/[fps] may be unknown.
+ */
+fun interface VideoPlayability {
+    fun canPlay(codec: String, width: Int?, height: Int, fps: Double?): Boolean
+
+    companion object {
+        val ALL = VideoPlayability { _, _, _, _ -> true }
+    }
+}
+
 object MediaInfoParser {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun parse(jsonString: String): MediaInfo {
+    /** Per height, a codec [playability] accepts is preferred over the usual avc1 > vp9 > av01 order. */
+    fun parse(jsonString: String, playability: VideoPlayability = VideoPlayability.ALL): MediaInfo {
         val root = json.parseToJsonElement(jsonString).jsonObject
 
         // Check if it's a playlist
@@ -27,7 +40,7 @@ object MediaInfoParser {
             return parsePlaylist(root)
         }
 
-        return parseVideo(root)
+        return parseVideo(root, playability)
     }
 
     private fun parsePlaylist(root: Map<String, JsonElement>): MediaInfo {
@@ -57,7 +70,7 @@ object MediaInfoParser {
         )
     }
 
-    private fun parseVideo(root: Map<String, JsonElement>): MediaInfo {
+    private fun parseVideo(root: Map<String, JsonElement>, playability: VideoPlayability): MediaInfo {
         val webpageUrl = root["webpage_url"].str() ?: ""
         val duration = root["duration"].wholeInt()
 
@@ -70,7 +83,7 @@ object MediaInfoParser {
         val (audioFormats, videoFormatsRaw) = separateFormats(formats, duration)
 
         // Select one video format per height
-        val videoFormats = selectVideoFormats(videoFormatsRaw, audioFormats)
+        val videoFormats = selectVideoFormats(videoFormatsRaw, audioFormats, playability)
 
         return MediaInfo(
             url = webpageUrl,
@@ -141,6 +154,7 @@ object MediaInfoParser {
                         formatId = format["format_id"].str() ?: "",
                         height = height,
                         fps = format["fps"].roundedInt(),
+                        frameRate = format["fps"].num(),
                         vcodec = vcodec,
                         acodec = acodec,
                         ext = ext,
@@ -165,7 +179,8 @@ object MediaInfoParser {
 
     private fun selectVideoFormats(
         videoFormats: List<ParsedVideoFormat>,
-        audioFormats: List<AudioFormat>
+        audioFormats: List<AudioFormat>,
+        playability: VideoPlayability = VideoPlayability.ALL
     ): List<VideoFormat> {
         // Group by height
         val byHeight = videoFormats.groupBy { it.height }
@@ -177,8 +192,9 @@ object MediaInfoParser {
             // Prefer avc1, then vp9, then av01, then highest tbr
             val selected = formats
                 .sortedWith(compareBy(
+                    { !playability.canPlay(mapVideoCodec(it.vcodec), it.width, it.height, it.frameRate) },
                     { !it.vcodec.startsWith("avc1") },  // avc1 first (false < true)
-                    { !it.vcodec.startsWith("vp9") },   // vp9 second
+                    { !(it.vcodec.startsWith("vp9") || it.vcodec.startsWith("vp09")) },   // vp9 second
                     { !it.vcodec.startsWith("av01") },  // av01 third
                     { -(it.tbr ?: 0.0) }                // highest tbr
                 ))
@@ -209,7 +225,8 @@ object MediaInfoParser {
                 sizeBytes = finalSize,
                 sizeIsEstimate = finalIsEstimate,
                 hasAudio = hasAudio,
-                width = selected.width
+                width = selected.width,
+                frameRate = selected.frameRate
             )
         }
     }
@@ -272,7 +289,8 @@ object MediaInfoParser {
         val sizeBytes: Long?,
         val sizeIsEstimate: Boolean,
         val tbr: Double?,
-        val width: Int? = null
+        val width: Int? = null,
+        val frameRate: Double? = null
     )
 
     // yt-dlp emits JSON null for unknown fields and decimals for durations/fps; these never throw.

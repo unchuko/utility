@@ -64,7 +64,7 @@ import java.io.File
 
 val appModule = module {
     // Engine
-    single<MediaEngine> { YtDlpEngine(androidContext()) }
+    single<MediaEngine> { YtDlpEngine(androidContext(), get<app.unchuko.player.DecoderSupport>().asPlayability()) }
     single { EngineInitializer(get()) }
     single { YtDlpUpdater(androidContext(), GitHubReleaseDownloader(GitHubReleaseDownloader.createDefaultClient())) }
 
@@ -108,7 +108,8 @@ val appModule = module {
             defaultSubtitleLang = { settings.downloads.first().defaultSubtitleLang },
             updateEngine = { updater.updateIfNewer() },
             engineInit = get(),
-            canPlay = decoders::canPlay,
+            canPlay = { decoders.canPlay(it) },
+            videoCap = decoders::videoCap,
         )
     }
     single {

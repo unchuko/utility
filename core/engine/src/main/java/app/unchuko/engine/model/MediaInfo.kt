@@ -27,6 +27,8 @@ data class VideoFormat(
     val hasAudio: Boolean,
     /** Pixel width when yt-dlp reports it (null = unknown). */
     val width: Int? = null,
+    /** Exact frame rate (29.97) when known; [fps] is the rounded display value. */
+    val frameRate: Double? = null,
 )
 
 data class AudioFormat(

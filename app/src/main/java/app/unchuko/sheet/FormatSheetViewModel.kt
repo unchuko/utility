@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.data.vault.CookieVault
 import app.unchuko.download.Enqueuer
+import app.unchuko.engine.DeviceVideoCap
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.DownloadRequest
 import app.unchuko.engine.EngineFailure
@@ -55,6 +56,8 @@ class FormatSheetViewModel(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     /** Can this phone decode the format? Unplayable rows stay downloadable but lose "Best"/presets. */
     private val canPlay: (VideoFormat) -> Boolean = { true },
+    /** Device decode limits for playlist "Best" (null = uncapped). Blocking: called on [io]. */
+    private val videoCap: () -> DeviceVideoCap? = { null },
 ) : ViewModel() {
     private val _state = MutableStateFlow(SheetState())
     val state: StateFlow<SheetState> = _state.asStateFlow()
@@ -236,13 +239,14 @@ class FormatSheetViewModel(
         val chosen = visibleEntries().filter { it.index in p.selected }.map { it.value }
         _state.update { it.copy(submitting = true) }
         try {
+            val cap = if (selection == Selection.Best) withContext(io) { runCatching { videoCap() }.getOrNull() } else null
             return chosen.map { entry ->
                 val entryInfo = MediaInfo(
                     url = entry.url, id = "", title = entry.title, uploader = info.uploader, site = info.site,
                     durationSec = entry.durationSec, thumbnailUrl = null,
                     videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
                 )
-                queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = ""))
+                queue.enqueue(entryInfo, DownloadRequest(url = entry.url, selection = selection, subtitlesLang = s.subtitlesLang, outputDir = "", videoCap = cap))
             }
         } catch (e: CancellationException) {
             throw e

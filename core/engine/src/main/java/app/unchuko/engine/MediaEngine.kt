@@ -26,7 +26,11 @@ interface MediaEngine {
 
 class EngineFailure(val kind: DownloadErrorKind, val raw: String) : Exception(raw)
 
-class YtDlpEngine(private val context: Context) : MediaEngine {
+class YtDlpEngine(
+    private val context: Context,
+    /** Picks, per height, a codec this phone decodes. */
+    private val playability: VideoPlayability = VideoPlayability.ALL,
+) : MediaEngine {
 
     override suspend fun init() = withContext(Dispatchers.IO) {
         YoutubeDL.getInstance().init(context)
@@ -41,7 +45,7 @@ class YtDlpEngine(private val context: Context) : MediaEngine {
             val request = YoutubeDLRequest(url)
             request.addCommands(args)
             val response = YoutubeDL.getInstance().execute(request, null)
-            MediaInfoParser.parse(response.out)
+            MediaInfoParser.parse(response.out, playability)
         }
     }
 
