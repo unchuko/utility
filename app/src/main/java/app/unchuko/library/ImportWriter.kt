@@ -105,7 +105,17 @@ class ImportWriter(private val dao: LibraryDao, private val dropPoster: (String)
             return ImportOutcome.Already
         }
         // The row may have got a thumbnail meanwhile (the update keeps it): then the new poster is unused.
-        if (madePoster != null && dao.byId(row.id)?.thumbnailUri != madePoster) dropPoster(madePoster)
+        if (madePoster != null) {
+            // The write already committed: a failed re-read must not fail the run; keep the poster in that case.
+            val current = try {
+                dao.byId(row.id)?.thumbnailUri
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                madePoster
+            }
+            if (current != madePoster) dropPoster(madePoster)
+        }
         return ImportOutcome.Updated
     }
 }
