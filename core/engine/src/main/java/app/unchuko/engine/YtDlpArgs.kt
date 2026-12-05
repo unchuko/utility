@@ -1,6 +1,59 @@
 package app.unchuko.engine
 
+import app.unchuko.engine.model.MediaInfo
+
 object YtDlpArgs {
+    /**
+     * Builds arguments for fetchInfo calls with optional YouTube fast fetch optimization.
+     *
+     * @param url The URL to fetch info from
+     * @param cookiesPath Optional path to cookies file
+     * @param cacheDir Base cache directory (yt-dlp subdirectory will be appended)
+     * @param fastYoutube If true, adds player_skip=js for YouTube URLs
+     * @return List of yt-dlp arguments
+     */
+    fun fetchArgs(
+        url: String,
+        cookiesPath: String?,
+        cacheDir: String,
+        fastYoutube: Boolean = true
+    ): List<String> {
+        val args = mutableListOf<String>()
+
+        // Basic fetch arguments
+        args.addAll(listOf("-J", "--flat-playlist"))
+
+        // Cache directory
+        args.addAll(listOf("--cache-dir", "$cacheDir/yt-dlp"))
+
+        // YouTube fast fetch optimization
+        if (fastYoutube && isYouTubeUrl(url)) {
+            args.addAll(listOf("--extractor-args", "youtube:player_skip=js"))
+        }
+
+        // Cookies
+        cookiesPath?.let { args.addAll(listOf("--cookies", it)) }
+
+        return args
+    }
+
+    /**
+     * Determines if a retry without player_skip is needed.
+     *
+     * @param result The Result from a fetchInfo attempt
+     * @return true if should retry (failure OR non-playlist with zero formats)
+     */
+    fun shouldRetryFull(result: Result<MediaInfo>): Boolean {
+        return result.isFailure || result.getOrNull()?.let { info ->
+            !info.isPlaylist && info.videoFormats.isEmpty() && info.audioFormats.isEmpty()
+        } ?: false
+    }
+
+    private fun isYouTubeUrl(url: String): Boolean {
+        val key = siteKey(url)
+        return key == "youtube.com" || key == "music.youtube.com"
+    }
+
     fun build(r: DownloadRequest): List<String> {
         val args = mutableListOf<String>()
 
@@ -15,6 +68,9 @@ object YtDlpArgs {
             "-o", "${r.outputDir}/%(title).150B [%(id)s].%(ext)s",
             "--print", "after_move:filepath"
         ))
+
+        // Cache directory
+        args.addAll(listOf("--cache-dir", "${r.cacheDir}/yt-dlp"))
 
         // Selection-specific arguments
         when (val sel = r.selection) {
