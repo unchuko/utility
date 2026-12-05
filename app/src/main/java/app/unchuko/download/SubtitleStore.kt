@@ -31,6 +31,14 @@ class SubtitleStore(val dir: File) {
         return moved.sorted()
     }
 
+    /** Stores [text] as [itemId]'s [lang] subtitle (imported items); false for an invalid language code. */
+    fun importVtt(itemId: Long, lang: String, text: String): Boolean {
+        if (!langPattern.matches(lang)) return false
+        dir.mkdirs()
+        File(dir, "$itemId.$lang.vtt").writeText(text)
+        return true
+    }
+
     /** Languages stored for [itemId], sorted. */
     fun languages(itemId: Long): List<String> {
         val prefix = "$itemId."

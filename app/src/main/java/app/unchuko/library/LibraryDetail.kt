@@ -38,15 +38,15 @@ class AndroidLibraryFileOps(
 
     override suspend fun deleteFile(item: LibraryItem) = withContext(Dispatchers.IO) {
         val uri = Uri.parse(item.contentUri)
-        if (uri.scheme == "content" && android.provider.DocumentsContract.isDocumentUri(context, uri)) {
-            // Imported from a picked folder: the documents provider deletes (needs the persisted write grant;
-            // without it this throws SecurityException and the item stays).
-            if (!android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)) {
-                throw java.io.IOException("Document not deleted")
-            }
-        } else if (uri.scheme == "content") {
-            // Throws (Recoverable)SecurityException if we no longer own the row, e.g. after a reinstall.
-            context.contentResolver.delete(uri, null, null)
+        if (uri.scheme == "content") {
+            // MediaStore row, or an imported SAF document (needs the persisted write grant; without it this
+            // throws SecurityException and the item stays). Throws if we no longer own a MediaStore row.
+            val remover = app.unchuko.download.AndroidContentRemover(context)
+            val isDocument = remover.isDocument(item.contentUri)
+            // Path-style document id ("primary:Movies/Unchuko/<name>"): its last segment is the file name.
+            val name = if (isDocument) (uri.lastPathSegment ?: "").substringAfterLast('/').substringAfterLast(':') else null
+            app.unchuko.download.removeContent(remover, item.contentUri)
+            if (!name.isNullOrEmpty()) remover.deleteSidecarOf(item.contentUri, ImportRules.sidecarNameFor(name))
         } else {
             val file = File(uri.path ?: item.contentUri)
             if (!file.delete() && file.exists()) throw IOException("Couldn't delete ${file.name}")

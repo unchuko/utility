@@ -51,8 +51,15 @@ fun ImportBanner() {
     val launch = rememberImportLauncher()
     val label = state.label
     if (label != null) {
-        // Progress ("Imported 12 of 40") and the final summary of this session's import.
-        Text(label, style = UnchukoTheme.type.footnote, color = UnchukoTheme.colors.label2)
+        // Progress ("Imported 12 of 40"), then the final summary / error with a ✕ to clear it.
+        val finished = state is ImportState.Finished || state is ImportState.Failed
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = UnchukoTheme.type.footnote, color = UnchukoTheme.colors.label2,
+                modifier = Modifier.weight(1f))
+            if (finished) {
+                TextButton(onClick = importer::dismiss) { Text("✕", color = UnchukoTheme.colors.label2) }
+            }
+        }
         return
     }
     if (!empty || dismissed) return

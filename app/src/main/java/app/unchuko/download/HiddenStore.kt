@@ -17,6 +17,7 @@ import java.io.FileNotFoundException
 class HiddenStore(
     private val context: Context,
     private val publisher: Publisher = MediaStorePublisher(context),
+    private val remover: ContentRemover = AndroidContentRemover(context),
 ) : app.unchuko.settings.UnhideFiles {
     private val dir: File get() = DownloadPaths.hiddenDir(context).apply { mkdirs() }
 
@@ -30,8 +31,8 @@ class HiddenStore(
                 val resolver = context.contentResolver
                 val input = resolver.openInputStream(source) ?: throw FileNotFoundException(item.contentUri)
                 input.use { i -> target.outputStream().use { i.copyTo(it) } }
-                // Throws SecurityException if we no longer own the row (e.g. after reinstall).
-                resolver.delete(source, null, null)
+                // MediaStore row or imported SAF document; throws if we can't delete it (the copy is rolled back).
+                removeContent(remover, item.contentUri)
             } else {
                 val file = File(source.path ?: item.contentUri)
                 file.copyTo(target)

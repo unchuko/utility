@@ -93,6 +93,8 @@ fun SettingsScreen(nav: SettingsNav) {
     val importBusy = importState is app.unchuko.library.ImportState.Scanning ||
         importState is app.unchuko.library.ImportState.Importing
     val importLauncher = app.unchuko.library.rememberImportLauncher()
+    // The summary in the footer is seen once: leaving Settings clears it (a running import is kept).
+    androidx.compose.runtime.DisposableEffect(importer) { onDispose { importer.dismiss() } }
     val lastCheck by ytStatus.lastCheck.collectAsStateWithLifecycle()
     val last = lastCheck?.outcome
     var version by remember { mutableStateOf<String?>(null) }

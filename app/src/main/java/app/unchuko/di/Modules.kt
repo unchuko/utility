@@ -168,7 +168,7 @@ val appModule = module {
     single { app.unchuko.update.AppMessages() }
     single { app.unchuko.update.YtDlpUpdateNotifier(androidContext(), get(), get()) }
     single { app.unchuko.update.YtDlpCheckScheduler(androidContext()) }
-    single { app.unchuko.library.LibraryImporter(androidContext(), get()) }
+    single { app.unchuko.library.LibraryImporter(androidContext(), get(), get()) }
     single { UpdateChecker(updateCheckerClient(), BuildConfig.VERSION_NAME) }
     single {
         val context = androidContext()
@@ -179,7 +179,7 @@ val appModule = module {
         YtDlpDailyCheck(
             prefs = prefs,
             update = { updater.updateIfNewer() },
-            record = status::record,
+            record = { status.record(it) },
             now = { System.currentTimeMillis() },
             networkAllowed = {
                 val wifiOnly = settings.downloads.first().wifiOnly

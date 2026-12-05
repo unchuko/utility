@@ -94,6 +94,36 @@ class ImportRulesTest {
     }
 
     @Test
+    fun otherFolderHint() {
+        assertEquals("Also import Music/Unchuko", ImportRules.otherFolderHint("primary:Movies/Unchuko"))
+        assertEquals("Also import Movies/Unchuko", ImportRules.otherFolderHint("primary:Music/Unchuko/"))
+        assertNull(ImportRules.otherFolderHint("primary:Download"))
+    }
+
+    @Test
+    fun subtitleLang() {
+        assertEquals("en", ImportRules.subtitleLang("Clip [id].mp4", "Clip [id].en.vtt"))
+        assertEquals("pt-BR", ImportRules.subtitleLang("Clip [id].mkv", "Clip [id].pt-BR.vtt"))
+        assertNull(ImportRules.subtitleLang("Clip [id].mp4", "Other [id].en.vtt"))
+        assertNull(ImportRules.subtitleLang("Clip [id].mp4", "Clip [id].en.srt"))
+        assertNull(ImportRules.subtitleLang("Clip [id].mp4", "Clip [id].a/b.vtt"))
+    }
+
+    @Test
+    fun siblingDocumentIds() {
+        assertEquals("primary:Movies/Unchuko/a.info.json",
+            app.unchuko.download.siblingDocumentId("primary:Movies/Unchuko/a.mp4", "a.info.json"))
+        assertEquals("primary:a.info.json", app.unchuko.download.siblingDocumentId("primary:a.mp4", "a.info.json"))
+    }
+
+    @Test
+    fun failedAndHintLabels() {
+        assertEquals("Couldn't read this folder", ImportState.Failed.label)
+        assertEquals("Imported 2 items. Also import Music/Unchuko",
+            ImportState.Finished(2, 0, 0, "Also import Music/Unchuko").label)
+    }
+
+    @Test
     fun progressAndSummaryLabels() {
         assertEquals("Imported 12 of 40", ImportState.Importing(12, 40).label)
         assertEquals("Imported 3 items · 2 already in Library · 1 couldn't be read", ImportState.Finished(3, 2, 1).label)

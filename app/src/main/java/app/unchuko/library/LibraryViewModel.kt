@@ -101,10 +101,10 @@ class LibraryViewModel(
         viewModelScope.launch {
             try {
                 saveHidden(files.hide(item))
-            } catch (e: SecurityException) {
-                // We no longer own the MediaStore row (e.g. after a reinstall).
-                _messages.send("Couldn't hide this file")
-            } catch (e: java.io.IOException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Not our MediaStore row any more, a provider that can't delete, I/O, …: the copy was rolled back.
                 _messages.send("Couldn't hide this file")
             }
         }

@@ -73,6 +73,23 @@ class LibraryViewModelTest {
     }
 
     @Test
+    fun hideFailureFromAnyExceptionShowsMessage() = runTest {
+        val dao = FakeLibraryDao(listOf(libraryItem(1, "imported")))
+        val unsupported = object : LibraryFileOps {
+            override suspend fun hide(item: LibraryItem): LibraryItem = throw UnsupportedOperationException("Delete not supported")
+            override suspend fun deleteFile(item: LibraryItem) {}
+        }
+        val vm = LibraryViewModel(dao, unsupported)
+        val messages = mutableListOf<String>()
+        backgroundScope.launch(dispatcher) { vm.messages.collect { messages += it } }
+
+        vm.hide(dao.byId(1)!!)
+
+        assertEquals(listOf("Couldn't hide this file"), messages)
+        assertEquals(false, dao.byId(1)!!.isHidden)
+    }
+
+    @Test
     fun deleteRemovesRowOnlyWhenFileIsGone() = runTest {
         val dao = FakeLibraryDao(listOf(libraryItem(1, "youtube.com"), libraryItem(2, "youtube.com")))
         val failing = object : LibraryFileOps {

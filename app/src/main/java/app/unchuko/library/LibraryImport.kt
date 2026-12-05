@@ -9,6 +9,7 @@ import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.engine.siteKey
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -138,13 +139,40 @@ object ImportRules {
     }
 
     const val IMPORTED_SITE = "imported"
+
+    /** After picking Movies/Unchuko suggest Music/Unchuko, and the other way round. */
+    fun otherFolderHint(treeDocId: String): String? {
+        val path = treeDocId.substringAfter(':').trimEnd('/')
+        return when {
+            path.equals("Movies/Unchuko", ignoreCase = true) -> "Also import Music/Unchuko"
+            path.equals("Music/Unchuko", ignoreCase = true) -> "Also import Movies/Unchuko"
+            else -> null
+        }
+    }
+
+    private val langPattern = Regex("^[A-Za-z0-9_-]{1,32}$")
+
+    /** "Clip [id].en.vtt" next to "Clip [id].mp4" -> "en"; null when it isn't that media's subtitle. */
+    fun subtitleLang(mediaName: String, vttName: String): String? {
+        val prefix = base(mediaName) + "."
+        if (!vttName.startsWith(prefix) || !vttName.endsWith(".vtt", ignoreCase = true)) return null
+        return vttName.substring(prefix.length, vttName.length - 4).takeIf { langPattern.matches(it) }
+    }
 }
 
 sealed interface ImportState {
     data object Idle : ImportState
     data class Scanning(val found: Int) : ImportState
     data class Importing(val done: Int, val total: Int) : ImportState
-    data class Finished(val imported: Int, val alreadyThere: Int, val failed: Int) : ImportState
+    data class Finished(
+        val imported: Int,
+        val alreadyThere: Int,
+        val failed: Int,
+        /** "Also import Music/Unchuko" after a Movies pick (and vice versa); null otherwise. */
+        val hint: String? = null,
+    ) : ImportState
+    /** The folder couldn't be opened or listed (e.g. the grant was refused). */
+    data object Failed : ImportState
 
     /** "Imported 12 of 40" while running; final summary after. */
     val label: String?
@@ -156,7 +184,10 @@ sealed interface ImportState {
                 append(if (imported == 1) "Imported 1 item" else "Imported $imported items")
                 if (alreadyThere > 0) append(" · $alreadyThere already in Library")
                 if (failed > 0) append(" · $failed couldn't be read")
+                if (hint != null) append(". $hint")
             }
+            Failed -> "Couldn't read this folder"
+
         }
 }
 
@@ -167,6 +198,7 @@ sealed interface ImportState {
 class LibraryImporter(
     private val context: Context,
     private val dao: LibraryDao,
+    private val subtitleStore: app.unchuko.download.SubtitleStore? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
@@ -187,12 +219,18 @@ class LibraryImporter(
         scope.launch {
             _state.value = try {
                 run(tree)
-            } catch (_: SecurityException) {
-                ImportState.Finished(0, 0, 0)
-            } catch (_: IllegalArgumentException) {
-                ImportState.Finished(0, 0, 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ImportState.Failed
             }
         }
+    }
+
+    /** Clears the summary / error line (✕ next to it). */
+    fun dismiss() {
+        val s = _state.value
+        if (s is ImportState.Finished || s is ImportState.Failed) _state.value = ImportState.Idle
     }
 
     private suspend fun run(tree: Uri): ImportState.Finished {
@@ -203,9 +241,12 @@ class LibraryImporter(
 
         val media = mutableListOf<FoundFile>()
         val sidecars = HashMap<String, String>() // "<dir>/<name>" -> document uri
-        walk(tree, DocumentsContract.getTreeDocumentId(tree), "") { f ->
+        val subtitles = HashMap<String, MutableList<FoundFile>>() // dir -> .vtt files
+        val treeDocId = DocumentsContract.getTreeDocumentId(tree)
+        walk(tree, treeDocId, "") { f ->
             when {
                 f.name.endsWith(".info.json", ignoreCase = true) -> sidecars["${f.dir}/${f.name}"] = f.uri
+                f.name.endsWith(".vtt", ignoreCase = true) -> subtitles.getOrPut(f.dir) { mutableListOf() } += f
                 f.name.endsWith(".part", ignoreCase = true) -> Unit
                 ImportRules.kindOf(f.mime, f.name) != null -> {
                     media += f
@@ -221,29 +262,44 @@ class LibraryImporter(
         var already = 0
         var failed = 0
         media.forEachIndexed { i, f ->
-            _state.value = ImportState.Importing(i, media.size)
-            if (ImportRules.isDuplicate(f, keys, uris)) {
-                already++
-                return@forEachIndexed
+            when (importOne(f, sidecars, subtitles, keys, uris)) {
+                1 -> imported++
+                0 -> already++
+                else -> failed++
             }
-            val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
-                ?.let { readSmallText(Uri.parse(it)) }
-                ?.let(ImportRules::parseSidecar)
-            val item = ImportRules.toLibraryItem(f, sidecar, probe(Uri.parse(f.uri)))
-            if (item == null) {
-                failed++
-            } else {
-                try {
-                    dao.insert(item)
-                    imported++
-                    keys += ImportRules.dedupeKey(item.mediaId, item.sizeBytes)
-                    uris += item.contentUri
-                } catch (_: Exception) {
-                    failed++
-                }
-            }
+            _state.value = ImportState.Importing(i + 1, media.size)
         }
-        return ImportState.Finished(imported, already, failed)
+        return ImportState.Finished(imported, already, failed, ImportRules.otherFolderHint(treeDocId))
+    }
+
+    /** 1 = imported, 0 = already in Library, -1 = couldn't be read / stored. */
+    private suspend fun importOne(
+        f: FoundFile,
+        sidecars: Map<String, String>,
+        subtitles: Map<String, List<FoundFile>>,
+        keys: MutableSet<String>,
+        uris: MutableSet<String>,
+    ): Int {
+        if (ImportRules.isDuplicate(f, keys, uris)) return 0
+        val sidecar = sidecars["${f.dir}/${ImportRules.sidecarNameFor(f.name)}"]
+            ?.let { readSmallText(Uri.parse(it)) }
+            ?.let(ImportRules::parseSidecar)
+        val item = ImportRules.toLibraryItem(f, sidecar, probe(Uri.parse(f.uri))) ?: return -1
+        val id = try {
+            dao.insert(item)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return -1
+        }
+        keys += ImportRules.dedupeKey(item.mediaId, item.sizeBytes)
+        uris += item.contentUri
+        // Sibling "<base>.<lang>.vtt" files become the item's subtitles (cheap: only when present).
+        subtitles[f.dir].orEmpty().forEach { vtt ->
+            val lang = ImportRules.subtitleLang(f.name, vtt.name) ?: return@forEach
+            readSmallText(Uri.parse(vtt.uri))?.let { text -> runCatching { subtitleStore?.importVtt(id, lang, text) } }
+        }
+        return 1
     }
 
     private fun walk(tree: Uri, docId: String, dir: String, onFile: (FoundFile) -> Unit) {
@@ -256,7 +312,10 @@ class LibraryImporter(
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
         val subdirs = mutableListOf<Pair<String, String>>()
-        context.contentResolver.query(children, cols, null, null, null)?.use { c ->
+        val cursor = context.contentResolver.query(children, cols, null, null, null)
+        // The picked folder itself must be listable; an unreadable subfolder is just skipped.
+        if (cursor == null && dir.isEmpty()) throw java.io.IOException("Can't list the picked folder")
+        cursor?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getString(0) ?: continue
                 val name = c.getString(1) ?: continue
