@@ -54,7 +54,8 @@ object YtDlpSchedule {
 class YtDlpDailyCheck(
     private val prefs: SharedPreferences,
     private val update: suspend () -> UpdateOutcome,
-    private val record: (UpdateOutcome) -> Unit,
+    /** Outcome plus the time the check started (not finished), for YtDlpStatus's newest-wins rule. */
+    private val record: (outcome: UpdateOutcome, startedAtMs: Long) -> Unit,
     private val now: () -> Long,
     private val networkAllowed: suspend () -> Boolean,
     /** A download worker is running: skip without recording the time, so a retry tries again. */
@@ -104,7 +105,7 @@ class YtDlpDailyCheck(
             // Set on failure too: a failed first check follows the 1 h retry gap, not every cold start.
             putLong(PREF_APP_VERSION, appVersion)
         }.commit()
-        record(outcome)
+        record(outcome, currentTime)
         if (outcome is UpdateOutcome.Updated) onUpdated(outcome.version)
         return CheckRun.Ran(outcome)
     }

@@ -179,7 +179,7 @@ val appModule = module {
         YtDlpDailyCheck(
             prefs = prefs,
             update = { updater.updateIfNewer() },
-            record = { status.record(it) },
+            record = { outcome, startedAt -> status.record(outcome, atMs = startedAt) },
             now = { System.currentTimeMillis() },
             networkAllowed = {
                 val wifiOnly = settings.downloads.first().wifiOnly

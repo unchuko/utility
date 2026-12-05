@@ -55,6 +55,12 @@ class YtDlpStatus(
         _lastCheck.value = rec
     }
 
+    /** Runs [check] and records its result stamped with the time it started, so a slower, older check loses. */
+    suspend fun recordCheck(check: suspend () -> UpdateOutcome): UpdateOutcome {
+        val startedAt = now()
+        return check().also { record(it, atMs = startedAt) }
+    }
+
     companion object {
         const val PREF_KEY = "ytdlp_last_outcome"
     }
@@ -93,7 +99,7 @@ fun YtDlpScreen(onBack: () -> Unit) {
                 checking = true
                 scope.launch {
                     try {
-                        status.record(updater.updateIfNewer())
+                        status.recordCheck { updater.updateIfNewer() }
                     } finally {
                         checking = false
                     }

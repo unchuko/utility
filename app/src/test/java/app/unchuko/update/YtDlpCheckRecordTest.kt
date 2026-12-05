@@ -4,6 +4,7 @@ import app.unchuko.engine.UpdateOutcome
 import app.unchuko.settings.YtDlpStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class YtDlpCheckRecordTest {
@@ -35,6 +36,27 @@ class YtDlpCheckRecordTest {
         assertEquals(YtDlpCheckRecord(2000L, UpdateOutcome.Updated("2026.11.23")), YtDlpStatus(prefs).lastCheck.value)
         status.record(UpdateOutcome.UpToDate, atMs = 3000L)
         assertEquals(UpdateOutcome.UpToDate, status.lastCheck.value?.outcome)
+    }
+
+    @Test
+    fun recordCheckStampsTheStartTime() = runTest {
+        var clock = 1000L
+        val status = YtDlpStatus(FakePrefs()) { clock }
+        status.recordCheck { clock = 5000L; UpdateOutcome.UpToDate }
+        assertEquals(YtDlpCheckRecord(1000L, UpdateOutcome.UpToDate), status.lastCheck.value)
+    }
+
+    @Test
+    fun recordCheckDropsASlowerCheckThatStartedEarlier() = runTest {
+        var clock = 1000L
+        val status = YtDlpStatus(FakePrefs()) { clock }
+        // Slow check starts at 1000; a faster one starts at 2000 and finishes first.
+        status.recordCheck {
+            clock = 2000L
+            status.recordCheck { clock = 3000L; UpdateOutcome.Updated("2026.11.23") }
+            UpdateOutcome.UpToDate
+        }
+        assertEquals(YtDlpCheckRecord(2000L, UpdateOutcome.Updated("2026.11.23")), status.lastCheck.value)
     }
 
     @Test

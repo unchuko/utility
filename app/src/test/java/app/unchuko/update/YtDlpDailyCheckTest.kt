@@ -15,6 +15,7 @@ class YtDlpDailyCheckTest {
     private var outcome: UpdateOutcome = UpdateOutcome.UpToDate
     private var updateCalls = 0
     private var recorded: UpdateOutcome? = null
+    private var recordedAt: Long? = null
     private var announced: String? = null
     private var currentTime = 0L
     private var networkAllowed = true
@@ -24,7 +25,7 @@ class YtDlpDailyCheckTest {
     private fun checker() = YtDlpDailyCheck(
         prefs = prefs,
         update = { updateCalls++; outcome },
-        record = { recorded = it },
+        record = { o, at -> recorded = o; recordedAt = at },
         now = { currentTime },
         networkAllowed = { networkAllowed },
         downloadsRunning = { downloadsRunning },
@@ -33,6 +34,20 @@ class YtDlpDailyCheckTest {
     )
 
     private val hour = 60 * 60 * 1000L
+
+    @Test
+    fun recordsTheTimeTheCheckStarted() = runTest {
+        currentTime = 1000L
+        val c = YtDlpDailyCheck(
+            prefs = prefs,
+            update = { currentTime = 9000L; UpdateOutcome.UpToDate }, // the check takes a while
+            record = { o, at -> recorded = o; recordedAt = at },
+            now = { currentTime },
+            networkAllowed = { true },
+        )
+        c.runIfDue()
+        assertEquals(1000L, recordedAt)
+    }
 
     @Test
     fun runsWhenNeverChecked() = runTest {
@@ -87,7 +102,7 @@ class YtDlpDailyCheckTest {
     fun concurrentChecksFetchOnce() = runTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val c = YtDlpDailyCheck(prefs, { updateCalls++; gate.await(); UpdateOutcome.Updated("2026.11.23") },
-            { recorded = it }, { 1000L }, { true }, appVersion = 3L)
+            { o, _ -> recorded = o }, { 1000L }, { true }, appVersion = 3L)
         val a = async { c.runIfDue() }
         val b = async { c.runIfDue(YtDlpSchedule.WORKER_MIN_GAP_MS) }
         testScheduler.advanceUntilIdle()
@@ -137,7 +152,7 @@ class YtDlpDailyCheckTest {
 
     @Test
     fun exceptionBecomesFailed() = runTest {
-        val c = YtDlpDailyCheck(prefs, { error("boom") }, { recorded = it }, { 5L }, { true })
+        val c = YtDlpDailyCheck(prefs, { error("boom") }, { o, _ -> recorded = o }, { 5L }, { true })
         assertEquals(CheckRun.Ran(UpdateOutcome.Failed("boom")), c.runIfDue())
         assertEquals(true, prefs.storage["ytdlp_last_check_failed"])
     }
