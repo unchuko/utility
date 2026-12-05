@@ -5,13 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -40,17 +37,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.entities.LibraryItem
+import app.unchuko.design.components.CollapsingLargeTitleScaffold
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UButton
 import app.unchuko.design.components.UButtonStyle
 import app.unchuko.design.components.UClipboardBanner
 import app.unchuko.design.components.USearchField
+import app.unchuko.design.components.USearchTrailing
 import app.unchuko.engine.extractFirstUrl
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
 import app.unchuko.ui.CircleIconButton
-import app.unchuko.ui.LargeTitleHeader
 import app.unchuko.ui.containHorizontalScroll
 import app.unchuko.ui.LibraryCard
 import app.unchuko.ui.LocalBottomInset
@@ -89,6 +87,7 @@ fun HomeScreen(
     val resumeGeneration = LocalResumeGeneration.current
     LaunchedEffect(resumeGeneration, focused) { if (focused) vm.checkClipboard(resumeGeneration) }
 
+    val scroll = rememberScrollState()
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = {
@@ -108,64 +107,66 @@ fun HomeScreen(
             }
         },
     ) {
-        Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        LargeTitleHeader("Unchuko") {
-            CircleIconButton(UIcons.Plus, contentDescription = "Paste a link") { pasteDialog = true }
-        }
-
-        USearchField(
-            value = state.query,
-            onValueChange = { text -> vm.onQueryChange(text)?.let(open) },
-            onPasteClick = {
-                val text = readClipboard()
-                val url = text?.let(::extractFirstUrl)
-                when {
-                    url != null -> open(url)
-                    !text.isNullOrBlank() -> vm.onQueryChange(text)
-                }
+        CollapsingLargeTitleScaffold(
+            title = "Unchuko",
+            scrollState = scroll,
+            trailing = { CircleIconButton(UIcons.Plus, contentDescription = "Paste a link") { pasteDialog = true } },
+            pinned = {
+                USearchField(
+                    value = state.query,
+                    onValueChange = { text -> vm.onQueryChange(text)?.let(open) },
+                    trailing = USearchTrailing.Paste {
+                        val text = readClipboard()
+                        val url = text?.let(::extractFirstUrl)
+                        when {
+                            url != null -> open(url)
+                            !text.isNullOrBlank() -> vm.onQueryChange(text)
+                        }
+                    },
+                )
             },
-        )
-
-        state.clipboardUrl?.let { url ->
-            UClipboardBanner(
-                title = "Link copied from ${siteDisplayName(siteKey(url))}",
-                subtitle = shortUrl(url),
-                onGet = { open(url) },
-                onDismiss = vm::dismissClipboard,
-            )
-        }
-
-        val typedUrl = extractFirstUrl(state.query)
-        when {
-            typedUrl != null -> UButton(
-                text = "Get",
-                onClick = {
-                    vm.clearQuery()
-                    open(typedUrl)
-                },
-                style = UButtonStyle.Tinted,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            state.query.isNotBlank() -> VideoGrid(state.results, onClick = { onPlay(it.id) })
-            state.libraryEmpty -> EmptyState(onPaste = { pasteDialog = true })
-            else -> {
-                if (state.continueWatching.isNotEmpty()) {
-                    CardSection("Continue watching", state.continueWatching, onSeeAll, onPlay)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                state.clipboardUrl?.let { url ->
+                    UClipboardBanner(
+                        title = "Link copied from ${siteDisplayName(siteKey(url))}",
+                        subtitle = shortUrl(url),
+                        onGet = { open(url) },
+                        onDismiss = vm::dismissClipboard,
+                    )
                 }
-                if (state.recentlyAdded.isNotEmpty()) {
-                    CardSection("Recently added", state.recentlyAdded, onSeeAll, onPlay)
+
+                val typedUrl = extractFirstUrl(state.query)
+                when {
+                    typedUrl != null -> UButton(
+                        text = "Get",
+                        onClick = {
+                            vm.clearQuery()
+                            open(typedUrl)
+                        },
+                        style = UButtonStyle.Tinted,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    state.query.isNotBlank() -> VideoGrid(state.results, onClick = { onPlay(it.id) })
+                    state.libraryEmpty -> EmptyState(onPaste = { pasteDialog = true })
+                    else -> {
+                        if (state.continueWatching.isNotEmpty()) {
+                            CardSection("Continue watching", state.continueWatching, onSeeAll, onPlay)
+                        }
+                        if (state.recentlyAdded.isNotEmpty()) {
+                            CardSection("Recently added", state.recentlyAdded, onSeeAll, onPlay)
+                        }
+                    }
                 }
+
+                Spacer(Modifier.height(LocalBottomInset.current))
             }
-        }
-
-        Spacer(Modifier.height(LocalBottomInset.current))
         }
     }
 
@@ -271,7 +272,7 @@ private fun PasteDialog(
                     value = text,
                     onValueChange = { text = it },
                     placeholder = "https://",
-                    onPasteClick = { readClipboard()?.let { text = it } },
+                    trailing = USearchTrailing.Paste { readClipboard()?.let { text = it } },
                 )
             }
         },

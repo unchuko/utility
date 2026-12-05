@@ -1010,6 +1010,50 @@ object UIcons {
         }.build()
     }
 
+    /** ✕ in a circle (iOS clear-text glyph). */
+    val CloseCircle: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "CloseCircle",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f
+        ).apply {
+            path(
+                fill = null,
+                fillAlpha = 1.0f,
+                stroke = SolidColor(Color.Black),
+                strokeAlpha = 1.0f,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                strokeLineMiter = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(12f, 3f)
+                arcToRelative(9f, 9f, 0f, true, true, 0f, 18f)
+                arcToRelative(9f, 9f, 0f, false, true, 0f, -18f)
+                close()
+            }
+            path(
+                fill = null,
+                fillAlpha = 1.0f,
+                stroke = SolidColor(Color.Black),
+                strokeAlpha = 1.0f,
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+                strokeLineMiter = 1.0f,
+                pathFillType = PathFillType.NonZero
+            ) {
+                moveTo(15f, 9f)
+                lineTo(9f, 15f)
+                moveTo(9f, 9f)
+                lineTo(15f, 15f)
+            }
+        }.build()
+    }
+
     val Scissors: ImageVector by lazy {
         ImageVector.Builder(
             name = "Scissors",

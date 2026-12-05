@@ -48,7 +48,7 @@ private fun ComponentsPreviewLight() {
             USearchField(
                 value = "",
                 onValueChange = {},
-                onPasteClick = {}
+                trailing = USearchTrailing.Paste {}
             )
 
             USegmented(
