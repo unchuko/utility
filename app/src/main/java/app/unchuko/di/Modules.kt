@@ -2,6 +2,7 @@ package app.unchuko.di
 
 import androidx.room.Room
 import app.unchuko.data.database.UnchukoDatabase
+import app.unchuko.data.database.updateItemHidden
 import app.unchuko.data.database.MIGRATION_1_2
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.data.vault.AndroidKeystoreKeyProvider
@@ -130,7 +131,13 @@ val appModule = module {
     viewModel { HomeViewModel(get(), get()) }
     viewModel {
         val tasks = get<TaskDao>()
-        LibraryViewModel(get(), AndroidLibraryFileOps(androidContext(), get(), get()), onHidden = { tasks.setHiddenForItem(it, true) }, onDeleted = { tasks.deleteDoneForItem(it) })
+        val db = get<UnchukoDatabase>()
+        LibraryViewModel(
+            get(),
+            AndroidLibraryFileOps(androidContext(), get(), get()),
+            saveHidden = { db.updateItemHidden(it) },
+            onDeleted = { tasks.deleteDoneForItem(it) },
+        )
     }
     viewModel {
         val library = get<LibraryDao>()
@@ -184,11 +191,9 @@ val appModule = module {
     }
     viewModel {
         val library = get<LibraryDao>()
-        val tasks = get<TaskDao>()
-        val unhider = ItemUnhider(get<HiddenStore>()) {
-            library.update(it)
-            tasks.setHiddenForItem(it.id, false)
-        }
+        val db = get<UnchukoDatabase>()
+        // Row + task flags in one transaction; a throw rolls both back and ItemUnhider removes the published copy.
+        val unhider = ItemUnhider(get<HiddenStore>()) { db.updateItemHidden(it) }
         HiddenItemsViewModel(get<SettingsStore>().lock, library.observeHidden(), unhider::unhide)
     }
 }

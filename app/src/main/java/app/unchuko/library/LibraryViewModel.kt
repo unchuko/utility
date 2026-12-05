@@ -51,8 +51,8 @@ data class LibraryState(
 class LibraryViewModel(
     private val dao: LibraryDao,
     private val files: LibraryFileOps,
-    /** Called after an item is hidden (marks its Download task as hidden). */
-    private val onHidden: suspend (itemId: Long) -> Unit = {},
+    /** Persists a hidden item (in the app: library row + its Download tasks in one transaction). */
+    private val saveHidden: suspend (LibraryItem) -> Unit = { dao.update(it) },
     /** Called after an item is deleted (drops its Done row from Downloads). */
     private val onDeleted: suspend (itemId: Long) -> Unit = {},
 ) : ViewModel() {
@@ -100,8 +100,7 @@ class LibraryViewModel(
     fun hide(item: LibraryItem) {
         viewModelScope.launch {
             try {
-                dao.update(files.hide(item))
-                onHidden(item.id)
+                saveHidden(files.hide(item))
             } catch (e: SecurityException) {
                 // We no longer own the MediaStore row (e.g. after a reinstall).
                 _messages.send("Couldn't hide this file")
