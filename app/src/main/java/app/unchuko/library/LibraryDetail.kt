@@ -42,11 +42,9 @@ class AndroidLibraryFileOps(
             // MediaStore row, or an imported SAF document (needs the persisted write grant; without it this
             // throws SecurityException and the item stays). Throws if we no longer own a MediaStore row.
             val remover = app.unchuko.download.AndroidContentRemover(context)
-            val isDocument = remover.isDocument(item.contentUri)
             // Path-style document id ("primary:Movies/Unchuko/<name>"): its last segment is the file name.
-            val name = if (isDocument) (uri.lastPathSegment ?: "").substringAfterLast('/').substringAfterLast(':') else null
-            app.unchuko.download.removeContent(remover, item.contentUri)
-            if (!name.isNullOrEmpty()) remover.deleteSidecarOf(item.contentUri, ImportRules.sidecarNameFor(name))
+            val name = (uri.lastPathSegment ?: "").substringAfterLast('/').substringAfterLast(':')
+            app.unchuko.download.removeContentAndSidecar(remover, item.contentUri, name)
         } else {
             val file = File(uri.path ?: item.contentUri)
             if (!file.delete() && file.exists()) throw IOException("Couldn't delete ${file.name}")

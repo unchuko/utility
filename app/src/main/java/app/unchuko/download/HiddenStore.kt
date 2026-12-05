@@ -24,7 +24,8 @@ class HiddenStore(
     suspend fun hide(item: LibraryItem): LibraryItem = withContext(Dispatchers.IO) {
         if (item.isHidden) return@withContext item
         val source = Uri.parse(item.contentUri)
-        val name = displayName(source) ?: "${item.id}.${if (item.kind == MediaKind.Audio) "m4a" else "mp4"}"
+        val sourceName = displayName(source)
+        val name = sourceName ?: "${item.id}.${if (item.kind == MediaKind.Audio) "m4a" else "mp4"}"
         val target = MediaStorePublisher.uniqueFile(dir, name)
         try {
             if (source.scheme == "content") {
@@ -32,7 +33,8 @@ class HiddenStore(
                 val input = resolver.openInputStream(source) ?: throw FileNotFoundException(item.contentUri)
                 input.use { i -> target.outputStream().use { i.copyTo(it) } }
                 // MediaStore row or imported SAF document; throws if we can't delete it (the copy is rolled back).
-                removeContent(remover, item.contentUri)
+                // An imported document's `.info.json` goes too, best effort, once the media is gone.
+                removeContentAndSidecar(remover, item.contentUri, sourceName)
             } else {
                 val file = File(source.path ?: item.contentUri)
                 file.copyTo(target)
