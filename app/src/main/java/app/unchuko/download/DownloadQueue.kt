@@ -86,9 +86,9 @@ class DownloadQueue(
     }
 
     /**
-     * Requeues every Paused task, oldest first (the order they were added), through [resume] so each one
-     * gets the current Wi-Fi/charging constraints; the worker's download slots still cap concurrency.
-     * Failed tasks are left alone (they have their own retry).
+     * Requeues every Paused task through [resume] (current Wi-Fi/charging constraints), requeuing the oldest
+     * first; which one actually starts first is up to WorkManager, and the worker's download slots still cap
+     * concurrency. Covers the same tasks [pauseAll] does (hidden ones too). Failed tasks are left alone.
      */
     suspend fun resumeAll() {
         taskDao.observeAll().first()

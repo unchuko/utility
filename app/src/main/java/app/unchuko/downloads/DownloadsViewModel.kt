@@ -141,11 +141,22 @@ class DownloadsViewModel(
     fun toggleWhileCharging() = launch {
         settingsLock.withLock { actions.setWhileCharging(!settings.first().whileChargingOnly) }
     }
-    /** The bulk chip: decide from the live task list (not a possibly-default state.value). */
-    fun toggleAll() = launch {
-        when (bulkAction(tasks.first().map { it.state })) {
-            BulkAction.ResumeAll -> actions.resumeAll()
-            BulkAction.PauseAll -> actions.pauseAll()
+    /**
+     * The bulk chip: decide from the live task list (not a possibly-default state.value). One bulk
+     * operation at a time: a tap while one is running is ignored, so pauseAll/resumeAll never interleave.
+     */
+    private val bulkLock = Mutex()
+    fun toggleAll() {
+        if (!bulkLock.tryLock()) return
+        viewModelScope.launch {
+            try {
+                when (bulkAction(tasks.first().map { it.state })) {
+                    BulkAction.ResumeAll -> actions.resumeAll()
+                    BulkAction.PauseAll -> actions.pauseAll()
+                }
+            } finally {
+                bulkLock.unlock()
+            }
         }
     }
     fun remove(id: Long) = launch { actions.cancel(id) }
