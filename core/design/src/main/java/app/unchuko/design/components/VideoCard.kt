@@ -46,6 +46,8 @@ fun UVideoCard(
     onLongClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
+    /** TalkBack label for the long-press action (e.g. "Select"). */
+    onLongClickLabel: String? = null,
 ) {
     val colors = UnchukoTheme.colors
 
@@ -53,7 +55,7 @@ fun UVideoCard(
         modifier = modifier
             .width(width)
             .selectionSemantics(selectionMode, selected)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(

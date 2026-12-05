@@ -51,6 +51,8 @@ fun UVideoRow(
     onLongClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
+    /** TalkBack label for the long-press action (e.g. "Select"). */
+    onLongClickLabel: String? = null,
 ) {
     val colors = UnchukoTheme.colors
     Row(
@@ -58,7 +60,7 @@ fun UVideoRow(
             .fillMaxWidth()
             .then(if (selectionMode && selected) Modifier.background(colors.accentSoft) else Modifier)
             .selectionSemantics(selectionMode, selected)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

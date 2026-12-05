@@ -179,8 +179,8 @@ fun AppShell(
                                     vm = koinViewModel(),
                                     onPlay = { id, audio -> nav.navigate(Player(id, audio)) },
                                     onOpenNowPlaying = { nav.navigate(NowPlaying) { launchSingleTop = true } },
-                                    // Swiping or tapping to another tab ends a selection.
-                                    isCurrentTab = pager.currentPage == page,
+                                    // Settling on another tab ends a selection (an abandoned swipe doesn't).
+                                    isCurrentTab = pager.settledPage == page,
                                 )
                                 Tab.Downloads -> {
                                     DownloadsScreen(

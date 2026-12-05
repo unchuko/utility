@@ -99,6 +99,8 @@ fun LibraryCard(
     onLongClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
+    /** TalkBack label for the long-press action (e.g. "Select"). */
+    onLongClickLabel: String? = null,
 ) {
     UVideoCard(
         title = item.title,
@@ -111,6 +113,7 @@ fun LibraryCard(
         onLongClick = onLongClick,
         selectionMode = selectionMode,
         selected = selected,
+        onLongClickLabel = onLongClickLabel,
     )
 }
 
@@ -127,6 +130,8 @@ fun LibraryRow(
     onLongClick: (() -> Unit)? = null,
     selectionMode: Boolean = false,
     selected: Boolean = false,
+    /** TalkBack label for the long-press action (e.g. "Select"). */
+    onLongClickLabel: String? = null,
 ) {
     UVideoRow(
         title = item.title,
@@ -139,6 +144,7 @@ fun LibraryRow(
         onLongClick = onLongClick,
         selectionMode = selectionMode,
         selected = selected,
+        onLongClickLabel = onLongClickLabel,
     )
 }
 

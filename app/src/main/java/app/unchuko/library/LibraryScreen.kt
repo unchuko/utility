@@ -100,6 +100,8 @@ fun LibraryScreen(
         }
     }
     LaunchedEffect(isCurrentTab) { if (!isCurrentTab) vm.clearSelection() }
+    // A selection that ended while the confirmation was up (pruned away) must not bring it back next time.
+    LaunchedEffect(selectionMode) { if (!selectionMode) confirmBulkDelete = false }
     SelectionBackHandler(enabled = selectionMode && isCurrentTab, onBack = vm::clearSelection)
 
     val viewModes by vm.viewModes.collectAsStateWithLifecycle()
@@ -182,6 +184,7 @@ fun LibraryScreen(
                                 onLongClick = { onItemLongClick(item) },
                                 selectionMode = selectionMode,
                                 selected = item.id in selected,
+                                onLongClickLabel = "Select",
                             )
                         }
                     }
@@ -202,6 +205,7 @@ fun LibraryScreen(
                             onLongClick = { onItemLongClick(item) },
                             selectionMode = selectionMode,
                             selected = item.id in selected,
+                            onLongClickLabel = "Select",
                         )
                     }
                 }
