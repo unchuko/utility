@@ -91,4 +91,11 @@ class AppearanceViewModelTest {
         assertEquals(AppIcon.Light, AppIcon.fromKey("unknown"))
         assertEquals(AppIcon.Light, AppIcon.fromKey("default"))
     }
+
+    @Test
+    fun repickingTheCurrentIconDoesNotSwitchAgain() = runTest(dispatcher) {
+        vm.selectIcon(AppIcon.Sunset)
+        vm.selectIcon(AppIcon.Sunset)
+        assertEquals(listOf(AppIcon.Sunset), appliedIcons)
+    }
 }

@@ -135,7 +135,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** API 31+: keep the window's auto-enter flag + aspect in sync with the video screen. */
     /** API 33+: the next launch's system splash shows the chosen app icon (kept in sync as it changes). */
     private fun syncSplashIcon() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
@@ -146,6 +145,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /** API 31+: keep the window's auto-enter flag + aspect in sync with the video screen. */
     private fun syncAutoPip() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         lifecycleScope.launch {

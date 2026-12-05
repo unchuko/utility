@@ -145,7 +145,9 @@ class AppearanceViewModel(
 
     fun setHighContrast(on: Boolean) = edit { it.copy(highContrast = on) }
 
+    /** Re-picking the current icon does nothing (re-running the switch can make a launcher drop its shortcut). */
     fun selectIcon(icon: AppIcon) {
+        if (AppIcon.fromKey(state.value.appIcon) == icon) return
         icons.apply(icon)
         edit { it.copy(appIcon = icon.key) }
     }
