@@ -41,4 +41,20 @@ class ErrorCopyNoMediaTest {
         assertEquals("Update & retry", ErrorCopy.sheetPrimary(DownloadErrorKind.ExtractorOutdated, "X"))
         assertNull(ErrorCopy.sheetBody(DownloadErrorKind.Unknown, "instagram.com"))
     }
+
+    @Test
+    fun emptyChannelExplainsArtistPages() {
+        assertEquals(
+            "Artist and channel pages can't be downloaded as a whole. Open an album or playlist and share that instead.",
+            ErrorCopy.emptyPlaylistBody("https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w"),
+        )
+    }
+
+    @Test
+    fun emptyPlaylistSaysEmptyOrPrivate() {
+        assertEquals(
+            "This playlist is empty or private.",
+            ErrorCopy.emptyPlaylistBody("https://www.youtube.com/playlist?list=PLprivate"),
+        )
+    }
 }

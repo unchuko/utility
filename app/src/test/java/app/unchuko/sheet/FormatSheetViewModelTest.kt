@@ -137,6 +137,31 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun emptyArtistChannelShowsChannelMessageNotEmptyPicker() = runTest {
+        val url = "https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w"
+        engine.setInfoFor(url, playlistInfo(url, 0))
+        val vm = vm()
+        vm.load(url)
+
+        val s = vm.state.value
+        assertFalse(s.loading)
+        assertNull(s.playlist)
+        assertEquals(DownloadErrorKind.NoMedia, s.error)
+        assertEquals(ErrorCopy.EMPTY_CHANNEL_BODY, s.errorBody)
+    }
+
+    @Test
+    fun emptyPlaylistShowsEmptyOrPrivate() = runTest {
+        val url = "https://www.youtube.com/playlist?list=PLempty"
+        engine.setInfoFor(url, playlistInfo(url, 0))
+        val vm = vm()
+        vm.load(url)
+
+        assertEquals(DownloadErrorKind.NoMedia, vm.state.value.error)
+        assertEquals(ErrorCopy.EMPTY_PLAYLIST_BODY, vm.state.value.errorBody)
+    }
+
+    @Test
     fun playlistEntryThumbnailReachesTheQueuedTask() = runTest {
         val url = "https://music.youtube.com/playlist?list=OLAK5uy_x"
         val entry = app.unchuko.engine.model.PlaylistEntry(

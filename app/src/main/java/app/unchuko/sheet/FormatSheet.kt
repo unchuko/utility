@@ -316,7 +316,7 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
     val key = state.siteKey
     val title = ErrorCopy.sheetTitle(kind, site)
     val primary = ErrorCopy.sheetPrimary(kind, site)
-    val body = ErrorCopy.sheetBody(kind, key)
+    val body = state.errorBody ?: ErrorCopy.sheetBody(kind, key)
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.xxl, vertical = Spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,

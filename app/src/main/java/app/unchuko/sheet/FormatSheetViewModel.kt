@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.data.vault.CookieVault
 import app.unchuko.download.Enqueuer
+import app.unchuko.download.ErrorCopy
 import app.unchuko.engine.DeviceVideoCap
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.DownloadRequest
@@ -120,6 +121,13 @@ class FormatSheetViewModel(
             return
         } catch (e: Exception) {
             _state.update { it.copy(loading = false, error = DownloadErrorKind.Unknown) }
+            return
+        }
+        if (info.isPlaylist && info.entries.isEmpty()) {
+            // e.g. a YouTube Music artist page: yt-dlp finds no tabs to list. Say why instead of "0 items".
+            _state.update {
+                it.copy(loading = false, error = DownloadErrorKind.NoMedia, errorBody = ErrorCopy.emptyPlaylistBody(link))
+            }
             return
         }
         val chips = presets.chipsFor(key)
@@ -259,7 +267,7 @@ class FormatSheetViewModel(
     }
 
     /** Queueing threw (e.g. database or WorkManager failure): show the error sheet, keep the sheet open. */
-    private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown) }
+    private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown, errorBody = null) }
 
     // --- Derivations ---
 

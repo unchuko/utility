@@ -30,6 +30,8 @@ data class SheetState(
     val sizeLine: String = "",
     val canDownload: Boolean = false,
     val error: DownloadErrorKind? = null,
+    /** Replaces the error sheet's default body for [error] (e.g. an empty playlist or channel). */
+    val errorBody: String? = null,
     val subtitlesLang: String? = null,
     val trim: TrimRange? = null,
     /** The chip whose selection is currently applied, if any. */

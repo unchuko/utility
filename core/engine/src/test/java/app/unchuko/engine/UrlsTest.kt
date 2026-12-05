@@ -47,4 +47,28 @@ class UrlsTest {
         assertEquals(null, cookieDomainFor("a.co.uk", setOf("uk")))
         assertEquals(null, cookieDomainFor("x.com", setOf("com")))
     }
+
+    @Test
+    fun channelUrlsAreChannels() {
+        listOf(
+            "https://music.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w",
+            "https://www.youtube.com/channel/UCeBxx7m7yrwSyvpVpKcMI8w/videos",
+            "https://www.youtube.com/@daftpunk",
+            "https://m.youtube.com/@daftpunk/releases",
+            "https://www.youtube.com/c/DaftPunk",
+            "https://www.youtube.com/user/daftpunkalive",
+        ).forEach { assertTrue(it, isChannelUrl(it)) }
+    }
+
+    @Test
+    fun playlistsAndVideosAreNotChannels() {
+        listOf(
+            "https://music.youtube.com/playlist?list=OLAK5uy_kV3x4q9b1ZQmTnQ0r8tH2wL7cY6pJdE4s",
+            "https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PL1",
+            "https://music.youtube.com/browse/MPREb_abc",
+            "https://soundcloud.com/a/sets/s",
+            "not a url",
+        ).forEach { assertFalse(it, isChannelUrl(it)) }
+    }
 }

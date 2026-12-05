@@ -95,3 +95,16 @@ fun siteDisplayName(key: String): String {
         }
     }
 }
+
+/**
+ * Is [url] a channel / artist page (`/channel/…`, `/@handle`, `/c/…`, `/user/…`) rather than a playlist or
+ * album? yt-dlp can't list a YouTube Music artist ("Topic") channel, so it comes back empty.
+ */
+fun isChannelUrl(url: String): Boolean {
+    val path = try {
+        URI(url.trim()).path ?: return false
+    } catch (e: Exception) {
+        return false
+    }
+    return path.startsWith("/@") || listOf("/channel/", "/c/", "/user/").any { path.startsWith(it) }
+}
