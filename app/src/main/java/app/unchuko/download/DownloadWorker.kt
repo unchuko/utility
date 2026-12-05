@@ -20,10 +20,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Downloads one [DownloadTask] (input key [KEY_TASK_ID]); unique work name [uniqueName].
@@ -44,6 +47,12 @@ class DownloadWorker(
     override suspend fun doWork(): Result {
         val taskId = inputData.getLong(KEY_TASK_ID, -1L)
         if (taskId < 0) return Result.failure()
+        // A replacement run (DownloadQueue.reapplyConstraints) waits until the replaced worker has fully
+        // exited: its stop path cancels the engine by task key and must not hit the new yt-dlp process.
+        return taskLock(taskId).withLock { run(taskId) }
+    }
+
+    private suspend fun run(taskId: Long): Result {
         val task = deps.taskDao.byId(taskId) ?: return Result.success() // cancelled before we ran
         if (task.state == TaskState.Paused || task.state == TaskState.Done) return Result.success()
 
@@ -190,6 +199,9 @@ class DownloadWorker(
             if (current.state == TaskState.Paused) deps.taskDao.update(current.copy(statusLine = PAUSED))
             return Result.success()
         }
+        // We marked the row Running; Queued now means DownloadQueue.reapplyConstraints requeued it and killed
+        // the process (the replacement work follows). Not a failure: leave the row Queued.
+        if (current.state == TaskState.Queued) return Result.success()
         val kind = when {
             error is EngineFailure -> error.kind
             error is IOException && error.message.orEmpty().let { "ENOSPC" in it || "No space" in it } ->
@@ -275,6 +287,10 @@ class DownloadWorker(
 
         fun failureLogLine(taskId: Long, site: String, kind: DownloadErrorKind, detail: String, hidden: Boolean = false) =
             if (hidden) "task $taskId kind=${kind.name} (hidden)" else "task $taskId site=$site kind=${kind.name}: $detail"
+
+        // One per task id that ran in this process (a few bytes each); never removed, so no lock races.
+        private val taskLocks = ConcurrentHashMap<Long, Mutex>()
+        private fun taskLock(taskId: Long): Mutex = taskLocks.getOrPut(taskId) { Mutex() }
 
         fun uniqueName(taskId: Long) = "download-$taskId"
         fun taskKey(taskId: Long) = "download-$taskId"

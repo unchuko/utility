@@ -35,6 +35,13 @@ interface TaskDao {
     @Query("UPDATE download_tasks SET state = 'Running', errorKind = NULL, errorDetail = NULL WHERE id = :id AND state IN ('Queued', 'Running')")
     suspend fun markRunningIfQueued(id: Long): Int
 
+    /**
+     * Running → Queued (clearing the stale progress line) before its work is replaced with new constraints.
+     * Conditional so a worker that just finished (Done/Failed) or a user pause/cancel is never overwritten.
+     */
+    @Query("UPDATE download_tasks SET state = 'Queued', statusLine = '' WHERE id = :id AND state = 'Running'")
+    suspend fun requeueIfRunning(id: Long): Int
+
     @Query("SELECT * FROM download_tasks WHERE id = :id")
     suspend fun byId(id: Long): DownloadTask?
 

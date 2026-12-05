@@ -97,12 +97,38 @@ class DownloadQueue(
             .forEach { resume(it.id) }
     }
 
+    /**
+     * Re-enqueues every Queued/Running task with the *current* Wi-Fi/charging constraints (work already
+     * scheduled keeps the constraints it was enqueued with). Paused/Failed/Done are left alone.
+     *
+     * Order per task: Running → Queued in the DB first (as [pause] does), so the old worker's exit paths
+     * (fail/onStopped) see a requeue, not a failure; then the yt-dlp process is killed so no duplicate
+     * survives; then the unique work is REPLACEd. The staging dir is kept, so the new run `--continue`s.
+     */
+    suspend fun reapplyConstraints() {
+        taskDao.observeAll().first()
+            .filter { it.state == TaskState.Queued || it.state == TaskState.Running }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { requeue(it.id) }
+    }
+
+    private suspend fun requeue(taskId: Long) {
+        val task = taskDao.byId(taskId) ?: return
+        when (task.state) {
+            TaskState.Running -> if (taskDao.requeueIfRunning(taskId) == 0) return
+            TaskState.Queued -> Unit
+            else -> return
+        }
+        engine.cancel(DownloadWorker.taskKey(taskId))
+        schedule(taskId, ExistingWorkPolicy.REPLACE)
+    }
+
     private fun stop(taskId: Long) {
         workManager().cancelUniqueWork(DownloadWorker.uniqueName(taskId))
         engine.cancel(DownloadWorker.taskKey(taskId))
     }
 
-    private suspend fun schedule(taskId: Long) {
+    private suspend fun schedule(taskId: Long, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
         val s = settings.first()
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(if (s.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
@@ -114,7 +140,7 @@ class DownloadQueue(
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(TAG)
             .build()
-        workManager().enqueueUniqueWork(DownloadWorker.uniqueName(taskId), ExistingWorkPolicy.KEEP, work)
+        workManager().enqueueUniqueWork(DownloadWorker.uniqueName(taskId), policy, work)
     }
 
     companion object {
