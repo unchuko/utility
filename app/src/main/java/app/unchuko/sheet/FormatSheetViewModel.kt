@@ -9,6 +9,7 @@ import app.unchuko.engine.DeviceVideoCap
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.DownloadRequest
 import app.unchuko.engine.EngineFailure
+import app.unchuko.engine.ErrorDetail
 import app.unchuko.engine.MediaEngine
 import app.unchuko.engine.Selection
 import app.unchuko.engine.TrimRange
@@ -109,17 +110,21 @@ class FormatSheetViewModel(
         val key = siteKey(link)
         val name = siteDisplayName(key)
         _state.value = SheetState(loading = true, siteKey = key, siteName = name)
+        usedCookies = false
         val info = try {
             withContext(io) {
                 engineInit?.ensure()
-                cookies?.withCookiesFor(key) { engine.fetchInfo(link, it) } ?: engine.fetchInfo(link, null)
+                cookies?.withCookiesFor(key) { usedCookies = it != null; engine.fetchInfo(link, it) }
+                    ?: engine.fetchInfo(link, null)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: EngineFailure) {
+            logFetchFailure(key, e.kind, e)
             _state.update { it.copy(loading = false, error = e.kind) }
             return
         } catch (e: Exception) {
+            logFetchFailure(key, DownloadErrorKind.Unknown, e)
             _state.update { it.copy(loading = false, error = DownloadErrorKind.Unknown) }
             return
         }
@@ -273,6 +278,16 @@ class FormatSheetViewModel(
     }
 
     /** Queueing threw (e.g. database or WorkManager failure): show the error sheet, keep the sheet open. */
+    /** Whether the last fetch sent saved sign-in cookies (logged on failure only, never the cookies). */
+    @Volatile private var usedCookies = false
+
+    /** A fetch failure in logcat: site, kind, whether cookies were sent, and the redacted yt-dlp error. */
+    private fun logFetchFailure(site: String, kind: DownloadErrorKind, e: Throwable) {
+        runCatching {
+            android.util.Log.w("Unchuko/Fetch", "site=$site kind=$kind cookies=$usedCookies: ${ErrorDetail.of(e)}")
+        }
+    }
+
     private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown, errorBody = null) }
 
     // --- Derivations ---
