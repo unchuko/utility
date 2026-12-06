@@ -91,6 +91,17 @@ val appModule = module {
     single { SubtitleStore(DownloadPaths.subsDir(androidContext())) }
     single { DownloadQueue(androidContext(), get(), get<SettingsStore>().downloads, get()) }
     single<Enqueuer> { get<DownloadQueue>() }
+    single {
+        val queue = get<DownloadQueue>()
+        val monitor = get<app.unchuko.download.DeviceConditionsMonitor>()
+        app.unchuko.download.DownloadConstraintsSync(
+            settings = get<SettingsStore>().downloads,
+            conditions = { monitor.conditions.first() },
+            reconcile = { queue.reconcileQueued() },
+            reapply = { restartRunning -> queue.reapplyConstraints(restartRunning) },
+        )
+    }
+    single { app.unchuko.download.DeviceConditionsMonitor(androidContext()) }
 
     // Format sheet
     single { PresetResolver(get()) }
@@ -125,6 +136,7 @@ val appModule = module {
             stagingRoot = DownloadPaths.stagingRoot(androidContext()),
             cookiesTmpDir = DownloadPaths.cookiesTmp(androidContext()),
             subtitles = get(),
+            onSystemStop = { taskId -> get<DownloadQueue>().reconcile(taskId) },
         )
     }
 
@@ -161,6 +173,7 @@ val appModule = module {
             musicBytes = library.observeTotalSize(MediaKind.Audio),
             deviceStorage = ::externalDeviceStorage,
             actions = QueueDownloadActions(get(), get(), get()),
+            conditions = get<app.unchuko.download.DeviceConditionsMonitor>().conditions,
             onDeleteLibraryItem = { itemId ->
                 app.unchuko.library.deleteLibraryItem(itemId, library, files) {
                     tasks.deleteDoneForItem(it)

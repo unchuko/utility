@@ -8,6 +8,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
@@ -68,17 +69,21 @@ class YtDlpEngine(
 
             var finalPath: String? = null
 
-            val response = YoutubeDL.getInstance().execute(
-                ytdlRequest,
-                taskKey
-            ) { progress, etaInSeconds, line ->
-                // Normalize progress: library uses 0-100 and starts at -1
-                val normalizedProgress = (progress / 100f).coerceIn(0f, 1f)
+            // Interruptible: a cancelled caller (WorkManager stop/REPLACE) interrupts the blocked thread, and
+            // youtubedl-android then destroys the yt-dlp process instead of downloading on in the background.
+            val response = runInterruptible {
+                YoutubeDL.getInstance().execute(
+                    ytdlRequest,
+                    taskKey
+                ) { progress, etaInSeconds, line ->
+                    // Normalize progress: library uses 0-100 and starts at -1
+                    val normalizedProgress = (progress / 100f).coerceIn(0f, 1f)
 
-                // Format status line
-                val statusLine = formatProgressLine(progress, line, etaInSeconds)
+                    // Format status line
+                    val statusLine = formatProgressLine(progress, line, etaInSeconds)
 
-                onProgress(normalizedProgress, statusLine)
+                    onProgress(normalizedProgress, statusLine)
+                }
             }
 
             // Parse the output to find the final file path from --print after_move:filepath

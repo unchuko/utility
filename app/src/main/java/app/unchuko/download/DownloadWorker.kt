@@ -14,16 +14,22 @@ import app.unchuko.engine.ErrorDetail
 import app.unchuko.engine.Selection
 import app.unchuko.engine.siteDisplayName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Downloads one [DownloadTask] (input key [KEY_TASK_ID]); unique work name [uniqueName].
@@ -44,6 +50,12 @@ class DownloadWorker(
     override suspend fun doWork(): Result {
         val taskId = inputData.getLong(KEY_TASK_ID, -1L)
         if (taskId < 0) return Result.failure()
+        // A replacement run (DownloadQueue.reapplyConstraints) waits until the replaced worker has fully
+        // exited: its stop path cancels the engine by task key and must not hit the new yt-dlp process.
+        return taskLock(taskId).withLock { run(taskId) }
+    }
+
+    private suspend fun run(taskId: Long): Result {
         val task = deps.taskDao.byId(taskId) ?: return Result.success() // cancelled before we ran
         if (task.state == TaskState.Paused || task.state == TaskState.Done) return Result.success()
 
@@ -97,12 +109,15 @@ class DownloadWorker(
 
         return outcome.fold(
             onSuccess = { path ->
-                try {
-                    complete(taskId, stored.selection, File(path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    fail(taskId, e)
+                // yt-dlp finished: publishing + the Done write must not be cut short by a stop/REPLACE landing
+                // now (orphan MediaStore file, row left Queued, full re-download). Done wins over a requeue;
+                // the replacement then sees Done and exits.
+                withContext(NonCancellable) {
+                    try {
+                        complete(taskId, stored.selection, File(path))
+                    } catch (e: Exception) {
+                        fail(taskId, e)
+                    }
                 }
             },
             onFailure = { fail(taskId, it) },
@@ -116,13 +131,25 @@ class DownloadWorker(
             val latest = MutableStateFlow<Progress?>(null)
             val ticker = launch {
                 latest.filterNotNull().collect { p ->
-                    deps.taskDao.setProgress(task.id, p.fraction, p.line)
+                    // Guarded: a last tick after a pause/requeue must not land on the Paused/Queued row.
+                    if (deps.taskDao.setProgressIfRunning(task.id, p.fraction, p.line) == 0) return@collect
                     showProgress(task, p.fraction, p.line)
                     delay(PROGRESS_INTERVAL_MS) // StateFlow conflates: at most one write per interval
                 }
             }
             val onProgress: (Float, String) -> Unit = { f, line -> latest.value = Progress(f, line) }
             val key = taskKey(task.id)
+            // A stop (system, pause, REPLACE) cancels this scope but not a blocked yt-dlp call: kill the process
+            // so it can't keep downloading under the old constraints. Runs inside the task lock, so it can
+            // only ever hit this run's process.
+            val finished = AtomicBoolean(false)
+            val killer = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!finished.get()) deps.engine.cancel(key)
+                }
+            }
             try {
                 val cookieDomain = app.unchuko.engine.cookieDomainFor(task.site, deps.vault.domains())
                 if (cookieDomain != null) {
@@ -133,6 +160,8 @@ class DownloadWorker(
                     deps.engine.download(key, request, onProgress)
                 }
             } finally {
+                finished.set(true)
+                killer.cancel()
                 ticker.cancel()
             }
         }
@@ -190,6 +219,9 @@ class DownloadWorker(
             if (current.state == TaskState.Paused) deps.taskDao.update(current.copy(statusLine = PAUSED))
             return Result.success()
         }
+        // We marked the row Running; Queued now means DownloadQueue.reapplyConstraints requeued it and killed
+        // the process (the replacement work follows). Not a failure: leave the row Queued.
+        if (current.state == TaskState.Queued) return Result.success()
         val kind = when {
             error is EngineFailure -> error.kind
             error is IOException && error.message.orEmpty().let { "ENOSPC" in it || "No space" in it } ->
@@ -240,7 +272,16 @@ class DownloadWorker(
         val current = deps.taskDao.byId(taskId)
         when {
             current == null -> cleanupRemoved(taskId)
-            current.state == TaskState.Running -> deps.taskDao.update(current.copy(state = TaskState.Queued))
+            current.state == TaskState.Running -> {
+                deps.taskDao.update(current.copy(state = TaskState.Queued))
+                // Its request may carry constraints from before a relaxed setting (Running tasks aren't
+                // restarted for that): get it re-enqueued with the current ones.
+                try {
+                    deps.onSystemStop(taskId)
+                } catch (e: Exception) {
+                    Log.w(LOG_TAG, "task $taskId: reconcile after stop failed", e)
+                }
+            }
         }
     }
 
@@ -275,6 +316,10 @@ class DownloadWorker(
 
         fun failureLogLine(taskId: Long, site: String, kind: DownloadErrorKind, detail: String, hidden: Boolean = false) =
             if (hidden) "task $taskId kind=${kind.name} (hidden)" else "task $taskId site=$site kind=${kind.name}: $detail"
+
+        // One per task id that ran in this process (a few bytes each); never removed, so no lock races.
+        private val taskLocks = ConcurrentHashMap<Long, Mutex>()
+        private fun taskLock(taskId: Long): Mutex = taskLocks.getOrPut(taskId) { Mutex() }
 
         fun uniqueName(taskId: Long) = "download-$taskId"
         fun taskKey(taskId: Long) = "download-$taskId"

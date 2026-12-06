@@ -6,6 +6,7 @@ import app.unchuko.data.entities.DownloadTask
 import app.unchuko.data.entities.TaskState
 import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.design.components.ItemState
+import app.unchuko.download.DeviceConditions
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.player.HIDDEN_TITLE
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -68,6 +70,22 @@ data class DownloadsState(
 enum class BulkAction { PauseAll, ResumeAll }
 
 /**
+ * Status of a Queued row. A setting whose condition isn't met right now (Wi-Fi only off Wi-Fi, while
+ * charging on battery) is what holds the work back, so it wins over the stored line; otherwise the stored
+ * line ("Waiting" for a slot, a retry note) or plain "Waiting". An unknown condition claims nothing.
+ */
+fun queuedStatus(statusLine: String, settings: DownloadSettings, conditions: DeviceConditions): String {
+    val needsWifi = settings.wifiOnly && conditions.unmetered == false
+    val needsCharging = settings.whileChargingOnly && conditions.charging == false
+    return when {
+        needsWifi && needsCharging -> "Waiting for Wi-Fi and charging"
+        needsWifi -> "Waiting for Wi-Fi"
+        needsCharging -> "Waiting for charging"
+        else -> statusLine.ifBlank { "Waiting" }
+    }
+}
+
+/**
  * "Resume all" only in the all-paused state: something is Paused and nothing is Queued/Running.
  * Any mix keeps "Pause all" (paused rows still resume individually). Failed/Done don't count.
  */
@@ -91,6 +109,8 @@ class DownloadsViewModel(
     private val deviceStorage: () -> DeviceStorage?,
     private val actions: DownloadActions,
     private val onDeleteLibraryItem: suspend (itemId: Long) -> Unit = {},
+    /** Live network/charging state, for "Waiting for Wi-Fi" / "Waiting for charging" on queued rows. */
+    conditions: Flow<DeviceConditions> = flowOf(DeviceConditions.Satisfied),
 ) : ViewModel() {
     private val editing = MutableStateFlow(false)
     private val updating = MutableStateFlow<Set<Long>>(emptySet())
@@ -106,9 +126,9 @@ class DownloadsViewModel(
     }
 
     val state: StateFlow<DownloadsState> = combine(
-        tasks, settings, editing, updating, storage,
-    ) { all, s, edit, upd, store ->
-        val rows = all.map(::toRow)
+        tasks, combine(settings, conditions, ::Pair), editing, updating, storage,
+    ) { all, (s, cond), edit, upd, store ->
+        val rows = all.map { toRow(it, s, cond) }
         DownloadsState(
             inProgress = rows.filter { it.state in IN_PROGRESS },
             attention = rows.filter { it.state == ItemState.Failed },
@@ -221,7 +241,7 @@ class DownloadsViewModel(
         viewModelScope.launch { block() }
     }
 
-    private fun toRow(t: DownloadTask): DownloadRow {
+    private fun toRow(t: DownloadTask, s: DownloadSettings, cond: DeviceConditions): DownloadRow {
         val state = when (t.state) {
             TaskState.Running -> ItemState.Downloading
             TaskState.Queued -> ItemState.Queued
@@ -229,14 +249,12 @@ class DownloadsViewModel(
             TaskState.Done -> ItemState.Done
             TaskState.Failed -> ItemState.Failed
         }
-        val status = t.statusLine.ifBlank {
-            when (t.state) {
-                TaskState.Queued -> "Waiting"
-                TaskState.Paused -> "Paused"
-                TaskState.Running -> "Starting…"
-                TaskState.Done -> "Saved to Library"
-                TaskState.Failed -> "Something went wrong — tap for details"
-            }
+        val status = when (t.state) {
+            TaskState.Queued -> queuedStatus(t.statusLine, s, cond)
+            TaskState.Paused -> t.statusLine.ifBlank { "Paused" }
+            TaskState.Running -> t.statusLine.ifBlank { "Starting…" }
+            TaskState.Done -> t.statusLine.ifBlank { "Saved to Library" }
+            TaskState.Failed -> t.statusLine.ifBlank { "Something went wrong — tap for details" }
         }
         return DownloadRow(
             id = t.id,
