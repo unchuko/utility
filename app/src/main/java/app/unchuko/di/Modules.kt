@@ -93,7 +93,13 @@ val appModule = module {
     single<Enqueuer> { get<DownloadQueue>() }
     single {
         val queue = get<DownloadQueue>()
-        app.unchuko.download.DownloadConstraintsSync(get<SettingsStore>().downloads) { queue.reapplyConstraints() }
+        val monitor = get<app.unchuko.download.DeviceConditionsMonitor>()
+        app.unchuko.download.DownloadConstraintsSync(
+            settings = get<SettingsStore>().downloads,
+            conditions = { monitor.conditions.first() },
+            reconcile = { queue.reconcileQueued() },
+            reapply = { restartRunning -> queue.reapplyConstraints(restartRunning) },
+        )
     }
     single { app.unchuko.download.DeviceConditionsMonitor(androidContext()) }
 
@@ -130,6 +136,7 @@ val appModule = module {
             stagingRoot = DownloadPaths.stagingRoot(androidContext()),
             cookiesTmpDir = DownloadPaths.cookiesTmp(androidContext()),
             subtitles = get(),
+            onSystemStop = { taskId -> get<DownloadQueue>().reconcile(taskId) },
         )
     }
 

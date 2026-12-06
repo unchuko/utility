@@ -50,6 +50,12 @@ class QueuedStatusTest {
         assertEquals("Network problem", queuedStatus("Network problem", both, DeviceConditions.Satisfied))
     }
 
+    @Test
+    fun unknownNetworkClaimsNothing() {
+        assertEquals("Waiting", queuedStatus("", both, DeviceConditions(unmetered = null, charging = true)))
+        assertEquals("Waiting for charging", queuedStatus("", both, DeviceConditions(unmetered = null, charging = false)))
+    }
+
     private val dispatcher = UnconfinedTestDispatcher()
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)

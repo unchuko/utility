@@ -272,7 +272,16 @@ class DownloadWorker(
         val current = deps.taskDao.byId(taskId)
         when {
             current == null -> cleanupRemoved(taskId)
-            current.state == TaskState.Running -> deps.taskDao.update(current.copy(state = TaskState.Queued))
+            current.state == TaskState.Running -> {
+                deps.taskDao.update(current.copy(state = TaskState.Queued))
+                // Its request may carry constraints from before a relaxed setting (Running tasks aren't
+                // restarted for that): get it re-enqueued with the current ones.
+                try {
+                    deps.onSystemStop(taskId)
+                } catch (e: Exception) {
+                    Log.w(LOG_TAG, "task $taskId: reconcile after stop failed", e)
+                }
+            }
         }
     }
 

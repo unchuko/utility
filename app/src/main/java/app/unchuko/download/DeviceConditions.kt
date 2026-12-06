@@ -15,8 +15,11 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** What the download constraints look at: an unmetered network (Wi-Fi only) and charging (while charging). */
-data class DeviceConditions(val unmetered: Boolean, val charging: Boolean) {
+/**
+ * What the download constraints look at: an unmetered network (Wi-Fi only) and charging (while charging).
+ * null = unknown (the system refused the network callback): no "Waiting for …" claim is made from it.
+ */
+data class DeviceConditions(val unmetered: Boolean?, val charging: Boolean?) {
     companion object {
         /** Nothing holds a download back; the default where no monitor is wired (tests, previews). */
         val Satisfied = DeviceConditions(unmetered = true, charging = true)
@@ -31,9 +34,8 @@ class DeviceConditionsMonitor(private val context: Context) {
     val conditions: Flow<DeviceConditions> =
         combine(unmetered(), charging(), ::DeviceConditions).distinctUntilChanged()
 
-    private fun unmetered(): Flow<Boolean> = callbackFlow {
+    private fun unmetered(): Flow<Boolean?> = callbackFlow {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        trySend(cm.getNetworkCapabilities(cm.activeNetwork)?.let(::isUnmetered) ?: false)
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 trySend(isUnmetered(caps))
@@ -43,11 +45,20 @@ class DeviceConditionsMonitor(private val context: Context) {
                 trySend(false)
             }
         }
-        cm.registerDefaultNetworkCallback(callback)
-        awaitClose { cm.unregisterNetworkCallback(callback) }
+        // Both calls can throw on some builds (SecurityException on some Android 11 builds,
+        // TooManyRequestsException past the per-app callback limit): fall back to unknown, never crash the screen.
+        val registered = try {
+            trySend(cm.getNetworkCapabilities(cm.activeNetwork)?.let(::isUnmetered) ?: false)
+            cm.registerDefaultNetworkCallback(callback)
+            true
+        } catch (e: RuntimeException) {
+            trySend(null)
+            false
+        }
+        awaitClose { if (registered) cm.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
 
-    private fun charging(): Flow<Boolean> = callbackFlow {
+    private fun charging(): Flow<Boolean?> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 trySend(isCharging(intent))

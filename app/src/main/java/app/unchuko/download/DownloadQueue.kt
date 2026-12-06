@@ -16,8 +16,10 @@ import app.unchuko.engine.DownloadRequest
 import app.unchuko.engine.MediaEngine
 import app.unchuko.engine.model.MediaInfo
 import app.unchuko.engine.siteKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -98,29 +100,56 @@ class DownloadQueue(
     }
 
     /**
-     * Re-enqueues every Queued/Running task with the *current* Wi-Fi/charging constraints (work already
-     * scheduled keeps the constraints it was enqueued with). Paused/Failed/Done are left alone.
-     *
-     * Order per task: Running → Queued in the DB first (as [pause] does), so the old worker's exit paths
-     * (fail/onStopped) see a requeue, not a failure; then the yt-dlp process is killed so no duplicate
-     * survives; then the unique work is REPLACEd. The staging dir is kept, so the new run `--continue`s.
+     * The Wi-Fi-only / while-charging settings changed ([DownloadConstraintsSync]). Work keeps the constraints it
+     * was enqueued with, so:
+     * - Queued tasks are re-enqueued (REPLACE) with the current constraints, unless their work already has them.
+     * - Running tasks are restarted only when [restartRunning] (a constraint got stricter and isn't met right
+     *   now): Running → Queued in the DB first (as [pause] does) so the old worker's exit paths see a requeue,
+     *   not a failure, then REPLACE. Cancelling the old worker kills its yt-dlp process (DownloadWorker); the
+     *   staging dir is kept, so the new run `--continue`s. A relaxed setting never interrupts a download.
+     * Paused/Failed/Done are left alone.
      */
-    suspend fun reapplyConstraints() {
-        taskDao.observeAll().first()
-            .filter { it.state == TaskState.Queued || it.state == TaskState.Running }
-            .sortedWith(compareBy({ it.createdAt }, { it.id }))
-            .forEach { requeue(it.id) }
+    suspend fun reapplyConstraints(restartRunning: Boolean) {
+        val s = settings.first()
+        val rows = taskDao.observeAll().first().sortedWith(compareBy({ it.createdAt }, { it.id }))
+        rows.filter { it.state == TaskState.Queued }.forEach { reconcile(it.id, s) }
+        if (restartRunning) rows.filter { it.state == TaskState.Running }.forEach { restart(it.id, s) }
     }
 
-    private suspend fun requeue(taskId: Long) {
-        val task = taskDao.byId(taskId) ?: return
-        when (task.state) {
-            TaskState.Running -> if (taskDao.requeueIfRunning(taskId) == 0) return
-            TaskState.Queued -> Unit
-            else -> return
+    /**
+     * Startup: Queued rows whose work lacks the current constraints (a change the process died before applying)
+     * or has no unfinished work at all are re-enqueued. Rows that already match are left alone.
+     */
+    suspend fun reconcileQueued() = reapplyConstraints(restartRunning = false)
+
+    /** One task, e.g. after the system stopped it: re-enqueue if Queued with outdated (or no) work. */
+    suspend fun reconcile(taskId: Long) = reconcile(taskId, settings.first())
+
+    private suspend fun reconcile(taskId: Long, s: DownloadSettings) {
+        if (taskDao.byId(taskId)?.state != TaskState.Queued) return
+        if (hasCurrentWork(taskId, s)) return
+        schedule(taskId, ExistingWorkPolicy.REPLACE, s)
+    }
+
+    private suspend fun restart(taskId: Long, s: DownloadSettings) {
+        if (hasCurrentWork(taskId, s)) return
+        // Settings were read up front, so the only thing between requeue and REPLACE is the enqueue call.
+        if (taskDao.requeueIfRunning(taskId) == 0) return
+        try {
+            schedule(taskId, ExistingWorkPolicy.REPLACE, s)
+        } catch (e: Exception) {
+            taskDao.markRunningIfQueued(taskId) // the old work is still running: don't strand a Queued row
+            throw e
         }
-        engine.cancel(DownloadWorker.taskKey(taskId))
-        schedule(taskId, ExistingWorkPolicy.REPLACE)
+    }
+
+    /** True if the task has unfinished work and all of it carries the constraints for [s]. */
+    private suspend fun hasCurrentWork(taskId: Long, s: DownloadSettings): Boolean {
+        val want = constraintsFor(s)
+        val active = withContext(Dispatchers.IO) {
+            workManager().getWorkInfosForUniqueWork(DownloadWorker.uniqueName(taskId)).get()
+        }.filterNot { it.state.isFinished }
+        return active.isNotEmpty() && active.all { it.constraints == want }
     }
 
     private fun stop(taskId: Long) {
@@ -128,20 +157,24 @@ class DownloadQueue(
         engine.cancel(DownloadWorker.taskKey(taskId))
     }
 
-    private suspend fun schedule(taskId: Long, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) {
-        val s = settings.first()
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(if (s.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-            .setRequiresCharging(s.whileChargingOnly)
-            .build()
+    private suspend fun schedule(
+        taskId: Long,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP,
+        s: DownloadSettings? = null,
+    ) {
         val work = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
-            .setConstraints(constraints)
+            .setConstraints(constraintsFor(s ?: settings.first()))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .addTag(TAG)
             .build()
         workManager().enqueueUniqueWork(DownloadWorker.uniqueName(taskId), policy, work)
     }
+
+    private fun constraintsFor(s: DownloadSettings) = Constraints.Builder()
+        .setRequiredNetworkType(if (s.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
+        .setRequiresCharging(s.whileChargingOnly)
+        .build()
 
     companion object {
         const val TAG = "download"

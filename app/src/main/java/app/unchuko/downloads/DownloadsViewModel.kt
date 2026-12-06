@@ -70,17 +70,13 @@ data class DownloadsState(
 enum class BulkAction { PauseAll, ResumeAll }
 
 /**
- * "Resume all" only in the all-paused state: something is Paused and nothing is Queued/Running.
- * Any mix keeps "Pause all" (paused rows still resume individually). Failed/Done don't count.
- */
-/**
  * Status of a Queued row. A setting whose condition isn't met right now (Wi-Fi only off Wi-Fi, while
  * charging on battery) is what holds the work back, so it wins over the stored line; otherwise the stored
- * line ("Waiting" for a slot, a retry note) or plain "Waiting".
+ * line ("Waiting" for a slot, a retry note) or plain "Waiting". An unknown condition claims nothing.
  */
 fun queuedStatus(statusLine: String, settings: DownloadSettings, conditions: DeviceConditions): String {
-    val needsWifi = settings.wifiOnly && !conditions.unmetered
-    val needsCharging = settings.whileChargingOnly && !conditions.charging
+    val needsWifi = settings.wifiOnly && conditions.unmetered == false
+    val needsCharging = settings.whileChargingOnly && conditions.charging == false
     return when {
         needsWifi && needsCharging -> "Waiting for Wi-Fi and charging"
         needsWifi -> "Waiting for Wi-Fi"
@@ -89,6 +85,10 @@ fun queuedStatus(statusLine: String, settings: DownloadSettings, conditions: Dev
     }
 }
 
+/**
+ * "Resume all" only in the all-paused state: something is Paused and nothing is Queued/Running.
+ * Any mix keeps "Pause all" (paused rows still resume individually). Failed/Done don't count.
+ */
 fun bulkAction(states: Collection<TaskState>): BulkAction {
     val active = states.any { it == TaskState.Queued || it == TaskState.Running }
     return if (!active && TaskState.Paused in states) BulkAction.ResumeAll else BulkAction.PauseAll

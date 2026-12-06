@@ -702,14 +702,14 @@ class DownloadWorkerTest {
         assertFalse(before.constraints.requiresCharging())
 
         settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
-        queue.reapplyConstraints()
+        queue.reapplyConstraints(restartRunning = false)
 
         val after = activeWork(taskId)
         assertTrue(after.id != before.id)
         assertTrue(after.constraints.requiresCharging())
         assertEquals(NetworkType.CONNECTED, after.constraints.requiredNetworkType)
         assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
-        assertEquals(listOf(DownloadWorker.taskKey(taskId)), engine.cancelledTaskKeys)
+        assertTrue(engine.cancelledTaskKeys.isEmpty()) // no live process to kill for a Queued row
     }
 
     @Test
@@ -722,13 +722,13 @@ class DownloadWorkerTest {
             WorkManager.getInstance(context)
         }
 
-        queue.reapplyConstraints()
+        queue.reapplyConstraints(restartRunning = true)
 
         val task = assertNotNull(taskDao.byId(taskId))
         assertEquals(TaskState.Queued, task.state)
         assertEquals("", task.statusLine)
         assertTrue(partial.exists())
-        assertEquals(listOf(DownloadWorker.taskKey(taskId)), engine.cancelledTaskKeys)
+        assertTrue(engine.cancelledTaskKeys.isEmpty()) // the cancelled worker kills its own process
         val constraints = activeWork(taskId).constraints
         assertTrue(constraints.requiresCharging())
         assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
@@ -746,7 +746,7 @@ class DownloadWorkerTest {
         val before = listOf(paused, failed, done).map { taskDao.byId(it) }
         val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
 
-        queue.reapplyConstraints()
+        queue.reapplyConstraints(restartRunning = true)
 
         assertEquals(before, listOf(paused, failed, done).map { taskDao.byId(it) })
         assertTrue(engine.cancelledTaskKeys.isEmpty())
@@ -766,7 +766,7 @@ class DownloadWorkerTest {
         assertTrue(activeWork(taskId).constraints.requiresCharging())
 
         settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
-        queue.reapplyConstraints()
+        queue.reapplyConstraints(restartRunning = false)
 
         assertFalse(activeWork(taskId).constraints.requiresCharging())
         assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
@@ -842,9 +842,13 @@ class DownloadWorkerTest {
             .setWorkerFactory(DownloadWorkerFactory { workerDeps })
             .build()
 
-    private fun depsWith(engine: MediaEngine, publisher: Publisher = this.publisher) = DownloadDeps(
+    private fun depsWith(
+        engine: MediaEngine,
+        publisher: Publisher = this.publisher,
+        onSystemStop: suspend (Long) -> Unit = {},
+    ) = DownloadDeps(
         taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
-        foreground = {},
+        foreground = {}, onSystemStop = onSystemStop,
     )
 
     @Test
@@ -852,10 +856,11 @@ class DownloadWorkerTest {
         val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
         val partial = stagedFile(taskId, "Test Video [abc].mp4.part")
         val blocking = BlockingEngine(engine)
-        val job = launch { workerWith(taskId, depsWith(blocking)).doWork() }
+        val stopped = mutableListOf<Long>()
+        val job = launch { workerWith(taskId, depsWith(blocking, onSystemStop = { stopped += it })).doWork() }
         blocking.started.receive()
 
-        job.cancel() // WorkManager stop / REPLACE
+        job.cancel() // system stop: constraint lost
         job.join()
 
         assertEquals(listOf("download", "cancel"), blocking.events.take(2))
@@ -863,6 +868,60 @@ class DownloadWorkerTest {
         assertEquals(TaskState.Queued, task.state) // onStopped: Running → Queued, not Failed
         assertNull(task.errorKind)
         assertTrue(partial.exists())
+        assertEquals(listOf(taskId), stopped) // reconciled with the current settings
+    }
+
+    @Test
+    fun replacedAfterRequeueDoesNotReportSystemStop() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val blocking = BlockingEngine(engine)
+        val stopped = mutableListOf<Long>()
+        val job = launch { workerWith(taskId, depsWith(blocking, onSystemStop = { stopped += it })).doWork() }
+        blocking.started.receive()
+
+        assertEquals(1, taskDao.requeueIfRunning(taskId)) // reapplyConstraints, then REPLACE cancels us
+        job.cancel()
+        job.join()
+
+        assertEquals("cancel", blocking.events[1])
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
+        assertTrue(stopped.isEmpty()) // reapply already enqueued the replacement
+    }
+
+    @Test
+    fun relaxingLeavesRunningTaskAlone() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
+        val taskId = addTask(TaskState.Running, statusLine = "45%")
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+
+        queue.reapplyConstraints(restartRunning = false)
+
+        assertEquals(TaskState.Running, taskDao.byId(taskId)?.state)
+        assertEquals("45%", taskDao.byId(taskId)?.statusLine)
+        val wm = WorkManager.getInstance(context)
+        assertTrue(wm.getWorkInfosForUniqueWork(DownloadWorker.uniqueName(taskId)).get().isEmpty())
+    }
+
+    @Test
+    fun reconcileKeepsMatchingWorkAndFixesStaleOrMissingWork() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = false)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://youtube.com/watch?v=abc")
+        val matching = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        val orphan = addTask(TaskState.Queued, createdAt = 5) // e.g. a requeue whose enqueue never happened
+        val matchingId = activeWork(matching).id
+
+        queue.reconcileQueued() // nothing changed for `matching`: no re-enqueue
+        assertEquals(matchingId, activeWork(matching).id)
+        assertEquals(NetworkType.UNMETERED, activeWork(orphan).constraints.requiredNetworkType)
+
+        // Setting changed while the process was dead: the next start's reconcile applies it.
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        queue.reconcileQueued()
+        assertTrue(activeWork(matching).id != matchingId)
+        assertTrue(activeWork(matching).constraints.requiresCharging())
     }
 
     @Test

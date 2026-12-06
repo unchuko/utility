@@ -31,6 +31,11 @@ class DownloadDeps(
     val downloadSlots: Semaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS),
     /** Test seam: replaces the worker's setForeground (null = the real one). */
     val foreground: (suspend (androidx.work.ForegroundInfo) -> Unit)? = null,
+    /**
+     * A system stop (constraint lost, quota) put this Running task back to Queued; WorkManager reruns the same
+     * request. The app re-enqueues it if the settings changed meanwhile ([DownloadQueue.reconcile]).
+     */
+    val onSystemStop: suspend (taskId: Long) -> Unit = {},
 )
 
 const val MAX_CONCURRENT_DOWNLOADS = 2
