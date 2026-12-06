@@ -54,6 +54,10 @@ interface TaskDao {
     @Query("UPDATE download_tasks SET progress = :progress, statusLine = :statusLine WHERE id = :id")
     suspend fun setProgress(id: Long, progress: Float, statusLine: String)
 
+    /** The download ticker's write: only while the row is still Running (not after a pause/requeue). */
+    @Query("UPDATE download_tasks SET progress = :progress, statusLine = :statusLine WHERE id = :id AND state = 'Running'")
+    suspend fun setProgressIfRunning(id: Long, progress: Float, statusLine: String): Int
+
     @Query("DELETE FROM download_tasks WHERE id = :id")
     suspend fun delete(id: Long)
 }

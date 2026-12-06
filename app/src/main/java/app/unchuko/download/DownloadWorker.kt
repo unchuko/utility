@@ -14,7 +14,9 @@ import app.unchuko.engine.ErrorDetail
 import app.unchuko.engine.Selection
 import app.unchuko.engine.siteDisplayName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +29,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Downloads one [DownloadTask] (input key [KEY_TASK_ID]); unique work name [uniqueName].
@@ -106,12 +109,15 @@ class DownloadWorker(
 
         return outcome.fold(
             onSuccess = { path ->
-                try {
-                    complete(taskId, stored.selection, File(path))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    fail(taskId, e)
+                // yt-dlp finished: publishing + the Done write must not be cut short by a stop/REPLACE landing
+                // now (orphan MediaStore file, row left Queued, full re-download). Done wins over a requeue;
+                // the replacement then sees Done and exits.
+                withContext(NonCancellable) {
+                    try {
+                        complete(taskId, stored.selection, File(path))
+                    } catch (e: Exception) {
+                        fail(taskId, e)
+                    }
                 }
             },
             onFailure = { fail(taskId, it) },
@@ -125,13 +131,25 @@ class DownloadWorker(
             val latest = MutableStateFlow<Progress?>(null)
             val ticker = launch {
                 latest.filterNotNull().collect { p ->
-                    deps.taskDao.setProgress(task.id, p.fraction, p.line)
+                    // Guarded: a last tick after a pause/requeue must not land on the Paused/Queued row.
+                    if (deps.taskDao.setProgressIfRunning(task.id, p.fraction, p.line) == 0) return@collect
                     showProgress(task, p.fraction, p.line)
                     delay(PROGRESS_INTERVAL_MS) // StateFlow conflates: at most one write per interval
                 }
             }
             val onProgress: (Float, String) -> Unit = { f, line -> latest.value = Progress(f, line) }
             val key = taskKey(task.id)
+            // A stop (system, pause, REPLACE) cancels this scope but not a blocked yt-dlp call: kill the process
+            // so it can't keep downloading under the old constraints. Runs inside the task lock, so it can
+            // only ever hit this run's process.
+            val finished = AtomicBoolean(false)
+            val killer = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!finished.get()) deps.engine.cancel(key)
+                }
+            }
             try {
                 val cookieDomain = app.unchuko.engine.cookieDomainFor(task.site, deps.vault.domains())
                 if (cookieDomain != null) {
@@ -142,6 +160,8 @@ class DownloadWorker(
                     deps.engine.download(key, request, onProgress)
                 }
             } finally {
+                finished.set(true)
+                killer.cancel()
                 ticker.cancel()
             }
         }

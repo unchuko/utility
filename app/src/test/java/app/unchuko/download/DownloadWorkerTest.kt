@@ -31,6 +31,7 @@ import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -801,5 +802,134 @@ class DownloadWorkerTest {
         assertEquals(TaskState.Queued, task.state)
         assertNull(task.errorKind)
         assertTrue(partial.exists())
+    }
+
+    /**
+     * Mimics a blocked yt-dlp `execute`: the first call ignores coroutine cancellation and returns only once
+     * [cancel] destroys the "process"; later calls succeed with [nextPath]. Records the call order.
+     */
+    private class BlockingEngine(private val delegate: FakeMediaEngine) : MediaEngine by delegate {
+        val events: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+        val started = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        private val killed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        @Volatile var nextPath: String? = null
+        private var calls = 0
+
+        override suspend fun download(
+            taskKey: String,
+            request: DownloadRequest,
+            onProgress: (Float, String) -> Unit,
+        ): Result<String> {
+            events += "download"
+            started.trySend(Unit)
+            if (calls++ == 0) {
+                onProgress(0.4f, "40%")
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { killed.await() }
+                return Result.failure(EngineFailure(DownloadErrorKind.Unknown, "process destroyed"))
+            }
+            return Result.success(assertNotNull(nextPath))
+        }
+
+        override fun cancel(taskKey: String) {
+            events += "cancel"
+            killed.complete(Unit)
+        }
+    }
+
+    private fun workerWith(taskId: Long, workerDeps: DownloadDeps): DownloadWorker =
+        TestListenableWorkerBuilder<DownloadWorker>(context)
+            .setInputData(workDataOf(DownloadWorker.KEY_TASK_ID to taskId))
+            .setWorkerFactory(DownloadWorkerFactory { workerDeps })
+            .build()
+
+    private fun depsWith(engine: MediaEngine, publisher: Publisher = this.publisher) = DownloadDeps(
+        taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+        foreground = {},
+    )
+
+    @Test
+    fun cancelledWorkerKillsBlockedEngineCallAndStaysQueued() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val partial = stagedFile(taskId, "Test Video [abc].mp4.part")
+        val blocking = BlockingEngine(engine)
+        val job = launch { workerWith(taskId, depsWith(blocking)).doWork() }
+        blocking.started.receive()
+
+        job.cancel() // WorkManager stop / REPLACE
+        job.join()
+
+        assertEquals(listOf("download", "cancel"), blocking.events.take(2))
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state) // onStopped: Running → Queued, not Failed
+        assertNull(task.errorKind)
+        assertTrue(partial.exists())
+    }
+
+    @Test
+    fun replacementWaitsForReplacedWorkerToExit() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val blocking = BlockingEngine(engine)
+        blocking.nextPath = stagedFile(taskId, "Test Video [abc].mp4").absolutePath
+        val workerDeps = depsWith(blocking)
+        val old = launch { workerWith(taskId, workerDeps).doWork() }
+        blocking.started.receive()
+
+        val replacement = async { workerWith(taskId, workerDeps).doWork() }
+        kotlinx.coroutines.delay(200) // real time not needed: the replacement can only be parked on the lock
+        assertEquals(listOf("download"), blocking.events.toList())
+
+        old.cancel()
+        assertEquals(ListenableWorker.Result.success(), replacement.await())
+
+        // The old run's kill came before the replacement's yt-dlp call, never after it.
+        val events = blocking.events.toList()
+        assertEquals("download", events.last())
+        assertEquals(2, events.count { it == "download" })
+        assertTrue(events.indexOf("cancel") in 1 until events.lastIndex)
+        assertEquals(TaskState.Done, taskDao.byId(taskId)?.state)
+    }
+
+    @Test
+    fun stopDuringCompleteStillFinishesAndReplacementDoesNotRedownload() = runTest {
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val staged = stagedFile(taskId, "Test Video [abc].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+        var job: kotlinx.coroutines.Job? = null
+        val publishes = mutableListOf<File>()
+        // REPLACE lands while publishing: row requeued, worker coroutine cancelled mid-publish.
+        val replacingPublisher = object : Publisher {
+            override suspend fun publish(file: File, kind: MediaKind, hidden: Boolean): String {
+                taskDao.requeueIfRunning(taskId)
+                assertNotNull(job).cancel()
+                kotlinx.coroutines.yield()
+                kotlinx.coroutines.delay(10)
+                publishes += file
+                return "content://media/external/video/1"
+            }
+        }
+        job = launch { workerWith(taskId, depsWith(engine, replacingPublisher)).doWork() }
+        job.join()
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        assertNotNull(libraryDao.byId(assertNotNull(task.libraryItemId)))
+        assertEquals(1, publishes.size)
+
+        assertEquals(
+            ListenableWorker.Result.success(),
+            workerWith(taskId, depsWith(engine, replacingPublisher)).doWork(),
+        )
+        assertEquals(1, engine.downloadCalls.size)
+        assertEquals(1, publishes.size)
+    }
+
+    @Test
+    fun lateProgressTickDoesNotOverwriteRequeuedRow() = runTest {
+        val taskId = addTask(TaskState.Queued)
+        assertEquals(0, taskDao.setProgressIfRunning(taskId, 0.5f, "50%"))
+        assertEquals("", taskDao.byId(taskId)?.statusLine)
+        taskDao.markRunningIfQueued(taskId)
+        assertEquals(1, taskDao.setProgressIfRunning(taskId, 0.5f, "50%"))
+        assertEquals("50%", taskDao.byId(taskId)?.statusLine)
     }
 }
