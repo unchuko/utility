@@ -73,10 +73,6 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
             UListRow("Wi-Fi only", trailing = {
                 UToggle(checked = settings.wifiOnly, onCheckedChange = { on -> edit { it.copy(wifiOnly = on) } })
             })
-            USeparator()
-            UListRow("While charging", trailing = {
-                UToggle(checked = settings.whileChargingOnly, onCheckedChange = { on -> edit { it.copy(whileChargingOnly = on) } })
-            })
         }
         UGroup {
             UListRow("Default subtitles", value = subtitleLanguageLabel(settings.defaultSubtitleLang), onClick = { picker = true })
