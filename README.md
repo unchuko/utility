@@ -4,17 +4,23 @@
 
 ## Features
 
-- **Download videos and music** from various media sites via yt-dlp
-- **Multi-format support** with quality presets and trim options
-- **Background audio player** with live notification controls
-- **Video player** with fullscreen, picture-in-picture (also on Home while playing) and a mini player
+- **Download videos and music** from various media sites via yt-dlp — share a link to Unchuko or paste it in the app
+- **Playlists and albums** — pick songs from the list; each one keeps its thumbnail
+- **Multi-format support** with quality presets and trim options; formats your phone can't play are marked
+- **Video player** with fullscreen, swipe gestures, picture-in-picture and a mini player
+- **Background audio player** with a play queue and live notification controls
+- **Library** in grid or list view, with search, smart folders and multi-select (play as a queue, add to queue, hide, delete)
+- **Import existing downloads** after a reinstall, labelled by their source with thumbnails
+- **Download queue** with Pause all / Resume all, Wi-Fi only, and clear failure details
+- **Automatic yt-dlp updates** so downloads keep working when sites change
 - **Music tagging** (embed metadata and thumbnails)
-- **Smart folders** for organizing downloads
-- **Clipboard monitoring** for quick URL detection
-- **App lock** with PIN or biometric authentication
-- **Encrypted cookie vault** for authenticated downloads
-- **Pure Black theme** support for OLED displays
+- **Clipboard detection** for quick links
+- **App lock** with PIN or biometric authentication, and a hidden vault
+- **Encrypted cookie vault** for sites you choose to sign in to
+- **Themes and app icons** — light, dark and Pure Black (OLED); Light, Mono and Sunset icons
 - **No accounts, no ads, no tracking**
+
+Requires Android 8.0 or newer.
 
 ## Privacy
 
@@ -28,7 +34,7 @@ Unchuko is designed with privacy as a core principle:
 
 Unchuko only connects to:
 
-- **Video sites you download from** (via yt-dlp)
+- **Video sites you download from** (via yt-dlp), and their image servers for thumbnails (e.g. `i.ytimg.com`)
 - **GitHub** — app & yt-dlp updates:
   - `api.github.com`
   - `github.com`
