@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.unchuko.design.UnchukoTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,30 @@ class LockGateTest {
         compose.runOnIdle { status = s }
         Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** The lock layer's drawn alpha (exposed for tests through [LockOverlayAlpha]). */
+    private fun overlayAlpha(): Float =
+        compose.onNodeWithTag(LOCK_OVERLAY_TAG, useUnmergedTree = true).fetchSemanticsNode().config[LockOverlayAlpha]
+
+    @Test
+    fun secondUnlockFadesFromOpaqueWithoutAGap() {
+        show()
+        assertEquals(1f, overlayAlpha(), 0f)
+        moveTo(LockStatus.Unlocked)
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag(LOCK_OVERLAY_TAG, useUnmergedTree = true).assertDoesNotExist()
+        moveTo(LockStatus.Locked)
+        // Lock: opaque on the first frame, content hidden.
+        assertEquals(1f, overlayAlpha(), 0f)
+        compose.onNodeWithText("SECRET").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(500)
+        moveTo(LockStatus.Unlocked)
+        // Second unlock starts its fade from fully opaque (no frame where the lock screen vanishes).
+        assertTrue(overlayAlpha() > 0.9f)
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag(LOCK_OVERLAY_TAG, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("SECRET").assertExists()
     }
 
     private fun show(reduced: Boolean = false) {

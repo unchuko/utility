@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -17,7 +18,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import app.unchuko.design.motion.UMotion
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -55,14 +58,16 @@ internal fun LockGate(status: LockStatus, lockScreen: @Composable () -> Unit, co
     val reduced = UnchukoTheme.reducedMotion
     var fading by remember { mutableStateOf(false) }
     var lastStatus by remember { mutableStateOf(status) }
+    var fadeRun by remember { mutableIntStateOf(0) }
     if (lastStatus != status) {
         fading = lastStatus == LockStatus.Locked && status == LockStatus.Unlocked && !reduced
+        if (fading) fadeRun++
         lastStatus = status
     }
-    val fade = remember { Animatable(1f) }
-    LaunchedEffect(fading) {
+    // A fresh animation per unlock, so each fade starts opaque on its first frame (no leftover 0 from the last one).
+    val fade = remember(fadeRun) { Animatable(1f) }
+    LaunchedEffect(fadeRun, fading) {
         if (fading) {
-            fade.snapTo(1f)
             fade.animateTo(0f, UMotion.exitTween(UMotion.ShortMillis))
             fading = false
         }
@@ -78,18 +83,29 @@ internal fun LockGate(status: LockStatus, lockScreen: @Composable () -> Unit, co
             Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg).blockTouches())
         } else if (status == LockStatus.Locked || fading) {
             // One slot for locked and fading, so the lock screen isn't recreated (no second biometric prompt).
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .testTag(LOCK_OVERLAY_TAG)
-                    // Locked always draws fully opaque on its first frame; only the unlock fade reads the animation.
-                    .graphicsLayer { alpha = if (status == LockStatus.Locked) 1f else fade.value }
-                    .blockTouches()
-            ) {
-                // While fading out it is no longer the lock: hidden from accessibility.
-                Box(if (locked) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) { lockScreen() }
-            }
+            // Locked always draws fully opaque on its first frame; only the unlock fade reads the animation.
+            LockLayer(alpha = { if (status == LockStatus.Locked) 1f else fade.value }, locked = locked, lockScreen = lockScreen)
         }
+    }
+}
+
+/** Drawn alpha of the lock layer, for tests. */
+internal val LockOverlayAlpha = SemanticsPropertyKey<Float>("LockOverlayAlpha")
+
+/** Reads [alpha] in its own scope, so a fade recomposes only this layer, never [lockScreen] or the content. */
+@Composable
+private fun LockLayer(alpha: () -> Float, locked: Boolean, lockScreen: @Composable () -> Unit) {
+    val a = alpha()
+    Box(
+        Modifier
+            .fillMaxSize()
+            .testTag(LOCK_OVERLAY_TAG)
+            .semantics { this[LockOverlayAlpha] = a }
+            .graphicsLayer { this.alpha = a }
+            .blockTouches()
+    ) {
+        // While fading out it is no longer the lock: hidden from accessibility.
+        Box(if (locked) Modifier.fillMaxSize() else Modifier.fillMaxSize().clearAndSetSemantics {}) { lockScreen() }
     }
 }
 
