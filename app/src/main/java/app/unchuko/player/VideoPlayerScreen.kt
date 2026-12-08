@@ -174,7 +174,17 @@ fun VideoPlayerScreen(
     val onSwipedAwayNow by rememberUpdatedState(onSwipedAway)
     // Remembered gesture lambdas and long-lived listeners always call the current dispatch.
     val dispatchNow by rememberUpdatedState(dispatch)
-    val pipEligible = autoPipEligible(screenState, baseCtx)
+    // Touch-and-hold on a side: 2x while held (PlayerController puts the previous speed back).
+    var boosting by remember { mutableStateOf(false) }
+    // A hold that started paused only plays while the finger is down: it isn't "playing" for auto-PiP.
+    var boostFromPaused by remember { mutableStateOf(false) }
+    val endHold = {
+        boosting = false
+        boostFromPaused = false
+        controller.endSpeedBoost()
+    }
+    val endHoldNow by rememberUpdatedState(endHold)
+    val pipEligible = autoPipEligible(screenState, baseCtx) && !(boosting && boostFromPaused)
     LaunchedEffect(pipEligible, autoPipAspect) {
         autoPip.update(pipEligible, autoPipAspect, owner)
     }
@@ -221,8 +231,6 @@ fun VideoPlayerScreen(
             zoomLabelShown = false
         }
     }
-    // Touch-and-hold on a side: 2x while held (PlayerController puts the previous speed back).
-    var boosting by remember { mutableStateOf(false) }
     val reducedMotion = LocalReducedMotion.current
 
     // Back: leaves fullscreen (⛶ or rotated) when not in PiP; otherwise minimizes when it can, else closes.
@@ -253,6 +261,8 @@ fun VideoPlayerScreen(
         activity?.addOnPictureInPictureModeChangedListener(pipListener)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
+                // Leaving mid-hold: speed and pause come back first, so the stop sees the real state.
+                endHoldNow()
                 dispatchNow(PlayerEvent.AppStopped(inPip = activity?.isInPictureInPictureMode == true))
             }
         }
@@ -409,7 +419,7 @@ fun VideoPlayerScreen(
                                 if (zoomable) {
                                     // TalkBack: pinch has a custom action.
                                     contentDescription = "Video"
-                                    val label = if (zoom == VideoZoom.Fill) "Fit to screen" else "Zoom to fill"
+                                    val label = if (zoom == VideoZoom.Fill) "Original size" else "Zoom to fill"
                                     customActions = listOf(
                                         CustomAccessibilityAction(label) {
                                             zoomTo(if (zoom == VideoZoom.Fill) VideoZoom.Fit else VideoZoom.Fill)
@@ -418,7 +428,9 @@ fun VideoPlayerScreen(
                                     )
                                 }
                             }
-                            .pointerInput(Unit) {
+                            // Keyed by item: a queue moving on restarts the detector (a hold in progress ends
+                            // through its finally) with this item's zoom state.
+                            .pointerInput(item.id) {
                                 detectStageGestures(
                                     onTap = {
                                         controlsVisible = !controlsVisible
@@ -437,14 +449,12 @@ fun VideoPlayerScreen(
                                             false
                                         } else {
                                             boosting = true
+                                            boostFromPaused = nowPlaying?.isPlaying != true
                                             controller.startSpeedBoost()
                                             true
                                         }
                                     },
-                                    onHoldEnd = {
-                                        boosting = false
-                                        controller.endSpeedBoost()
-                                    },
+                                    onHoldEnd = { endHoldNow() },
                                     pinchEnabled = { zoomableNow },
                                     onPinch = { scale -> zoomTo(zoomAfterPinch(zoom, scale)) },
                                 )

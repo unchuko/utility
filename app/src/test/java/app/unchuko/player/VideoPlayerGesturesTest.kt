@@ -12,7 +12,9 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -56,7 +58,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33], application = Application::class)
 class VideoPlayerGesturesTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val scope = TestScope(UnconfinedTestDispatcher())
     private val fake = FakePlayer().apply {
@@ -69,6 +71,7 @@ class VideoPlayerGesturesTest {
     private val other = libraryItem(2, "youtube.com", kind = MediaKind.Video, title = "Other")
     private var item by mutableStateOf(clip)
     private var swipedAway = 0
+    private val autoPip = AutoPip()
 
     @Before
     fun setUp() {
@@ -76,7 +79,7 @@ class VideoPlayerGesturesTest {
             modules(
                 module {
                     single { controller }
-                    single { AutoPip() }
+                    single { autoPip }
                 },
             )
         }
@@ -209,7 +212,56 @@ class VideoPlayerGesturesTest {
         compose.waitForIdle()
         assertTrue(frameWidth() > rootWidth())
         val after = compose.onNodeWithContentDescription("Video").fetchSemanticsNode().config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Fit to screen"), after.map { it.label })
+        assertEquals(listOf("Original size"), after.map { it.label })
+    }
+
+    @Test
+    fun holdAndPinchStillWorkAfterTheScreenMovesOnToTheNextItem() {
+        // A queue moving on swaps the item in the same screen (PlayerRoute passes the shown item).
+        controller.playVideo(other)
+        item = other
+        idle()
+        compose.waitForIdle()
+        enterFullscreen()
+
+        pinchOut()
+        compose.waitForIdle()
+        assertTrue(frameWidth() > rootWidth(), "pinch zooms the new item")
+
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.9f, heldMs = 1_000) { assertEquals(2f, fake.params.speed) }
+        assertEquals(1f, fake.params.speed)
+    }
+
+    @Test
+    fun aHoldFromPausedIsNotEligibleForAutoPip() {
+        controller.pause()
+        idle()
+        enterFullscreen()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.9f, heldMs = 1_000) {
+            assertTrue(fake.fPlayWhenReady)
+            idle()
+            compose.mainClock.advanceTimeBy(100)
+            assertTrue(controller.nowPlaying.value?.isPlaying == true, "playing while held")
+            assertFalse(autoPip.eligible.value, "Home mid-hold must not take a paused video into PiP")
+        }
+    }
+
+    @Test
+    fun leavingTheAppMidHoldRestoresSpeedAndPause() {
+        controller.pause()
+        idle()
+        enterFullscreen()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput { down(Offset(width * 0.9f, height * 0.3f)) }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(2f, fake.params.speed)
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        idle()
+        assertEquals(1f, fake.params.speed)
+        assertFalse(fake.fPlayWhenReady)
     }
 
     // --- Hold for 2x ---
