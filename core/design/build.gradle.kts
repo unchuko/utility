@@ -42,6 +42,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    // BackHandler for the spotlight overlay (Back = Skip)
+    implementation(libs.androidx.activity.compose)
 
     // Coil for image loading
     implementation(libs.coil.compose)
