@@ -18,7 +18,22 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
-import app.unchuko.onboarding.WelcomeScreen
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import app.unchuko.data.settings.DownloadSettings
+import app.unchuko.design.motion.UMotion
+import app.unchuko.design.motion.sharedAxisX
+import app.unchuko.lock.LockStatus
+import app.unchuko.onboarding.MakeItYoursScreen
+import app.unchuko.onboarding.OnboardingStage
+import app.unchuko.onboarding.OnboardingTips
+import app.unchuko.onboarding.TipsController
+import app.unchuko.onboarding.WelcomeContent
+import app.unchuko.onboarding.onboardingStage
+import org.koin.compose.koinInject
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import app.unchuko.appearance.AppIcon
@@ -48,7 +63,10 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_ROUTE = "route"
         const val ROUTE_LOGIN_PREFIX = "login:"
         const val ROUTE_IMPORT_COOKIES = "import-cookies"
+        private const val STATE_LAUNCHED_BY_LINK = "launched_by_link"
     }
+
+    private var launchedByLink = false
 
     private val settings: SettingsStore by inject()
     private val lock: LockController by inject()
@@ -64,35 +82,42 @@ class MainActivity : FragmentActivity() {
         syncAutoPip()
         // Loaded once per activity; null until DataStore has answered (no default-theme flash).
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
-        val onboardedState = settings.downloads.map { it.onboarded }.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
-        splash.setKeepOnScreenCondition { !shellReady(themeState.value, onboardedState.value) }
+        val downloadsState = settings.downloads.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
+        splash.setKeepOnScreenCondition { !shellReady(themeState.value, downloadsState.value?.onboarded) }
         syncSplashIcon()
         // On recreation the route was already opened; the restored back stack has it.
         if (savedInstanceState == null) pendingRoute = parseExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
+        // A deep-link launch doesn't start the tips (they wait for a normal launch).
+        launchedByLink = savedInstanceState?.getBoolean(STATE_LAUNCHED_BY_LINK) ?: (pendingRoute != null)
         setContent {
             val loadedTheme by themeState.collectAsStateWithLifecycle()
-            val onboarded by onboardedState.collectAsStateWithLifecycle()
+            val downloads by downloadsState.collectAsStateWithLifecycle()
             val theme = loadedTheme
+            val loadedDownloads = downloads
             // Render nothing until both are loaded (the splash covers this).
-            if (theme == null || !shellReady(theme, onboarded)) return@setContent
+            if (theme == null || loadedDownloads == null || !shellReady(theme, loadedDownloads.onboarded)) return@setContent
             UnchukoTheme(mode = theme.mode, accent = theme.accent, highContrast = theme.highContrast) {
                 val lockStatus by lock.status.collectAsStateWithLifecycle()
                 LockGate(lock) {
-                    if (onboarded != true) {
-                        // Ruling R29: Welcome until "Get Started"; a pending deep link waits until after it.
-                        WelcomeScreen()
-                    } else {
+                    // Welcome → Make it yours → shell; a pending deep link waits until onboarding is done.
+                    OnboardingHost(loadedDownloads, update = { settings.updateDownloads(it) }) {
                         CompositionLocalProvider(LocalResumeGeneration provides resumeGeneration) {
                             // A deep link (login / cookie import) waits behind the lock until it is unlocked.
                             UnchukoRoot(
                                 pendingRoute = routeWhenUnlocked(pendingRoute, lockStatus),
                                 onRouteConsumed = { pendingRoute = null },
+                                tipsAllowed = lockStatus == LockStatus.Unlocked && !launchedByLink,
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_LAUNCHED_BY_LINK, launchedByLink)
     }
 
     override fun onStart() {
@@ -173,11 +198,64 @@ class MainActivity : FragmentActivity() {
 /** The UI (and splash dismissal) waits for both the saved theme and the onboarding flag. */
 fun shellReady(theme: ThemeSettings?, onboarded: Boolean?): Boolean = theme != null && onboarded != null
 
+/**
+ * Shows the first-run screen for [settings] (see [onboardingStage]) or [shell], moving between them with a
+ * shared-axis X transition ([UMotion.OnboardingAxisMillis]; instant with "Remove animations").
+ * Get Started → step appearance; Back on Make it yours → step welcome; Continue/Skip → onboarded.
+ */
 @Composable
-fun UnchukoRoot(pendingRoute: Any? = null, onRouteConsumed: () -> Unit = {}) {
-    AppShell(
-        pendingRoute = pendingRoute,
-        onRouteConsumed = onRouteConsumed,
-        miniPlayer = { open -> PlayerMiniBar(onOpen = open) },
-    )
+fun OnboardingHost(
+    settings: DownloadSettings,
+    update: suspend ((DownloadSettings) -> DownloadSettings) -> Unit,
+    makeItYours: @Composable (onDone: () -> Unit, onBack: () -> Unit) -> Unit = { onDone, onBack ->
+        MakeItYoursScreen(onDone = onDone, onBack = onBack)
+    },
+    shell: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val reduced = UnchukoTheme.reducedMotion
+    fun save(transform: (DownloadSettings) -> DownloadSettings) {
+        scope.launch { update(transform) }
+    }
+    AnimatedContent(
+        targetState = onboardingStage(settings),
+        transitionSpec = {
+            sharedAxisX(
+                forward = targetState.ordinal > initialState.ordinal,
+                durationMillis = UMotion.OnboardingAxisMillis,
+                reduced = reduced,
+            )
+        },
+        label = "onboarding",
+    ) { stage ->
+        when (stage) {
+            OnboardingStage.Welcome -> WelcomeContent(onGetStarted = {
+                save { it.copy(onboardingStep = DownloadSettings.STEP_APPEARANCE) }
+            })
+            OnboardingStage.MakeItYours -> makeItYours(
+                { save { it.copy(onboarded = true) } },
+                { save { it.copy(onboardingStep = DownloadSettings.STEP_WELCOME) } },
+            )
+            OnboardingStage.Shell -> shell()
+        }
+    }
+}
+
+/**
+ * The shell, plus the spotlight tips when due and [tipsAllowed] (unlocked, not a deep-link launch) and the
+ * Home tab is showing. After the tips the runtime permissions are asked ([onboardingPermissions]).
+ */
+@Composable
+fun UnchukoRoot(pendingRoute: Any? = null, onRouteConsumed: () -> Unit = {}, tipsAllowed: Boolean = false) {
+    val tips = koinInject<TipsController>()
+    var onHome by remember { mutableStateOf(false) }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    OnboardingTips(tips, allowed = tipsAllowed && onHome, requestPermissions = { permissions.launch(it) }) {
+        AppShell(
+            pendingRoute = pendingRoute,
+            onRouteConsumed = onRouteConsumed,
+            miniPlayer = { open -> PlayerMiniBar(onOpen = open) },
+            onHomeShown = { onHome = it },
+        )
+    }
 }

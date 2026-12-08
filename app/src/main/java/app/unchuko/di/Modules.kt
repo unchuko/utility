@@ -82,6 +82,7 @@ val appModule = module {
     single { get<UnchukoDatabase>().siteDao() }
     single { CookieVault(File(androidContext().filesDir, "vault"), AndroidKeystoreKeyProvider()) }
     single { SettingsStore(androidContext()) }
+    single { app.unchuko.onboarding.TipsController(get<SettingsStore>()) }
     // App lock state lives for the process (cold start = locked); shared by every activity.
     single { LockController(get(), CoroutineScope(SupervisorJob() + Dispatchers.Default)) }
 
