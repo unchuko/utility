@@ -1,4 +1,5 @@
 import java.util.Base64
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -91,7 +92,11 @@ android {
 
     packaging {
         jniLibs {
+            // Python runs from nativeLibraryDir: libs must be extracted on install.
             useLegacyPackaging = true
+            // The splits list only 3 ABIs, but the universal APK took every ABI the dependencies ship,
+            // including 32-bit x86 (~54 MB). Excluded from every output.
+            excludes += "lib/x86/**"
         }
     }
 
@@ -184,4 +189,31 @@ dependencies {
     // Debug
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+// APK-content check: the universal APK holds exactly the 3 supported ABIs (no 32-bit x86), each split only its own.
+// Run: ./gradlew :app:checkDebugApkAbis (or checkReleaseApkAbis, which needs release signing).
+listOf("debug", "release").forEach { variant ->
+    val cap = variant.replaceFirstChar { it.uppercase() }
+    tasks.register("check${cap}ApkAbis") {
+        group = "verification"
+        description = "Checks the lib/<abi> dirs of the $variant APKs."
+        dependsOn("assemble$cap")
+        val apkDir = layout.buildDirectory.dir("outputs/apk/$variant")
+        doLast {
+            val expected = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            val apks = apkDir.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty()
+            check(apks.isNotEmpty()) { "No APKs in ${apkDir.get().asFile}" }
+            apks.forEach { apk ->
+                val abis = ZipFile(apk).use { zip ->
+                    zip.entries().asSequence().map { it.name }
+                        .filter { it.startsWith("lib/") && it.count { c -> c == '/' } >= 2 }
+                        .map { it.split('/')[1] }.toSet()
+                }
+                val want = expected.firstOrNull { apk.name.contains("-$it-") }?.let(::setOf) ?: expected
+                check(abis == want) { "${apk.name}: lib ABIs $abis, expected $want" }
+                logger.lifecycle("${apk.name}: ${apk.length() / 1_000_000} MB, ABIs ${abis.sorted()}")
+            }
+        }
+    }
 }
