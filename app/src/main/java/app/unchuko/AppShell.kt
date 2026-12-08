@@ -14,9 +14,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
@@ -49,6 +46,7 @@ import app.unchuko.home.HomeScreen
 import app.unchuko.login.ImportCookiesScreen
 import app.unchuko.login.LoginScreen
 import app.unchuko.library.LibraryScreen
+import app.unchuko.library.PrewarmLibrary
 import app.unchuko.music.NowPlayingScreen
 import app.unchuko.music.showVideoRoute
 import app.unchuko.player.PlayerController
@@ -66,6 +64,12 @@ import app.unchuko.nav.PrivacySecurity
 import app.unchuko.nav.TAB_PAGE_COUNT
 import app.unchuko.nav.Tabs
 import app.unchuko.nav.backTargetPage
+import app.unchuko.nav.SWIPED_AWAY_POP_MS
+import app.unchuko.nav.navEnter
+import app.unchuko.nav.navExit
+import app.unchuko.nav.navPopEnter
+import app.unchuko.nav.navPopExit
+import app.unchuko.nav.showTabPage
 import app.unchuko.nav.pageOf
 import app.unchuko.nav.tabAt
 import app.unchuko.nav.tabForRoute
@@ -85,7 +89,11 @@ import app.unchuko.settings.SettingsScreen
 import app.unchuko.settings.SmartPresetsScreen
 import app.unchuko.settings.YtDlpScreen
 import app.unchuko.settings.SignedInSitesScreen
+import app.unchuko.design.motion.UMotion
 import app.unchuko.ui.LocalBottomInset
+import app.unchuko.ui.TabChrome
+import app.unchuko.ui.frozenWhile
+import app.unchuko.ui.tabChrome
 import app.unchuko.ui.LocalSnackbar
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
@@ -117,6 +125,7 @@ fun AppShell(
     // The four tabs are pages of one pager inside the single Tabs destination; hoisted so the tab bar
     // (outside the NavHost) binds to it, and saveable so the selected tab survives recreation.
     val pager = rememberPagerState { TAB_PAGE_COUNT }
+    val reduced = UnchukoTheme.reducedMotion
     // Re-tapping the selected tab scrolls that tab's list to the top (its CollapsingLargeTitleScaffold listens).
     val reselected = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     fun selectTab(tab: Tab) {
@@ -124,16 +133,18 @@ fun AppShell(
         if (pager.currentPage == page && pager.targetPage == page) {
             reselected.tryEmit(tab)
         } else {
-            shellScope.launch { pager.animateScrollToPage(page) }
+            // More than one page away: jump to the neighbour, animate only the last page (F6).
+            shellScope.launch { pager.showTabPage(page, reduced) }
         }
     }
 
     // A swipe down threw the video screen off the bottom (minimized): that pop back to the tabs crossfades
-    // quickly, as nothing of the player is left to fade. ⌄ / Back keep the default transition. Set on each Player pop.
+    // quickly, as nothing of the player is left to fade. ⌄ / Back drop it as a modal (NavMotion.kt). Set on each Player pop.
     var swipedAway by remember { mutableStateOf(false) }
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val onTabs = dest.isTabs()
+    // Tab bar + mini player come and go with the Tabs destination's own transition (F1).
+    val chrome = remember { TabChrome() }
     // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
 
@@ -155,25 +166,39 @@ fun AppShell(
     LaunchedEffect(appMessages) { appMessages.messages.collect { snackbar.showSnackbar(it) } }
 
     CompositionLocalProvider(
-        LocalBottomInset provides if (onTabs) overlayHeight else 0.dp,
         LocalSnackbar provides snackbar,
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
-            NavHost(navController = nav, startDestination = Tabs, modifier = Modifier.fillMaxSize()) {
-                composable<Tabs>(
-                    popEnterTransition = {
-                        if (swipedAway && initialState.destination.hasRoute<Player>()) fadeIn(tween(SWIPED_AWAY_POP_MS)) else null
-                    },
-                ) {
+            NavHost(
+                navController = nav,
+                startDestination = Tabs,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { navEnter(reduced) },
+                exitTransition = { navExit(reduced) },
+                popEnterTransition = { navPopEnter(reduced, swipedAway) },
+                popExitTransition = { navPopExit(reduced, swipedAway) },
+            ) {
+                composable<Tabs> {
+                    val leaving = chrome.tieTo(
+                        this,
+                        reduced,
+                        enterMillis = if (swipedAway) SWIPED_AWAY_POP_MS else UMotion.MediumMillis,
+                        // The swipe-away timing is for that one pop only; later pops back to the tabs take 250 ms.
+                        onShown = { swipedAway = false },
+                    )
+                    // Only the tab pages clear the chrome; a leaving Tabs screen keeps its inset so it doesn't jump.
+                    val bottomInset = frozenWhile(leaving, overlayHeight)
+                    // Library's data stays loaded behind the other tabs (F14; beyondViewportPageCount stays 0).
+                    PrewarmLibrary()
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
-                        backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.animateScrollToPage(it) } }
+                        backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.showTabPage(it, reduced) } }
                     }
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                         val pageTab = tabAt(page)
                         val scrollToTop = remember(pageTab) { reselected.filter { it == pageTab }.map { } }
-                        CompositionLocalProvider(LocalScrollToTopRequests provides scrollToTop) {
+                        CompositionLocalProvider(LocalScrollToTopRequests provides scrollToTop, LocalBottomInset provides bottomInset) {
                             when (pageTab) {
                                 Tab.Home -> HomeScreen(
                                     vm = koinViewModel(),
@@ -226,9 +251,7 @@ fun AppShell(
                         onImportCookies = { nav.navigate(ImportCookies) { launchSingleTop = true } },
                     )
                 }
-                composable<Player>(
-                    popExitTransition = { if (swipedAway) fadeOut(tween(SWIPED_AWAY_POP_MS)) else null },
-                ) { backStackEntry ->
+                composable<Player> { backStackEntry ->
                     val route = backStackEntry.toRoute<Player>()
                     // Pops this entry only (the swipe's pop comes after its throw; a deep link may be on top by then).
                     val exit = remember(backStackEntry) {
@@ -302,8 +325,12 @@ fun AppShell(
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
-                if (onTabs) {
-                    Column(Modifier.onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }) {
+                if (chrome.composed) {
+                    Column(
+                        Modifier
+                            .onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }
+                            .tabChrome(chrome),
+                    ) {
                         miniPlayer?.let { slot ->
                             val controller: PlayerController = koinInject()
                             slot {
@@ -334,9 +361,6 @@ private fun PagerTabBar(pager: PagerState, onSelect: (Tab) -> Unit) {
     val selected by remember(pager) { derivedStateOf { tabAt(pager.targetPage) } }
     UTabBar(selected = selected, onSelect = onSelect)
 }
-
-/** The pop after a swipe threw the video screen away (the default is 700 ms). */
-private const val SWIPED_AWAY_POP_MS = 200
 
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
 private fun NavDestination?.isTabs(): Boolean = this?.hasRoute<Tabs>() == true
