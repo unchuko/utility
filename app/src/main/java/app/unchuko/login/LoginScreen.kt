@@ -59,6 +59,7 @@ import org.koin.compose.koinInject
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebResourceResponse
 import android.webkit.WebViewDatabase
@@ -97,6 +98,7 @@ fun LoginScreen(domain: String, onClose: () -> Unit) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var saving by remember { mutableStateOf(false) }
     var rendererGone by remember { mutableStateOf(false) }
+    var startFailed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
@@ -171,18 +173,28 @@ fun LoginScreen(domain: String, onClose: () -> Unit) {
                 rendererGone = false
                 attempt++
             })
+            startFailed -> RendererGone(title = "Couldn't open the sign-in page", onRetry = {
+                startFailed = false
+                attempt++
+            })
             // Never start loading the site behind the lock screen.
             webView == null && status != LockStatus.Unlocked -> Box(Modifier.fillMaxSize())
             else -> key(attempt) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars),
                     factory = { ctx ->
-                        createLoginWebView(ctx, site, onRendererGone = { dead ->
-                            if (webView === dead) webView = null
-                            (dead.parent as? ViewGroup)?.removeView(dead)
-                            destroyWebView(dead)
-                            rendererGone = true
-                        }).also { webView = it }
+                        try {
+                            createLoginWebView(ctx, site, onRendererGone = { dead ->
+                                if (webView === dead) webView = null
+                                (dead.parent as? ViewGroup)?.removeView(dead)
+                                destroyWebView(dead)
+                                rendererGone = true
+                            }).also { webView = it }
+                        } catch (_: IOException) {
+                            // No marker, no WebView: the next start could not know to wipe its cookies.
+                            startFailed = true
+                            View(ctx)
+                        }
                     },
                 )
             }
@@ -191,11 +203,11 @@ fun LoginScreen(domain: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun RendererGone(onRetry: () -> Unit) {
+private fun RendererGone(title: String = "The sign-in page stopped working", onRetry: () -> Unit) {
     val colors = UnchukoTheme.colors
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("The sign-in page stopped working", style = UnchukoTheme.type.headline, color = colors.label)
+            Text(title, style = UnchukoTheme.type.headline, color = colors.label)
             UButton("Retry", onClick = onRetry, style = UButtonStyle.Tinted)
         }
     }
@@ -226,8 +238,26 @@ private fun captureCookies(domain: String): String {
     return CookieImporter.fromWebView(seen.values.joinToString("; "), domain, System.currentTimeMillis() / 1000)
 }
 
-/** Wipes WebView's cookie jar only (safe at app start: the player WebView uses no cookies). */
-fun wipeWebViewCookies() {
+/**
+ * App start: wipes WebView's cookie jar only if a sign-in WebView may have left cookies there since the last wipe
+ * ([WebViewCookieMarker]), so a normal start never loads the WebView provider. Main thread (needs a Looper).
+ */
+fun wipeLeftoverLoginCookies(context: Context) {
+    WebViewCookieMarker.wipeIfNeeded(WebViewCookieMarker.dir(context)) { done ->
+        try {
+            val cm = CookieManager.getInstance()
+            cm.removeAllCookies {
+                cm.flush()
+                done(true)
+            }
+        } catch (_: RuntimeException) {
+            done(false) // WebView provider missing/updating: keep the marker, retry next start.
+        }
+    }
+}
+
+/** Wipes WebView's cookie jar only. */
+private fun wipeWebViewCookies() {
     CookieManager.getInstance().apply {
         removeAllCookies(null)
         flush()
@@ -255,6 +285,8 @@ private fun destroyWebView(view: WebView) {
 
 @SuppressLint("SetJavaScriptEnabled") // Sign-in pages need JS; there is no JS interface and no app content.
 private fun createLoginWebView(context: Context, site: LoginSite, onRendererGone: (WebView) -> Unit): WebView {
+    // Before the WebView (or CookieManager) exists: a process killed from here on still gets its jar wiped next start.
+    WebViewCookieMarker.markUsed(WebViewCookieMarker.dir(context))
     wipeWebViewState(context, null) // start clean: no leftovers from an earlier session
     return WebView(context).apply {
         settings.apply {

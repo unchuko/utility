@@ -11,7 +11,7 @@ import app.unchuko.download.DownloadNotifications
 import app.unchuko.download.DownloadPaths
 import app.unchuko.download.DownloadWorkerFactory
 import app.unchuko.download.EngineInitializer
-import app.unchuko.login.wipeWebViewCookies
+import app.unchuko.login.wipeLeftoverLoginCookies
 import app.unchuko.update.AppForeground
 import app.unchuko.update.YtDlpCheckScheduler
 import app.unchuko.update.YtDlpDailyCheck
@@ -41,10 +41,11 @@ class UnchukoApp : Application(), Configuration.Provider {
             modules(appModule)
         }
         DownloadNotifications(this).ensureChannel()
-        // A process killed mid-login can leave site cookies in WebView's unencrypted jar: drop them once the
-        // main thread is idle (loading the WebView provider is slow).
+        // A process killed mid-login can leave site cookies in WebView's unencrypted jar (the real ones live in the
+        // encrypted vault): drop them once the main thread is idle. Only after a sign-in WebView was created since
+        // the last wipe (a marker file), so a normal start never loads the slow WebView provider.
         Looper.myQueue().addIdleHandler {
-            runCatching { wipeWebViewCookies() }
+            runCatching { wipeLeftoverLoginCookies(this) }
             false
         }
         registerActivityLifecycleCallbacks(get<AppForeground>())
