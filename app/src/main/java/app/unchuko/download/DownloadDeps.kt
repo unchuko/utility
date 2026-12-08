@@ -41,6 +41,10 @@ class DownloadDeps(
     val settings: suspend () -> DownloadSettings = { DownloadSettings() },
     /** The device right now ([DeviceConditionsMonitor.current]), for the start gate; unknown never blocks. */
     val deviceNow: () -> DeviceConditions = { DeviceConditions.Satisfied },
+    /** The start gate deferred a task for [UnmetRules]: arm [RulesWakeup] so a frozen/killed app retries. */
+    val onDeferred: suspend (UnmetRules) -> Unit = {},
+    /** [RulesWakeupWorker]'s body ([DownloadQueue.reconcileQueued]). */
+    val reconcileQueued: suspend () -> Unit = {},
 )
 
 const val MAX_CONCURRENT_DOWNLOADS = 2
@@ -85,6 +89,7 @@ class DownloadWorkerFactory(private val deps: () -> DownloadDeps) : WorkerFactor
         workerParameters: WorkerParameters,
     ): ListenableWorker? = when (workerClassName) {
         DownloadWorker::class.java.name -> DownloadWorker(appContext, workerParameters, deps())
+        RulesWakeupWorker::class.java.name -> RulesWakeupWorker(appContext, workerParameters, deps().reconcileQueued)
         else -> null
     }
 }

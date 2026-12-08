@@ -149,6 +149,10 @@ val appModule = module {
             onSystemStop = { taskId -> get<DownloadQueue>().reconcile(taskId) },
             settings = { get<SettingsStore>().downloads.first() },
             deviceNow = get<app.unchuko.download.DeviceConditionsMonitor>()::current,
+            onDeferred = { unmet ->
+                app.unchuko.download.RulesWakeup.arm(androidx.work.WorkManager.getInstance(androidContext()), unmet)
+            },
+            reconcileQueued = { get<DownloadQueue>().reconcileQueued() },
         )
     }
 

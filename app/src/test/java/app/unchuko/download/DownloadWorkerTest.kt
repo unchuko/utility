@@ -1041,6 +1041,114 @@ class DownloadWorkerTest {
         assertEquals(1, engine.downloadCalls.size)
     }
 
+    private fun rulesWork(name: String) = WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get()
+
+    @Test
+    fun deferralArmsOneWakeupWithTheUnmetRuleAsHintAndABackstop() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val wm = WorkManager.getInstance(context)
+        val workerDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            foreground = {}, settings = { settingsFlow.value }, deviceNow = { unplugged },
+            onDeferred = { RulesWakeup.arm(wm, it) },
+        )
+        val first = insertTask("https://youtube.com/watch?v=a", "youtube.com")
+        val second = insertTask("https://youtube.com/watch?v=b", "youtube.com")
+
+        workerWith(first, workerDeps).doWork()
+        workerWith(second, workerDeps).doWork() // KEEP: no second wake-up or backstop
+        workerWith(first, workerDeps).doWork()
+
+        val wakeup = rulesWork(RulesWakeup.WAKEUP).single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, wakeup.state)
+        assertTrue(wakeup.constraints.requiresCharging()) // a wake-up hint only; the gate decides
+        assertEquals(NetworkType.NOT_REQUIRED, wakeup.constraints.requiredNetworkType)
+        val backstop = rulesWork(RulesWakeup.BACKSTOP).single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, backstop.state)
+        assertFalse(backstop.constraints.requiresCharging()) // fires even at an 80 % hold
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun wifiDeferralWakesOnUnmeteredNetwork() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = false)
+        val wm = WorkManager.getInstance(context)
+        val workerDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            foreground = {}, settings = { settingsFlow.value },
+            deviceNow = { DeviceConditions(unmetered = false, pluggedIn = false) },
+            onDeferred = { RulesWakeup.arm(wm, it) },
+        )
+        val taskId = insertTask("https://youtube.com/watch?v=a", "youtube.com")
+
+        workerWith(taskId, workerDeps).doWork()
+
+        assertEquals("Waiting for Wi-Fi", taskDao.byId(taskId)?.statusLine)
+        val wakeup = rulesWork(RulesWakeup.WAKEUP).single()
+        assertEquals(NetworkType.UNMETERED, wakeup.constraints.requiredNetworkType)
+        assertFalse(wakeup.constraints.requiresCharging())
+    }
+
+    @Test
+    fun wakeupAndBackstopBodiesReconcileQueuedRows() = runTest {
+        lateinit var queue: DownloadQueue
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            reconcileQueued = { queue.reconcileQueued() },
+        )
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder()
+                .setExecutor(SynchronousExecutor())
+                .setWorkerFactory(DownloadWorkerFactory { wakeDeps })
+                .build(),
+        )
+        val wm = WorkManager.getInstance(context)
+        val driver = assertNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        queue = DownloadQueue(context, taskDao, settingsFlow, engine) { wm }
+        // Deferred by the gate (or a pause → resume race): Queued, no work.
+        val deferred = addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+
+        for (name in listOf(RulesWakeup.WAKEUP, RulesWakeup.BACKSTOP)) {
+            wm.cancelUniqueWork(DownloadWorker.uniqueName(deferred)).result.get() // no work again
+            val id = rulesWork(name).single { !it.state.isFinished }.id
+            driver.setAllConstraintsMet(id)
+            driver.setInitialDelayMet(id)
+            // A CoroutineWorker runs on its own dispatcher even with the synchronous executor.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (!wm.getWorkInfoById(id).get()!!.state.isFinished && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+
+            assertEquals(androidx.work.WorkInfo.State.SUCCEEDED, rulesWork(name).single { it.id == id }.state)
+            assertEquals(androidx.work.WorkInfo.State.ENQUEUED, activeWork(deferred).state) // fresh download work
+            if (name == RulesWakeup.WAKEUP) RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+        }
+        assertTrue(engine.downloadCalls.isEmpty()) // never yt-dlp from a wake-up
+    }
+
+    @Test
+    fun rulesWakeupsAreCancelledOnceNoQueuedRowsRemain() = runTest {
+        initTestWorkManager()
+        val wm = WorkManager.getInstance(context)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { wm }
+        val waiting = addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = true))
+
+        queue.reconcileQueued() // still a Queued row: kept
+        assertTrue(rulesWork(RulesWakeup.WAKEUP).any { !it.state.isFinished })
+        assertTrue(rulesWork(RulesWakeup.BACKSTOP).any { !it.state.isFinished })
+
+        taskDao.update(assertNotNull(taskDao.byId(waiting)).copy(state = TaskState.Done))
+        queue.reconcileQueued()
+        assertTrue(rulesWork(RulesWakeup.WAKEUP).all { it.state == androidx.work.WorkInfo.State.CANCELLED })
+        assertTrue(rulesWork(RulesWakeup.BACKSTOP).all { it.state == androidx.work.WorkInfo.State.CANCELLED })
+    }
+
     @Test
     fun requeueRunningForConstraintsLeavesOtherStatesAlone() = runTest {
         initTestWorkManager()

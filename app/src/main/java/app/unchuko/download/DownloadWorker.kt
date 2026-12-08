@@ -129,7 +129,8 @@ class DownloadWorker(
     /**
      * Start gate, before yt-dlp and inside the task lock: While charging (= plugged in, which WorkManager doesn't
      * check) or Wi-Fi only is on and known unmet right now, so don't start. The row goes back to Queued "Waiting
-     * for …" and the work ends (success, no retry): ConstraintWatcher re-enqueues it on replug / back on Wi-Fi.
+     * for …" and the work ends (success, no retry): ConstraintWatcher re-enqueues it on replug / back on Wi-Fi,
+     * or [RulesWakeup] does if the process is frozen or killed by then.
      * This is what stops a forced requeue on unplug from turning into a start → stop loop. Unknown → run.
      */
     private suspend fun deferredByRules(taskId: Long): Boolean {
@@ -138,6 +139,12 @@ class DownloadWorker(
         val line = unmet.waitingLine ?: return false
         deps.taskDao.deferIfActive(taskId, line)
         Log.i(LOG_TAG, "task $taskId start deferred kind=${unmet.kind} ${now.describe()}")
+        try {
+            deps.onDeferred(unmet) // a wake-up for when the process is frozen or gone by the replug
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(LOG_TAG, "task $taskId: arming the rules wake-up failed", e)
+        }
         return true
     }
 
