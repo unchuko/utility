@@ -1,5 +1,7 @@
 package app.unchuko.library
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +41,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.entities.LibraryItem
@@ -47,6 +50,10 @@ import app.unchuko.data.settings.LibraryViewMode
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.CollapsingLargeTitleScaffold
+import app.unchuko.design.motion.UMotion
+import app.unchuko.design.motion.containerEnter
+import app.unchuko.design.motion.containerExit
+import app.unchuko.design.motion.orSnap
 import app.unchuko.design.components.UChip
 import app.unchuko.design.components.USearchField
 import app.unchuko.design.components.USearchTrailing
@@ -130,7 +137,20 @@ fun LibraryScreen(
     val onItemLongClick: (LibraryItem) -> Unit = { item ->
         if (selectionMode) vm.toggleSelection(item.id) else vm.startSelection(item.id)
     }
-    val bottom = LocalBottomInset.current + 20.dp + if (selectionMode) actionBarHeight else 0.dp
+    val reduced = UnchukoTheme.reducedMotion
+    // The list's end padding follows the action bar in and out instead of jumping.
+    val actionBarSpace by animateDpAsState(
+        if (selectionMode) actionBarHeight else 0.dp,
+        UMotion.standardTween<Dp>(UMotion.MediumMillis).orSnap(reduced),
+        label = "actionBarSpace",
+    )
+    val bottom = LocalBottomInset.current + 20.dp + actionBarSpace
+    // While the bars animate out the selection is already empty: keep showing what they last showed.
+    val barState = remember { SelectionBarMemory() }
+    if (selectionMode) {
+        barState.count = selected.size
+        barState.allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id })
+    }
 
     Box(Modifier.fillMaxSize()) {
         CollapsingLargeTitleScaffold(
@@ -217,17 +237,26 @@ fun LibraryScreen(
             }
         }
 
-        if (selectionMode) {
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = containerEnter(expandFrom = Alignment.Top, reduced = reduced),
+            exit = containerExit(shrinkTowards = Alignment.Top, reduced = reduced),
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars),
+        ) {
             LibrarySelectionTopBar(
-                count = selected.size,
-                allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id }),
+                count = barState.count,
+                allSelected = barState.allSelected,
                 onSelectAll = vm::selectAll,
                 onClear = vm::clearSelection,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .pointerInput(Unit) {}, // keeps taps off the header bar underneath
+                modifier = Modifier.pointerInput(Unit) {}, // keeps taps off the header bar underneath
             )
+        }
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = containerEnter(expandFrom = Alignment.Bottom, reduced = reduced),
+            exit = containerExit(shrinkTowards = Alignment.Bottom, reduced = reduced),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBottomInset.current),
+        ) {
             // Exactly one selected: "More" opens the old long-press menu for it.
             val single = selected.singleOrNull()?.let { id -> state.items.firstOrNull { it.id == id } }
             LibrarySelectionActionBar(
@@ -237,10 +266,7 @@ fun LibraryScreen(
                 onDelete = { confirmBulkDelete = true },
                 enabled = !busy,
                 onMore = single?.let { item -> { menuFor = item } },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = LocalBottomInset.current)
-                    .onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
+                modifier = Modifier.onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
             )
         }
     }
@@ -356,4 +382,10 @@ private fun DeleteConfirmDialog(title: String, onCancel: () -> Unit, onDelete: (
             }
         },
     )
+}
+
+/** What the selection bars last showed, so they keep it while animating out. Written during composition only. */
+private class SelectionBarMemory {
+    var count = 0
+    var allSelected = false
 }

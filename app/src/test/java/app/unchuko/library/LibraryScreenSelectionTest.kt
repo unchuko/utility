@@ -73,14 +73,14 @@ class LibraryScreenSelectionTest {
     @After
     fun tearDown() = stopKoin()
 
-    private fun show(): LibraryViewModel {
+    private fun show(reduced: Boolean = false): LibraryViewModel {
         val vm = LibraryViewModel(
             dao, noFiles,
             viewModes = modes,
             saveViewModes = { transform -> modes.value = transform(modes.value) },
         )
         compose.setContent {
-            UnchukoTheme { LibraryScreen(vm, onPlay = { id, audio -> played += id to audio }) }
+            UnchukoTheme(reducedMotion = reduced) { LibraryScreen(vm, onPlay = { id, audio -> played += id to audio }) }
         }
         return vm
     }
@@ -223,6 +223,36 @@ class LibraryScreenSelectionTest {
 
         compose.onAllNodes(isHeading() and hasText("Library")).assertCountEquals(0)
         compose.onAllNodes(isHeading()).assertCountEquals(1) // "1 selected"
+    }
+
+    @Test
+    fun selectionBarsAnimateOutKeepingTheirCount() {
+        val vm = show()
+        compose.waitForIdle()
+        compose.runOnIdle { vm.startSelection(1L) }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { vm.clearSelection() }
+        compose.mainClock.advanceTimeBy(50)
+        // Mid-exit the bar is still there and still reads its last count, not "0 selected".
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertExists()
+        compose.onNodeWithText("0 selected").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertDoesNotExist()
+        compose.onNodeWithTag(LibrarySelectionTags.ActionBar).assertDoesNotExist()
+    }
+
+    @Test
+    fun reducedMotionSelectionBarsAppearAndLeaveOnTheNextFrame() {
+        val vm = show(reduced = true)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { vm.startSelection(1L) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertIsDisplayed()
+        compose.runOnIdle { vm.clearSelection() }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() } // no 200 ms exit: gone within a couple of frames
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertDoesNotExist()
     }
 
     private fun scrollTo(title: String) {
