@@ -45,7 +45,9 @@ class YtDlpEngine(
         YoutubeDL.getInstance().init(context)
         // Before any yt-dlp run in this process, so old trees can go. Falls back to the zipapp on any failure.
         val dir = ytDlpDir(context)
-        val bytecode = YtDlpBytecode(dir, restoreBundled = { YoutubeDL.getInstance().init_ytdlp(context, dir) })
+        val bytecode = YtDlpBytecode(dir, restoreBundled = {
+            restoreBundledYtDlp(context) { YoutubeDL.getInstance().init_ytdlp(context, dir) }
+        })
             .prepare(deleteOld = true)
         if (bytecode !is YtDlpBytecode.Outcome.Launcher) Log.w(TAG, "yt-dlp runs from the zipapp: $bytecode")
         // aria2c is no longer bundled; drop what older versions unpacked (about 9 MB).

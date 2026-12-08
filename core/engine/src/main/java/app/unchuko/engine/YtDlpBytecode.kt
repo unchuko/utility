@@ -81,6 +81,7 @@ class YtDlpBytecode(
     fun install(newZipapp: File): Outcome = synchronized(LOCK) {
         if (kindOf(newZipapp) != Kind.ZIPAPP) {
             moveReplacing(newZipapp, entry)
+            zip.delete() // an older zip must not be taken for this version later
             return Outcome.ZipFallback("Not a zipapp")
         }
         var failure: Failure? = null
@@ -93,9 +94,11 @@ class YtDlpBytecode(
             }
             if (failure == null) {
                 checkpoint("extracted")
-                moveReplacing(newZipapp, zip)
-                checkpoint("zipKept")
                 writeLauncherIfChanged(src.name)
+                checkpoint("launcherSwapped")
+                // Only after the swap: a crash before it leaves the old zip beside the old launcher. A failure
+                // here leaves the new launcher with the old zip, which still runs; the download is swept at init.
+                runCatching { moveReplacing(newZipapp, zip) }
                 failedMarker.delete()
                 return Outcome.Launcher(src)
             }
@@ -126,8 +129,9 @@ class YtDlpBytecode(
                     return Outcome.ZipFallback("Could not keep the zip: ${e.message}")
                 }
             }
+            // Neither ours nor a zipapp, and maybe newer than any zip kept: leave it alone.
+            Kind.OTHER -> return Outcome.ZipFallback("Unrecognised yt-dlp left alone")
             else -> if (kindOf(zip) != Kind.ZIPAPP) {
-                if (kind == Kind.OTHER) return Outcome.ZipFallback("No zip kept")
                 // A launcher without its tree or zip cannot run: restore the bundled copy and start over.
                 if (kind == Kind.LAUNCHER) entry.delete()
                 if (!mayRestore) return Outcome.NoYtDlp
@@ -274,7 +278,7 @@ class YtDlpBytecode(
 
     private fun deleteLeftovers() {
         dir.listFiles()?.forEach {
-            if (it.name.startsWith(TMP_SRC_PREFIX) || it.name.endsWith(PART)) it.deleteRecursively()
+            if (it.name.startsWith(TMP_SRC_PREFIX) || it.name.endsWith(PART) || it.name == DOWNLOAD_TMP) it.deleteRecursively()
         }
     }
 
@@ -305,6 +309,8 @@ class YtDlpBytecode(
         internal const val TMP_SRC_PREFIX = ".tmp-src-"
         internal const val FAILED_MARKER = ".extract-failed"
         private const val PART = ".part"
+        /** YtDlpUpdater's download, left behind if the app died mid-update. */
+        internal const val DOWNLOAD_TMP = "yt-dlp.download.tmp"
         private const val KEY_LENGTH = 16
         /** Source about 3.3x the zip, plus `__pycache__` about as much again, plus headroom. */
         internal const val SPACE_FACTOR = 8L

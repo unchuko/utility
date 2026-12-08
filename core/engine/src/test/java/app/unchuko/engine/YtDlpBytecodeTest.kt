@@ -247,19 +247,25 @@ class YtDlpBytecodeTest {
 
     @Test
     fun installNeverLeavesAZipappThatIsAboutToBeReplaced() {
-        entry.writeBytes(zipapp("1"))
+        val v1 = zipapp("1")
+        entry.writeBytes(v1)
         val old = prepare() as Outcome.Launcher
         val v2 = zipapp("2")
         val steps = mutableListOf<String>()
         val bytecode = YtDlpBytecode(
             dir,
             freeBytes = { assertRunnableLauncher("space check"); Long.MAX_VALUE },
-            checkpoint = { steps += it; assertRunnableLauncher(it) },
+            checkpoint = {
+                steps += it
+                assertRunnableLauncher(it)
+                // The new zip is kept only after the launcher swap: never a new zip beside the old launcher.
+                assertArrayEquals(it, v1, zip.readBytes())
+            },
         )
 
         val out = bytecode.install(download(v2)) as Outcome.Launcher
 
-        assertEquals(listOf("extracted", "zipKept"), steps)
+        assertEquals(listOf("extracted", "launcherSwapped"), steps)
         assertRunnableLauncher("after")
         assertTrue(entry.readText().contains("\"${out.srcDir.name}\""))
         assertEquals("__version__ = '2'\n", File(out.srcDir, "yt_dlp/__init__.py").readText())
@@ -298,8 +304,34 @@ class YtDlpBytecodeTest {
     fun installOfAnUnknownFileJustPutsItInPlace() {
         entry.writeBytes(zipapp("1"))
 
+        prepare()
+        assertTrue(zip.exists())
+
         assertTrue(YtDlpBytecode(dir).install(download("plain".toByteArray())) is Outcome.ZipFallback)
         assertEquals("plain", entry.readText())
+        assertFalse(zip.exists()) // the older zip is not taken for this version later
+        assertTrue(prepare() is Outcome.ZipFallback)
+        assertEquals("plain", entry.readText())
+    }
+
+    @Test
+    fun unrecognisedFileIsNotReplacedByALauncherForAnOlderZip() {
+        entry.writeBytes(zipapp("1"))
+        prepare()
+        entry.writeText("something newer")
+
+        assertTrue(prepare() is Outcome.ZipFallback)
+        assertEquals("something newer", entry.readText())
+    }
+
+    @Test
+    fun leftoverDownloadIsSweptAtInit() {
+        entry.writeBytes(zipapp("1"))
+        File(dir, "yt-dlp.download.tmp").writeText("half")
+
+        prepare(deleteOld = true)
+
+        assertFalse(File(dir, "yt-dlp.download.tmp").exists())
     }
 
     @Test

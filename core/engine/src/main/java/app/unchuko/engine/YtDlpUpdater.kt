@@ -64,7 +64,7 @@ class YtDlpUpdater(
             installDir.mkdirs()
 
             // Download to temp file inside installDir
-            val tempFile = File(installDir, "yt-dlp.download.tmp")
+            val tempFile = File(installDir, YtDlpBytecode.DOWNLOAD_TMP)
             try {
                 // Download both the binary and the SHA sums
                 val ytDlpBytes = downloader.downloadBytes(release.ytDlpUrl)
@@ -216,4 +216,16 @@ fun verifySha256(file: File, sumsText: String, assetName: String): Boolean {
     }
 
     return false
+}
+
+/**
+ * Puts youtubedl-android's bundled yt-dlp back ([restore]) and forgets the installed version, so the version
+ * shown is not a newer one that is gone, and the next update check installs the newest again.
+ */
+internal fun restoreBundledYtDlp(context: Context, restore: () -> Unit) {
+    restore()
+    context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE).edit()
+        .remove("dlpVersion")
+        .remove("dlpVersionName")
+        .apply()
 }
