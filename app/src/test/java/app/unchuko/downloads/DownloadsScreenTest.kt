@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -53,6 +54,8 @@ class DownloadsScreenTest {
 
     private fun show(tasks: List<DownloadTask>) = show(flowOf(tasks))
 
+    private val played = mutableListOf<Long>()
+
     private fun show(tasks: Flow<List<DownloadTask>>) {
         val vm = DownloadsViewModel(
             tasks = tasks,
@@ -63,9 +66,21 @@ class DownloadsScreenTest {
             actions = NoopActions,
         )
         compose.setContent {
-            UnchukoTheme { DownloadsScreen(vm, onOpenLogin = {}, onPlay = {}) }
+            UnchukoTheme { DownloadsScreen(vm, onOpenLogin = {}, onPlay = { played += it }) }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun tappingAFinishedRowPlaysIt() {
+        show(listOf(task(1, TaskState.Done).copy(libraryItemId = 42), task(2, TaskState.Running)))
+        compose.onNodeWithText("Video 1").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(42L), played)
+        // A running row's body doesn't act (only its own button pauses).
+        compose.onNodeWithText("Video 2").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(42L), played)
     }
 
     @Test

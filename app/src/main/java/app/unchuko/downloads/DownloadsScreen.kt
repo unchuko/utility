@@ -246,10 +246,16 @@ private fun DownloadGroupRow(
                 retryable = app.unchuko.download.ErrorCopy.canRetry(row.errorKind),
                 onAction = { vm.onRowAction(row) },
                 // Failed rows: tap = the row action; long-press = details (also for sign-in / update fixes).
+                // Done rows: tap anywhere plays it, like the ✓. Running rows keep the button only (no stray pause).
                 modifier = Modifier.weight(1f).then(
-                    if (row.state == ItemState.Failed && !editing) {
-                        Modifier.combinedClickable(onClick = { vm.onRowAction(row) }, onLongClick = { vm.showDetails(row.id) })
-                    } else Modifier
+                    when {
+                        editing -> Modifier
+                        row.state == ItemState.Failed ->
+                            Modifier.combinedClickable(onClick = { vm.onRowAction(row) }, onLongClick = { vm.showDetails(row.id) })
+                        row.state == ItemState.Done && row.libraryItemId != null ->
+                            Modifier.clickable(onClickLabel = "Play", role = Role.Button) { vm.onRowAction(row) }
+                        else -> Modifier
+                    }
                 ),
             )
             if (editing) {
