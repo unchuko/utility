@@ -32,6 +32,11 @@ data class SheetState(
     val error: DownloadErrorKind? = null,
     /** Replaces the error sheet's default body for [error] (e.g. an empty playlist or channel). */
     val errorBody: String? = null,
+    /**
+     * For a failed fetch: whether saved sign-in cookies were sent, then the redacted yt-dlp/exception text
+     * ([app.unchuko.engine.ErrorDetail]). Shown under "Technical details"; null otherwise.
+     */
+    val errorDetail: String? = null,
     val subtitlesLang: String? = null,
     val trim: TrimRange? = null,
     /** The chip whose selection is currently applied, if any. */

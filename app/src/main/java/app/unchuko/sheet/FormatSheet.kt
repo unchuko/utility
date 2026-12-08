@@ -50,6 +50,7 @@ import app.unchuko.design.components.UGroup
 import app.unchuko.design.components.UListRow
 import app.unchuko.design.components.USeparator
 import app.unchuko.design.components.USheet
+import app.unchuko.design.components.UTechnicalDetails
 import app.unchuko.design.components.glass
 import app.unchuko.download.ErrorCopy
 import app.unchuko.engine.DownloadErrorKind
@@ -310,7 +311,7 @@ internal fun ActionBar(
 
 /** Figma "11 Error · Needs sign-in"; other kinds use [ErrorCopy]. */
 @Composable
-private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatSheetViewModel, actions: SheetActions) {
+internal fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatSheetViewModel, actions: SheetActions) {
     val colors = UnchukoTheme.colors
     val site = state.siteName.ifBlank { "This site" }
     val key = state.siteKey
@@ -335,6 +336,10 @@ private fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatS
         if (body != null) {
             Spacer(Modifier.height(Spacing.sm))
             Text(body, style = UnchukoTheme.type.subhead, color = colors.label2, textAlign = TextAlign.Center)
+        }
+        state.errorDetail?.takeIf { it.isNotBlank() }?.let {
+            Spacer(Modifier.height(Spacing.lg))
+            UTechnicalDetails(it, clipLabel = "Unchuko link error")
         }
         Spacer(Modifier.height(Spacing.xxl))
         val full = Modifier.fillMaxWidth()
