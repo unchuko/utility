@@ -113,7 +113,7 @@ class FormatSheetViewModel(
         usedCookies = false
         val info = try {
             withContext(io) {
-                engineInit?.ensure()
+                engineInit?.ensureFetch()
                 cookies?.withCookiesFor(key) { usedCookies = it != null; engine.fetchInfo(link, it) }
                     ?: engine.fetchInfo(link, null)
             }

@@ -13,7 +13,10 @@ import java.io.File
 import java.util.Locale
 
 interface MediaEngine {
+    /** Python and yt-dlp: all [fetchInfo] needs. */
     suspend fun init()
+    /** FFmpeg (a large unpack on first run): needed by [download] for merging, converting and trimming. */
+    suspend fun initFfmpeg() {}
     suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo
     suspend fun download(
         taskKey: String,
@@ -34,10 +37,13 @@ class YtDlpEngine(
 
     override suspend fun init() = withContext(Dispatchers.IO) {
         YoutubeDL.getInstance().init(context)
-        FFmpeg.getInstance().init(context)
         // aria2c is no longer bundled; drop what older versions unpacked (about 9 MB).
         File(context.noBackupFilesDir, "youtubedl-android/packages/aria2c").deleteRecursively()
         Unit
+    }
+
+    override suspend fun initFfmpeg() = withContext(Dispatchers.IO) {
+        FFmpeg.getInstance().init(context)
     }
 
     override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {

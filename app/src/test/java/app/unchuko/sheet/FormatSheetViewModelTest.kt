@@ -424,4 +424,21 @@ class FormatSheetViewModelTest {
         assertFalse(gvm.state.value.loading)
         assertNotNull(gvm.state.value.info)
     }
+
+    @Test
+    fun fetchDoesNotWaitForFfmpeg() = runTest {
+        engine.setInfoFor("https://youtu.be/abc", sampleInfo())
+        val ffmpegGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val gated = object : MediaEngine by engine {
+            override suspend fun initFfmpeg() { ffmpegGate.await() }
+        }
+        val gvm = FormatSheetViewModel(
+            gated, presets, queue, freeSpace = { 41 * GIB },
+            engineInit = app.unchuko.download.EngineInitializer(gated), io = dispatcher,
+        )
+        gvm.load("https://youtu.be/abc")
+        assertEquals(1, engine.fetchInfoCalls.size)
+        assertNotNull(gvm.state.value.info)
+        assertFalse(ffmpegGate.isCompleted)
+    }
 }
