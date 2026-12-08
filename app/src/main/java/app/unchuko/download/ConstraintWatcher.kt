@@ -13,55 +13,83 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
 
 /**
- * App-side enforcement of While charging / Wi-Fi only for downloads that are already running. WorkManager's
- * constraints decide when work *starts*, but some devices (seen on HyperOS) don't stop a running foreground
- * worker when the charger is unplugged. So, while any task is Queued or Running (the download worker's
- * foreground service keeps the process alive then), this watches the device and, once a rule on in settings
- * has been unmet for [graceMs] (a loose cable / Wi-Fi hand-over blip doesn't count), calls [pauseRunning]
- * for every Running task ([DownloadQueue.requeueRunningForConstraints]): requeue + REPLACE, which kills
- * yt-dlp and keeps the partial file. A task that starts while the rule is still unmet (a slot freed up) is
- * paused the same way. When the rule is met again, WorkManager starts the work; [reconcile] makes sure every
- * Queued row has work. Unknown (null) conditions never pause anything.
+ * App-side enforcement of While charging (= plugged in, not a WorkManager constraint at all) and Wi-Fi only
+ * for downloads that are already running; the worker's start gate covers starting. While any task is Queued
+ * or Running (the download worker's foreground service keeps the process alive then) this watches the device:
+ * - A rule on in settings and known unmet for the grace period ([CHARGING_GRACE_MS] unplugged,
+ *   [WIFI_GRACE_MS] off Wi-Fi; a loose cable / Wi-Fi hand-over doesn't count): every Running task is
+ *   force-requeued ([pauseRunning] = [DownloadQueue.requeueRunningForConstraints]), which kills yt-dlp and
+ *   keeps the partial file; the replacement stops at the start gate. A task that goes Running again in the
+ *   same episode is forced again, at most [MAX_FORCED_PER_EPISODE] times, then left alone with a log line.
+ * - Met again for [CHARGING_GRACE_MS]: [reconcile] gives every Queued row without runnable work (the ones the
+ *   gate deferred) fresh work, so they start promptly; the episode's counts reset.
+ * Unknown (null) conditions never pause anything. A failing flow is logged and the watch restarts.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConstraintWatcher(
     private val settings: Flow<DownloadSettings>,
     private val tasks: Flow<List<DownloadTask>>,
     private val conditions: Flow<DeviceConditions>,
-    private val pauseRunning: suspend () -> Unit,
+    private val pauseRunning: suspend (taskIds: List<Long>) -> List<Long>,
     private val reconcile: suspend () -> Unit,
-    private val graceMs: Long = GRACE_MS,
+    private val log: (String, Throwable?) -> Unit = { msg, e -> Log.w(DownloadWorker.LOG_TAG, msg, e) },
 ) {
     /** Collects for as long as the caller's scope lives (app scope). */
     suspend fun run() {
-        tasks.map { list -> list.any { it.state == TaskState.Queued || it.state == TaskState.Running } }
-            .distinctUntilChanged()
-            .collectLatest { active -> if (active) watch() } // device receivers only while downloads exist
+        while (true) {
+            try {
+                tasks.map { list -> list.any { it.state == TaskState.Queued || it.state == TaskState.Running } }
+                    .distinctUntilChanged()
+                    .collectLatest { active -> if (active) watch() } // device receivers only while downloads exist
+                return // the task flow ended (only in tests)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("constraint watcher failed; restarting", e)
+                delay(RESTART_DELAY_MS)
+            }
+        }
     }
 
     private suspend fun watch() {
-        var paused = false
-        val runningIds = tasks.map { list -> list.filter { it.state == TaskState.Running }.map { it.id }.toSet() }
+        val forced = mutableMapOf<Long, Int>() // this unplug / off-Wi-Fi episode
+        val givenUp = mutableSetOf<Long>()
+        var now = DeviceConditions(null, null)
+        val runningIds = tasks.map { list -> list.filter { it.state == TaskState.Running }.map { it.id } }
             .distinctUntilChanged()
-        combine(settings, conditions, ::isUnmet)
+        combine(settings, conditions.onEach { now = it }, UnmetRules::of)
             .distinctUntilChanged()
             .collectLatest { unmet ->
-                if (!unmet) {
-                    if (paused) {
-                        paused = false
-                        safely("reconcile") { reconcile() }
-                    }
+                if (!unmet.any) {
+                    delay(CHARGING_GRACE_MS) // replug debounce; cancelled if unplugged again first
+                    forced.clear()
+                    givenUp.clear()
+                    safely("reconcile") { reconcile() }
                     return@collectLatest
                 }
-                delay(graceMs) // cancelled by collectLatest if the rule is met again first
+                delay(if (unmet.charging) CHARGING_GRACE_MS else WIFI_GRACE_MS) // cancelled if met again first
                 runningIds.collect { ids ->
-                    if (ids.isEmpty()) return@collect
-                    // Finish a started pause even if the charger comes back meanwhile; the met branch follows.
-                    withContext(NonCancellable) { safely("pause") { pauseRunning() } }
-                    paused = true
+                    val toForce = ids.filter { id ->
+                        val allowed = (forced[id] ?: 0) < MAX_FORCED_PER_EPISODE
+                        if (!allowed && givenUp.add(id)) {
+                            log("task $id forced requeue cap reached, leaving it kind=${unmet.kind} ${now.describe()}", null)
+                        }
+                        allowed
+                    }
+                    if (toForce.isEmpty()) return@collect
+                    toForce.forEach { forced[it] = (forced[it] ?: 0) + 1 } // counted even if the charger returns now
+                    // Finish a started requeue even if the charger comes back meanwhile; the met branch follows.
+                    withContext(NonCancellable) {
+                        safely("pause") {
+                            pauseRunning(toForce).forEach { id ->
+                                log("task $id forced requeue kind=${unmet.kind} ${now.describe()}", null)
+                            }
+                        }
+                    }
                 }
             }
     }
@@ -72,14 +100,15 @@ class ConstraintWatcher(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(DownloadWorker.LOG_TAG, "constraint watcher: $what failed", e) // next change retries
+            log("constraint watcher: $what failed", e) // the next change retries
         }
     }
 
     companion object {
-        const val GRACE_MS = 3_000L
-
-        fun isUnmet(s: DownloadSettings, now: DeviceConditions): Boolean =
-            (s.whileChargingOnly && now.charging == false) || (s.wifiOnly && now.unmetered == false)
+        const val CHARGING_GRACE_MS = 3_000L
+        /** Longer: a Wi-Fi to Wi-Fi hand-over falls back to mobile data for a few seconds. */
+        const val WIFI_GRACE_MS = 10_000L
+        const val MAX_FORCED_PER_EPISODE = 3
+        private const val RESTART_DELAY_MS = 5_000L
     }
 }

@@ -6,6 +6,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.dao.TaskDao
+import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.data.vault.CookieVault
 import app.unchuko.engine.MediaEngine
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +37,10 @@ class DownloadDeps(
      * request. The app re-enqueues it if the settings changed meanwhile ([DownloadQueue.reconcile]).
      */
     val onSystemStop: suspend (taskId: Long) -> Unit = {},
+    /** Current Wi-Fi only / While charging settings, for the start gate. */
+    val settings: suspend () -> DownloadSettings = { DownloadSettings() },
+    /** The device right now ([DeviceConditionsMonitor.current]), for the start gate; unknown never blocks. */
+    val deviceNow: () -> DeviceConditions = { DeviceConditions.Satisfied },
 )
 
 const val MAX_CONCURRENT_DOWNLOADS = 2

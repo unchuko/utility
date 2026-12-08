@@ -107,8 +107,8 @@ val appModule = module {
         app.unchuko.download.ConstraintWatcher(
             settings = get<SettingsStore>().downloads,
             tasks = get<TaskDao>().observeAll(),
-            conditions = get<app.unchuko.download.DeviceConditionsMonitor>().forEnforcement,
-            pauseRunning = { queue.requeueRunningForConstraints() },
+            conditions = get<app.unchuko.download.DeviceConditionsMonitor>().conditions,
+            pauseRunning = { ids -> queue.requeueRunningForConstraints(ids) },
             reconcile = { queue.reconcileQueued() },
         )
     }
@@ -147,6 +147,8 @@ val appModule = module {
             cookiesTmpDir = DownloadPaths.cookiesTmp(androidContext()),
             subtitles = get(),
             onSystemStop = { taskId -> get<DownloadQueue>().reconcile(taskId) },
+            settings = { get<SettingsStore>().downloads.first() },
+            deviceNow = get<app.unchuko.download.DeviceConditionsMonitor>()::current,
         )
     }
 

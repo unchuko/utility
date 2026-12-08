@@ -118,7 +118,9 @@ class DownloadQueue(
 
     /**
      * Startup: Queued rows whose work lacks the current constraints (a change the process died before applying)
-     * or has no unfinished work at all are re-enqueued. Rows that already match are left alone.
+     * or has no unfinished work at all are re-enqueued. Rows that already match are left alone. Also the replug /
+     * back-on-Wi-Fi path ([ConstraintWatcher]): rows the start gate deferred have no unfinished work, so they
+     * get fresh work and start promptly.
      */
     suspend fun reconcileQueued() = reapplyConstraints(restartRunning = false)
 
@@ -132,30 +134,30 @@ class DownloadQueue(
     }
 
     /**
-     * Pause-by-constraint ([ConstraintWatcher]): the phone stopped charging / left Wi-Fi while that rule is on,
-     * and WorkManager doesn't reliably stop a running foreground worker for it on every device. Every Running
-     * task goes through the same requeue + REPLACE as [reapplyConstraints], even when its work already carries
-     * the current constraints: the old worker is cancelled (killing yt-dlp, keeping the partial file), and the
-     * replacement waits for the constraint, so the row shows "Waiting for charging" / "Waiting for Wi-Fi".
+     * Pause-by-constraint ([ConstraintWatcher]): the phone was unplugged / left Wi-Fi while that rule is on, and
+     * WorkManager doesn't stop a running worker for it (no charging constraint at all; on some devices not even
+     * for the network). Each of [taskIds] still Running goes through the same requeue + REPLACE as
+     * [reapplyConstraints], even when its work already carries the current constraints: the old worker is
+     * cancelled (killing yt-dlp, keeping the partial file), and the replacement stops at the worker's start
+     * gate, leaving the row Queued "Waiting for charging" / "Waiting for Wi-Fi" until [reconcileQueued].
+     * Returns the ids actually requeued.
      */
-    suspend fun requeueRunningForConstraints() {
+    suspend fun requeueRunningForConstraints(taskIds: Collection<Long>): List<Long> {
         val s = settings.first()
-        taskDao.observeAll().first()
-            .filter { it.state == TaskState.Running }
-            .sortedWith(compareBy({ it.createdAt }, { it.id }))
-            .forEach { restart(it.id, s, force = true) }
+        return taskIds.sorted().filter { restart(it, s, force = true) }
     }
 
-    private suspend fun restart(taskId: Long, s: DownloadSettings, force: Boolean = false) {
-        if (!force && hasCurrentWork(taskId, s)) return
+    private suspend fun restart(taskId: Long, s: DownloadSettings, force: Boolean = false): Boolean {
+        if (!force && hasCurrentWork(taskId, s)) return false
         // Settings were read up front, so the only thing between requeue and REPLACE is the enqueue call.
-        if (taskDao.requeueIfRunning(taskId) == 0) return
+        if (taskDao.requeueIfRunning(taskId) == 0) return false
         try {
             schedule(taskId, ExistingWorkPolicy.REPLACE, s)
         } catch (e: Exception) {
             taskDao.markRunningIfQueued(taskId) // the old work is still running: don't strand a Queued row
             throw e
         }
+        return true
     }
 
     /** True if the task has unfinished work and all of it carries the constraints for [s]. */
@@ -188,7 +190,9 @@ class DownloadQueue(
 
     private fun constraintsFor(s: DownloadSettings) = Constraints.Builder()
         .setRequiredNetworkType(if (s.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
-        .setRequiresCharging(s.whileChargingOnly)
+        // No setRequiresCharging: WorkManager's "charging" is the battery status (false while plugged in at 80 %
+        // battery protection, and seen going stale on HyperOS). While charging = plugged in, enforced by the
+        // app: the worker's start gate and ConstraintWatcher.
         .build()
 
     companion object {

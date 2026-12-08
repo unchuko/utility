@@ -10,13 +10,14 @@ import kotlinx.coroutines.flow.map
 data class ConstraintSettings(val wifiOnly: Boolean, val whileCharging: Boolean)
 
 /**
- * Whether a settings change must restart already Running downloads: only when a constraint got stricter
- * (turned on) and isn't met right now (unknown counts as not met). Relaxing never interrupts a download, and a
- * stricter rule that is currently met lets the running download finish.
+ * Whether a settings change must restart already Running downloads: only when a rule got stricter (turned on)
+ * and isn't met right now. Wi-Fi: unknown counts as not met (it's a WorkManager constraint). While charging means
+ * plugged in and is enforced by the app ([ConstraintWatcher], the worker's start gate), so only a known unplug
+ * counts. Relaxing never interrupts a download, and a stricter rule that is met lets the download finish.
  */
 fun mustRestartRunning(old: ConstraintSettings, new: ConstraintSettings, now: DeviceConditions): Boolean {
     val wifiTightened = !old.wifiOnly && new.wifiOnly && now.unmetered != true
-    val chargingTightened = !old.whileCharging && new.whileCharging && now.charging != true
+    val chargingTightened = !old.whileCharging && new.whileCharging && now.pluggedIn == false
     return wifiTightened || chargingTightened
 }
 
