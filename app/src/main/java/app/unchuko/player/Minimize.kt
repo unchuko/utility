@@ -2,8 +2,6 @@ package app.unchuko.player
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -22,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.unchuko.design.motion.UMotion
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -72,7 +71,7 @@ fun swipeThrow(heightPx: Float, velocityPxPerSec: Float): SwipeThrow =
  * The throw: a slightly underdamped spring that stops as it reaches the bottom (the upper bound), so it takes about
  * 150–190 ms from anywhere on screen and a flick keeps its speed instead of stalling.
  */
-private val SwipeThrowSpec = spring<Float>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
+private val SwipeThrowSpec = UMotion.throwSpring<Float>()
 
 /** Runs [t] on this offset; returns once the screen is off the bottom. */
 suspend fun Animatable<Float, AnimationVector1D>.throwOff(t: SwipeThrow) {

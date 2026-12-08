@@ -1,9 +1,7 @@
 package app.unchuko.design.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ScrollState
@@ -61,6 +59,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.motion.UMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -317,8 +316,8 @@ private fun TopBar(title: String, smallTitleVisible: Boolean, trailing: @Composa
 private fun SmallTitle(title: String, visible: Boolean) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(SMALL_TITLE_FADE_MS)),
-        exit = fadeOut(tween(SMALL_TITLE_FADE_MS)),
+        enter = fadeIn(UMotion.standardTween(SMALL_TITLE_FADE_MS)),
+        exit = fadeOut(UMotion.standardTween(SMALL_TITLE_FADE_MS)),
     ) {
         Text(
             title,
@@ -365,8 +364,8 @@ private object NoBringIntoView : BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
-internal const val SMALL_TITLE_FADE_MS = 150
-private const val SNAP_MS = 220
+internal const val SMALL_TITLE_FADE_MS = UMotion.ShortMillis
+private const val SNAP_MS = UMotion.MediumMillis
 
 /**
  * One title animation at a time. A user drag cancels any; a snap never replaces a running scroll-to-top
@@ -401,7 +400,7 @@ private suspend fun settle(state: CollapsingTitleState) {
 
 private suspend fun animateHidden(state: CollapsingTitleState, target: Float) {
     if (state.hiddenPx == target) return
-    animate(state.hiddenPx, target, animationSpec = tween(SNAP_MS, easing = FastOutSlowInEasing)) { v, _ ->
+    animate(state.hiddenPx, target, animationSpec = UMotion.standardTween(SNAP_MS)) { v, _ ->
         state.updateHidden(v)
     }
 }

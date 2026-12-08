@@ -380,7 +380,7 @@ fun VideoPlayerScreen(
                             )
                         },
                     )
-                    Fade(visible = controlsVisible, durationMs = 200, modifier = Modifier.matchParentSize()) {
+                    Fade(visible = controlsVisible, modifier = Modifier.matchParentSize()) {
                         VideoControls(
                             isPlaying = isPlaying && !video.ended,
                             positionMs = scrub?.let { (it * durationMs).toLong() } ?: positionMs,
