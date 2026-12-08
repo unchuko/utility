@@ -137,9 +137,18 @@ fun Modifier.verticalSwipes(
             if (leave == null) {
                 offset.animateTo(0f)
             } else {
-                // One continuous throw: the hand-off (nav pop, mini player) waits until the screen is off the bottom.
-                if (drag > 0f) offset.throwOff(swipeThrow(height, velocity))
-                leave()
+                // One continuous throw: the hand-off (nav pop, mini player) waits until the screen is off the bottom,
+                // and runs even if the throw is cut short, so the screen is never left on its way out.
+                try {
+                    if (drag > 0f) {
+                        offset.throwOff(swipeThrow(height, velocity))
+                        // The window may have grown meanwhile (unfold, resize): end below its live bottom.
+                        val live = size.height.toFloat()
+                        if (offset.value < live) offset.snapTo(live)
+                    }
+                } finally {
+                    leave()
+                }
             }
         }
     }

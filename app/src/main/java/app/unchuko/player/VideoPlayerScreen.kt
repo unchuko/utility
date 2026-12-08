@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -302,9 +303,23 @@ fun VideoPlayerScreen(
                     val after = dispatchLeavingNow(event) { effect ->
                         leave = if (effect == PlayerEffect.Minimize) ({ onSwipedAwayNow() }) else ({ onCloseNow() })
                     }
-                    if (before !is PlayerMode.Leaving && after.mode is PlayerMode.Leaving) leave ?: {} else null
+                    if (before !is PlayerMode.Leaving && after.mode is PlayerMode.Leaving) {
+                        leave ?: { onCloseNow() }
+                    } else {
+                        null
+                    }
                 }
             }
+        }
+        if (!fullscreen && canMinimize) {
+            // As a swipe down carries the screen away, the black backdrop it reveals fades to the app background,
+            // so the throw ends there (no dark flash before the tabs in the light theme). Drawn only, no recomposition.
+            Box(
+                Modifier.matchParentSize().drawBehind {
+                    val gone = (swipeOffset.value / size.height).coerceIn(0f, 1f)
+                    if (gone > 0f) drawRect(colors.bg, alpha = gone)
+                },
+            )
         }
         Column(
             Modifier.fillMaxSize()

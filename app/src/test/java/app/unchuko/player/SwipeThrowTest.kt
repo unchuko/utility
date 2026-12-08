@@ -66,17 +66,23 @@ class SwipeThrowTest {
     @Test
     fun aQuickFlickDownKeepsGoingOffTheBottomBeforeLeaving() {
         setContent()
+        compose.mainClock.autoAdvance = false
         // Short (well under a quarter of the screen) and fast: counts only as a fling, as in the stalled case.
         compose.onNodeWithTag("area").performTouchInput {
             swipeDown(startY = height * 0.2f, endY = height * 0.32f, durationMillis = 40)
         }
-        compose.waitForIdle()
+        // Frame by frame: the throw must stop at the bottom, never overshoot past it (the spring is bounded).
+        var max = offset.value
+        repeat(60) {
+            compose.mainClock.advanceTimeByFrame()
+            max = maxOf(max, offset.value)
+        }
 
         val left = assertNotNull(offsetWhenLeft, "the flick minimized")
         // The hand-off ran only once the screen was thrown to the bottom, not at the release point.
         assertEquals(heightPx.toFloat(), left, absoluteTolerance = 0.5f)
         assertEquals(heightPx.toFloat(), offset.value, absoluteTolerance = 0.5f)
-        assertTrue(left > heightPx * 0.32f)
+        assertTrue(max <= heightPx + 0.5f, "max offset $max past the bottom $heightPx")
     }
 
     @Test

@@ -73,6 +73,7 @@ import app.unchuko.nav.SignedInSites
 import app.unchuko.about.AboutScreen
 import app.unchuko.appearance.AppearanceScreen
 import app.unchuko.nav.DownloadOptions
+import app.unchuko.nav.EntryExit
 import app.unchuko.nav.HiddenItems
 import app.unchuko.nav.SmartPresets
 import app.unchuko.nav.YtDlp
@@ -128,7 +129,7 @@ fun AppShell(
     }
 
     // A swipe down threw the video screen off the bottom (minimized): that pop back to the tabs crossfades
-    // quickly, as nothing of the player is left to fade. ⌄ / Back keep the default transition.
+    // quickly, as nothing of the player is left to fade. ⌄ / Back keep the default transition. Set on each Player pop.
     var swipedAway by remember { mutableStateOf(false) }
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
@@ -229,7 +230,15 @@ fun AppShell(
                     popExitTransition = { if (swipedAway) fadeOut(tween(SWIPED_AWAY_POP_MS)) else null },
                 ) { backStackEntry ->
                     val route = backStackEntry.toRoute<Player>()
-                    LaunchedEffect(backStackEntry) { swipedAway = false }
+                    // Pops this entry only (the swipe's pop comes after its throw; a deep link may be on top by then).
+                    val exit = remember(backStackEntry) {
+                        EntryExit(backStackEntry.id, { nav.currentBackStackEntry?.id }) { swiped ->
+                            swipedAway = swiped
+                            nav.popBackStack()
+                        }
+                    }
+                    val onTop = entry?.id == backStackEntry.id
+                    LaunchedEffect(exit, onTop) { if (onTop) exit.onTop() }
                     // Minimize only when popping lands on a tab screen, where the mini player shows (Ruling R9).
                     val minimizable = remember(backStackEntry) {
                         canMinimize(previousRouteIsTab = nav.previousBackStackEntry?.destination.isTabs())
@@ -239,11 +248,8 @@ fun AppShell(
                         audioOnly = route.audioOnly,
                         fromHidden = route.fromHidden,
                         canMinimize = minimizable,
-                        onClose = { nav.popBackStack() },
-                        onSwipedAway = {
-                            swipedAway = true
-                            nav.popBackStack()
-                        },
+                        onClose = { exit.leave(swipedAway = false) },
+                        onSwipedAway = { exit.leave(swipedAway = true) },
                         onOpenNowPlaying = {
                             nav.navigate(NowPlaying) {
                                 popUpTo<Player> { inclusive = true }
