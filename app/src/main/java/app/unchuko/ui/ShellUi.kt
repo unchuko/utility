@@ -25,14 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UVideoCard
+import app.unchuko.design.components.minimumTouchTarget
 import app.unchuko.design.components.UVideoRow
 
 /** Height of the bottom overlay (tab bar + mini-player) that tab content must clear. */
@@ -60,9 +59,6 @@ fun LargeTitleHeader(title: String, trailing: @Composable () -> Unit = {}) {
 /** Visible size of [CircleIconButton]. */
 private val CircleIconSize = 36.dp
 
-/** Touch target of [CircleIconButton]: the accessibility minimum. */
-internal val CircleIconTouchTarget = 48.dp
-
 /**
  * 36dp accentSoft circle with an accent icon (header trailing action). The touch target is 48dp, laid out
  * around the circle but reported to the parent as 36dp, so the header bar doesn't grow.
@@ -73,8 +69,7 @@ fun CircleIconButton(icon: ImageVector, contentDescription: String, onClick: () 
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .reportedSize(CircleIconSize)
-            .size(CircleIconTouchTarget)
+            .minimumTouchTarget()
             // The press ripple stays on the visible circle.
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -90,13 +85,6 @@ fun CircleIconButton(icon: ImageVector, contentDescription: String, onClick: () 
             Icon(icon, contentDescription = contentDescription, tint = colors.accent, modifier = Modifier.size(20.dp))
         }
     }
-}
-
-/** Lays the content out at its own (larger) size, centred, but reports [size] to the parent. */
-private fun Modifier.reportedSize(size: Dp): Modifier = layout { measurable, _ ->
-    val placeable = measurable.measure(Constraints())
-    val reported = size.roundToPx()
-    layout(reported, reported) { placeable.place((reported - placeable.width) / 2, (reported - placeable.height) / 2) }
 }
 
 /** Title 3 section title with an optional Subhead accent action ("See all"). */

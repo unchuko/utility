@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +36,8 @@ import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.CollapsingLargeTitleScaffold
 import app.unchuko.design.components.ItemState
 import app.unchuko.design.components.UChip
+import app.unchuko.design.components.UChipKind
+import app.unchuko.design.components.minimumTouchTarget
 import app.unchuko.design.components.UDownloadItem
 import app.unchuko.design.components.UGroup
 import app.unchuko.design.components.USeparator
@@ -91,25 +94,26 @@ fun DownloadsScreen(
         title = "Downloads",
         scrollState = scroll,
         trailing = {
-            Text(
-                if (state.editing) "Done" else "Edit",
-                style = UnchukoTheme.type.body,
-                color = colors.accent,
-                modifier = Modifier.clickable(onClick = vm::toggleEditing),
-            )
+            Box(
+                Modifier.minimumTouchTarget().clickable(role = Role.Button, onClick = vm::toggleEditing),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (state.editing) "Done" else "Edit", style = UnchukoTheme.type.body, color = colors.accent)
+            }
         },
         pinned = {
             Row(
                 modifier = Modifier.containHorizontalScroll().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)
+                UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly, kind = UChipKind.Toggle)
                 // One toggle; same text-only chip, so the pinned row keeps its height.
                 val allPaused = state.bulkAction == BulkAction.ResumeAll
                 UChip(
                     if (allPaused) "Resume all" else "Pause all",
                     selected = false,
                     onClick = vm::toggleAll,
+                    kind = UChipKind.Action,
                     stateDescription = bulkActionStateDescription(state.bulkAction),
                 )
             }

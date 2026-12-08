@@ -156,22 +156,37 @@ class CollapsingLargeTitleTest {
     }
 
     @Test
+    fun partialHeaderDragSnapsToNearestCleanState() {
+        setList(rows = 100)
+        val h = titleState.titleHeightPx
+        assertTrue(h > 0f)
+
+        dragUp(CollapsingTitleTags.Pinned, h * 0.25f)
+        assertEquals(0f, titleState.hiddenPx)
+        compose.onNodeWithTag(CollapsingTitleTags.SmallTitle).assertDoesNotExist()
+
+        dragUp(CollapsingTitleTags.Pinned, h * 0.75f)
+        assertEquals(h, titleState.hiddenPx)
+        compose.onNodeWithTag(CollapsingTitleTags.SmallTitle).assertIsDisplayed()
+    }
+
+    @Test
     fun draggingThePinnedAreaScrollsTheHeader() {
         setList(rows = 100)
         dragUp(CollapsingTitleTags.Pinned, titleState.titleHeightPx * 2)
         compose.onNodeWithTag(CollapsingTitleTags.SmallTitle).assertIsDisplayed()
     }
 
-    /** Content overflowing by less than the title height must reach its end and stay there. */
-    private fun assertSmallOverflowReachesEnd() {
+    /** Content overflowing by less than the title height must reach its end and stay there, dragged on [from]. */
+    private fun assertSmallOverflowReachesEnd(from: String = "list") {
         // A slow drag: the list stops being scrollable part way through hiding the title.
-        dragUp("list", titleState.titleHeightPx * 2)
+        dragUp(from, titleState.titleHeightPx * 2)
         assertEndFullyVisible()
         compose.mainClock.advanceTimeBy(2_000)
         compose.waitForIdle()
         assertEndFullyVisible()
         // And a fast swipe.
-        compose.onNodeWithTag("list").performTouchInput { swipeUp() }
+        compose.onNodeWithTag(from).performTouchInput { swipeUp() }
         compose.waitForIdle()
         assertEndFullyVisible()
         compose.mainClock.advanceTimeBy(2_000)
@@ -212,5 +227,19 @@ class CollapsingLargeTitleTest {
             }
         }
         assertSmallOverflowReachesEnd()
+    }
+
+    @Test
+    fun lazyListWithSmallOverflowReachesItsEndFromTheHeader() {
+        setScaffold(pinned = true, scroll = { rememberLazyListState() }) { s ->
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val first = remember { maxHeight }
+                LazyColumn(Modifier.fillMaxSize().testTag("list"), state = s as LazyListState) {
+                    item { Box(Modifier.fillMaxWidth().height(first)) }
+                    item { Text("End", Modifier.height(20.dp).testTag("end")) }
+                }
+            }
+        }
+        assertSmallOverflowReachesEnd(from = CollapsingTitleTags.Pinned)
     }
 }

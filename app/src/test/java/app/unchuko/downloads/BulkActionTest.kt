@@ -29,6 +29,6 @@ class BulkActionTest {
 
     @Test fun chipStateSaysWhetherAllArePaused() {
         assertEquals("All downloads paused", bulkActionStateDescription(BulkAction.ResumeAll))
-        assertEquals("Downloads not paused", bulkActionStateDescription(BulkAction.PauseAll))
+        assertEquals(null, bulkActionStateDescription(BulkAction.PauseAll))
     }
 }

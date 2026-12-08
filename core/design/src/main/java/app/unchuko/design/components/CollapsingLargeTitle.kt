@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -251,7 +252,12 @@ fun CollapsingLargeTitleScaffold(
             Modifier.scrollable(
                 state = scrollState,
                 orientation = Orientation.Vertical,
+                overscrollEffect = null,
                 reverseDirection = true,
+                // The header never scrolls the list to bring a focused pinned child (the search field) into
+                // view: it shrinks as the title collapses, which would otherwise start a scroll that cancels
+                // a running fling.
+                bringIntoViewSpec = NoBringIntoView,
             ),
         ) {
             TopBar(title, state.smallTitleVisible, trailing, covered = topBarCovered)
@@ -352,6 +358,11 @@ private fun BigTitle(title: String, state: CollapsingTitleState) {
                 .then(a11y),
         )
     }
+}
+
+/** Never scrolls: the header's children are always in view. */
+private object NoBringIntoView : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
 }
 
 internal const val SMALL_TITLE_FADE_MS = 150

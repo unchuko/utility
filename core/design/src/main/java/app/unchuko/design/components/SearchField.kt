@@ -18,10 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UIcons
@@ -101,8 +98,7 @@ fun USearchField(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .reportedSize(TrailingIconSize)
-                        .size(ClearTouchTarget)
+                        .minimumTouchTarget(ClearTouchTarget)
                         .clickable(role = Role.Button, onClickLabel = "Clear") { onValueChange("") }
                 ) {
                     Icon(
@@ -114,18 +110,5 @@ fun USearchField(
                 }
             }
         }
-    }
-}
-
-/**
- * Lays the content out at its own (larger) size but reports [size] to the parent, so a
- * 48dp touch target sits centred over a 20dp slot without growing the field's height
- * or width when it appears.
- */
-private fun Modifier.reportedSize(size: Dp): Modifier = layout { measurable, _ ->
-    val placeable = measurable.measure(Constraints())
-    val reported = size.roundToPx()
-    layout(reported, reported) {
-        placeable.place((reported - placeable.width) / 2, (reported - placeable.height) / 2)
     }
 }

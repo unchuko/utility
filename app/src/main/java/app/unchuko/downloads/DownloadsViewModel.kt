@@ -94,10 +94,10 @@ fun bulkAction(states: Collection<TaskState>): BulkAction {
     return if (!active && TaskState.Paused in states) BulkAction.ResumeAll else BulkAction.PauseAll
 }
 
-/** TalkBack state of the Pause all / Resume all chip: whether downloads are all paused. */
-fun bulkActionStateDescription(action: BulkAction): String = when (action) {
+/** TalkBack state of the Pause all / Resume all chip: said only when all are paused ("Pause all" says the rest). */
+fun bulkActionStateDescription(action: BulkAction): String? = when (action) {
     BulkAction.ResumeAll -> "All downloads paused"
-    BulkAction.PauseAll -> "Downloads not paused"
+    BulkAction.PauseAll -> null
 }
 
 sealed interface DownloadsEvent {
