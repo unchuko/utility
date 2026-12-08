@@ -14,6 +14,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
@@ -124,6 +127,9 @@ fun AppShell(
         }
     }
 
+    // A swipe down threw the video screen off the bottom (minimized): that pop back to the tabs crossfades
+    // quickly, as nothing of the player is left to fade. ⌄ / Back keep the default transition.
+    var swipedAway by remember { mutableStateOf(false) }
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
     val onTabs = dest.isTabs()
@@ -153,7 +159,11 @@ fun AppShell(
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
             NavHost(navController = nav, startDestination = Tabs, modifier = Modifier.fillMaxSize()) {
-                composable<Tabs> {
+                composable<Tabs>(
+                    popEnterTransition = {
+                        if (swipedAway && initialState.destination.hasRoute<Player>()) fadeIn(tween(SWIPED_AWAY_POP_MS)) else null
+                    },
+                ) {
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
@@ -215,8 +225,11 @@ fun AppShell(
                         onImportCookies = { nav.navigate(ImportCookies) { launchSingleTop = true } },
                     )
                 }
-                composable<Player> { backStackEntry ->
+                composable<Player>(
+                    popExitTransition = { if (swipedAway) fadeOut(tween(SWIPED_AWAY_POP_MS)) else null },
+                ) { backStackEntry ->
                     val route = backStackEntry.toRoute<Player>()
+                    LaunchedEffect(backStackEntry) { swipedAway = false }
                     // Minimize only when popping lands on a tab screen, where the mini player shows (Ruling R9).
                     val minimizable = remember(backStackEntry) {
                         canMinimize(previousRouteIsTab = nav.previousBackStackEntry?.destination.isTabs())
@@ -227,6 +240,10 @@ fun AppShell(
                         fromHidden = route.fromHidden,
                         canMinimize = minimizable,
                         onClose = { nav.popBackStack() },
+                        onSwipedAway = {
+                            swipedAway = true
+                            nav.popBackStack()
+                        },
                         onOpenNowPlaying = {
                             nav.navigate(NowPlaying) {
                                 popUpTo<Player> { inclusive = true }
@@ -311,6 +328,9 @@ private fun PagerTabBar(pager: PagerState, onSelect: (Tab) -> Unit) {
     val selected by remember(pager) { derivedStateOf { tabAt(pager.targetPage) } }
     UTabBar(selected = selected, onSelect = onSelect)
 }
+
+/** The pop after a swipe threw the video screen away (the default is 700 ms). */
+private const val SWIPED_AWAY_POP_MS = 200
 
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
 private fun NavDestination?.isTabs(): Boolean = this?.hasRoute<Tabs>() == true

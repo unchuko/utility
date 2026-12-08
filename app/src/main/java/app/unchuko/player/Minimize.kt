@@ -1,6 +1,9 @@
 package app.unchuko.player
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -55,19 +58,47 @@ fun swipeGesture(dragPx: Float, heightPx: Float, velocityPxPerSec: Float, densit
     }
 }
 
+/** Where a swipe that minimized throws the screen ([targetPx], down > 0) and the speed it starts at. */
+data class SwipeThrow(val targetPx: Float, val initialVelocityPxPerSec: Float)
+
+/**
+ * A released downward swipe that minimizes keeps going: off the bottom of the [heightPx] tall screen, starting at
+ * the finger's speed (a slow release, or one easing back up, starts from rest rather than going up first).
+ */
+fun swipeThrow(heightPx: Float, velocityPxPerSec: Float): SwipeThrow =
+    SwipeThrow(targetPx = heightPx, initialVelocityPxPerSec = velocityPxPerSec.coerceAtLeast(0f))
+
+/**
+ * The throw: a slightly underdamped spring that stops as it reaches the bottom (the upper bound), so it takes about
+ * 150–190 ms from anywhere on screen and a flick keeps its speed instead of stalling.
+ */
+private val SwipeThrowSpec = spring<Float>(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow)
+
+/** Runs [t] on this offset; returns once the screen is off the bottom. */
+suspend fun Animatable<Float, AnimationVector1D>.throwOff(t: SwipeThrow) {
+    if (value >= t.targetPx) return
+    updateBounds(upperBound = t.targetPx)
+    try {
+        animateTo(t.targetPx, SwipeThrowSpec, t.initialVelocityPxPerSec)
+    } finally {
+        updateBounds(lowerBound = null, upperBound = null)
+    }
+}
+
 /**
  * Vertical swipes anywhere on this element. Watches in the Initial pass and only claims the gesture (consuming it,
  * so taps, the scrubber and buttons below cancel) once it is past touch slop, more vertical than horizontal, and
  * [canClaim] allows that direction for the down position. Until then children get every event. [offset] follows the
  * finger (fully downward, damped upward); on release [onRelease] gets (signed drag, velocity, height) and returns
- * true if the screen is leaving (minimized: it leaves as is); otherwise [offset] animates back to 0.
+ * how to leave if the release made the screen leave (minimized), or null, and [offset] animates back to 0. A
+ * downward leave first throws [offset] off the bottom ([swipeThrow]), then runs the returned action.
  */
 fun Modifier.verticalSwipes(
     enabled: Boolean,
-    offset: Animatable<Float, *>,
+    offset: Animatable<Float, AnimationVector1D>,
     scope: CoroutineScope,
     canClaim: (down: Offset, downward: Boolean) -> Boolean,
-    onRelease: (dragPx: Float, velocityPxPerSec: Float, heightPx: Float) -> Boolean,
+    onRelease: (dragPx: Float, velocityPxPerSec: Float, heightPx: Float) -> (() -> Unit)?,
 ): Modifier = if (!enabled) this else pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -100,8 +131,17 @@ fun Modifier.verticalSwipes(
         }
         if (downward == null) return@awaitEachGesture
         val velocity = if (released) tracker.calculateVelocity().y else 0f
-        val left = released && onRelease(drag, velocity, size.height.toFloat())
-        if (!left) scope.launch { offset.animateTo(0f) }
+        val height = size.height.toFloat()
+        val leave = if (released) onRelease(drag, velocity, height) else null
+        scope.launch {
+            if (leave == null) {
+                offset.animateTo(0f)
+            } else {
+                // One continuous throw: the hand-off (nav pop, mini player) waits until the screen is off the bottom.
+                if (drag > 0f) offset.throwOff(swipeThrow(height, velocity))
+                leave()
+            }
+        }
     }
 }
 

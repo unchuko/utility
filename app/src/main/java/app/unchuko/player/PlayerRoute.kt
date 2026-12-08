@@ -59,6 +59,8 @@ fun PlayerRoute(
     onOpenNowPlaying: () -> Unit,
     fromHidden: Boolean = false,
     canMinimize: Boolean = false,
+    /** Leaves after a swipe down threw the video screen off the bottom (minimized). */
+    onSwipedAway: () -> Unit = onClose,
 ) {
     val context = LocalContext.current
     val library: LibraryDao = koinInject()
@@ -133,6 +135,7 @@ fun PlayerRoute(
                 onClose = onClose,
                 canMinimize = canMinimize,
                 onOpenWith = if (shown.contentUri.startsWith("content://")) ({ openWith(context, shown) }) else null,
+                onSwipedAway = onSwipedAway,
             )
         }
     }

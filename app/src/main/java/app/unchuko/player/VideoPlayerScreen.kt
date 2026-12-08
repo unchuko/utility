@@ -91,6 +91,8 @@ fun VideoPlayerScreen(
     canMinimize: Boolean,
     /** "Open with…" another app; null when the file can't be shared out. */
     onOpenWith: (() -> Unit)? = null,
+    /** Leaves after a swipe down threw the screen off the bottom (the nav pop can be quick: nothing left to see). */
+    onSwipedAway: () -> Unit = onClose,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() as? ComponentActivity }
@@ -138,13 +140,14 @@ fun VideoPlayerScreen(
     val onCloseNow by rememberUpdatedState(onClose)
     val onAudioOnlyNow by rememberUpdatedState(onAudioOnly)
     // Stable: reads the latest state, context and callbacks, so remembered gesture/lifecycle lambdas can call it.
-    val dispatch: (PlayerEvent) -> PlayerScreenState = remember(controller, autoPip, owner) {
-        { event ->
+    // A Minimize / Close effect goes to [leave] (the swipe defers it until its throw ends); the rest run at once.
+    val dispatchLeaving: (PlayerEvent, (PlayerEffect) -> Unit) -> PlayerScreenState = remember(controller, autoPip, owner) {
+        { event, leave ->
             val t = reduce(screenState, event, ctxState.value)
             screenState = t.state
             t.effects.forEach { effect ->
                 when (effect) {
-                    PlayerEffect.Minimize, PlayerEffect.Close -> onCloseNow()
+                    PlayerEffect.Minimize, PlayerEffect.Close -> leave(effect)
                     PlayerEffect.HandOffToAudio -> onAudioOnlyNow()
                     PlayerEffect.Pause -> controller.pause()
                     is PlayerEffect.AutoPipEligible -> autoPip.update(effect.eligible, autoPip.aspect, owner)
@@ -153,6 +156,11 @@ fun VideoPlayerScreen(
             t.state
         }
     }
+    val dispatch: (PlayerEvent) -> PlayerScreenState = remember(dispatchLeaving) {
+        { event -> dispatchLeaving(event) { onCloseNow() } }
+    }
+    val dispatchLeavingNow by rememberUpdatedState(dispatchLeaving)
+    val onSwipedAwayNow by rememberUpdatedState(onSwipedAway)
     // Remembered gesture lambdas and long-lived listeners always call the current dispatch.
     val dispatchNow by rememberUpdatedState(dispatch)
     val pipEligible = autoPipEligible(screenState, baseCtx)
@@ -285,11 +293,16 @@ fun VideoPlayerScreen(
                     SwipeGesture.None -> null
                 }
                 if (event == null) {
-                    false
+                    null
                 } else {
-                    // Keep the offset only if this release started the exit; otherwise spring back.
+                    // Leave only if this release started the exit (after the throw); otherwise spring back.
+                    // The state is Leaving from now on, so gestures, ⌄, Back and auto-PiP are off during the throw.
+                    var leave: (() -> Unit)? = null
                     val before = screenState.mode
-                    before !is PlayerMode.Leaving && dispatchNow(event).mode is PlayerMode.Leaving
+                    val after = dispatchLeavingNow(event) { effect ->
+                        leave = if (effect == PlayerEffect.Minimize) ({ onSwipedAwayNow() }) else ({ onCloseNow() })
+                    }
+                    if (before !is PlayerMode.Leaving && after.mode is PlayerMode.Leaving) leave ?: {} else null
                 }
             }
         }
