@@ -34,6 +34,8 @@ class SettingsStore internal constructor(
     private val KEY_DOWNLOAD_ADVANCED = booleanPreferencesKey("download_advanced")
     private val KEY_DOWNLOAD_SUBTITLE_LANG = stringPreferencesKey("download_subtitle_lang")
     private val KEY_DOWNLOAD_ONBOARDED = booleanPreferencesKey("download_onboarded")
+    private val KEY_ONBOARDING_TIPS_DONE = booleanPreferencesKey("onboarding_tips_done")
+    private val KEY_ONBOARDING_STEP = stringPreferencesKey("onboarding_step")
     /**
      * One-time reset of While charging: 1.1.0 force-disabled it, so an old stored `true` must not silently come
      * back. Until this flag is written, the stored value reads as off; the first downloads-settings write sets
@@ -90,7 +92,9 @@ class SettingsStore internal constructor(
             whileChargingOnly = readWhileCharging(prefs),
             advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
             defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
-            onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
+            onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false,
+            tipsDone = prefs[KEY_ONBOARDING_TIPS_DONE] ?: false,
+            onboardingStep = prefs[KEY_ONBOARDING_STEP] ?: DownloadSettings.STEP_WELCOME,
         )
     }
 
@@ -137,7 +141,9 @@ class SettingsStore internal constructor(
                 whileChargingOnly = readWhileCharging(prefs),
                 advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
                 defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
-                onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
+                onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false,
+                tipsDone = prefs[KEY_ONBOARDING_TIPS_DONE] ?: false,
+                onboardingStep = prefs[KEY_ONBOARDING_STEP] ?: DownloadSettings.STEP_WELCOME,
             )
             val updated = transform(current)
             prefs[KEY_DOWNLOAD_WIFI_ONLY] = updated.wifiOnly
@@ -150,6 +156,8 @@ class SettingsStore internal constructor(
                 prefs.remove(KEY_DOWNLOAD_SUBTITLE_LANG)
             }
             prefs[KEY_DOWNLOAD_ONBOARDED] = updated.onboarded
+            prefs[KEY_ONBOARDING_TIPS_DONE] = updated.tipsDone
+            prefs[KEY_ONBOARDING_STEP] = updated.onboardingStep
         }
     }
 
