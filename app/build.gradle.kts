@@ -114,6 +114,16 @@ android {
     }
 }
 
+composeCompiler {
+    // core:data has no Compose compiler: mark its immutable entities stable (see the file).
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+    // -PcomposeReports=true writes stability reports to build/compose.
+    if (providers.gradleProperty("composeReports").orNull == "true") {
+        reportsDestination = layout.buildDirectory.dir("compose")
+        metricsDestination = layout.buildDirectory.dir("compose")
+    }
+}
+
 dependencies {
     implementation(project(":core:design"))
     implementation(project(":core:data"))
