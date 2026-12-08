@@ -1,7 +1,6 @@
 package app.unchuko.player
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -52,6 +51,7 @@ import app.unchuko.data.entities.LibraryItem
 import app.unchuko.design.Radius
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.motion.UMotion
 import app.unchuko.ui.formatDuration
 
 // Controls, scrubber, seek hints and the info panel of the video screen ([VideoPlayerScreen]).
@@ -199,7 +199,7 @@ internal fun SeekHints(hint: Int) {
     Row(Modifier.fillMaxSize()) {
         listOf(-1 to "−10 s", 1 to "+10 s").forEach { (direction, label) ->
             Box(Modifier.weight(1f).fillMaxSize(), contentAlignment = Alignment.Center) {
-                Fade(visible = hint == direction, durationMs = 250) {
+                Fade(visible = hint == direction) {
                     Text(
                         label,
                         style = UnchukoTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
@@ -290,13 +290,16 @@ private fun RowScope.ActionTile(
 /** "m:ss" / "h:mm:ss". */
 private fun formatTime(ms: Long): String = formatDuration((ms.coerceAtLeast(0) / 1000).toInt())
 
-/** Fade in/out without a layout scope (AnimatedVisibility's Row/Column overloads would otherwise be picked). */
+/**
+ * Fade in quickly, out more gently (on-screen overlays: controls, seek hints), without a layout scope
+ * (AnimatedVisibility's Row/Column overloads would otherwise be picked).
+ */
 @Composable
-internal fun Fade(visible: Boolean, durationMs: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun Fade(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(durationMs)),
-        exit = fadeOut(tween(durationMs)),
+        enter = fadeIn(UMotion.standardTween(UMotion.ShortMillis)),
+        exit = fadeOut(UMotion.standardTween(UMotion.MediumMillis)),
     ) { content() }
 }

@@ -1,5 +1,6 @@
 package app.unchuko.design.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.motion.UMotion
 
 @Composable
 fun UToggle(
@@ -24,7 +26,11 @@ fun UToggle(
     modifier: Modifier = Modifier
 ) {
     val colors = UnchukoTheme.colors
-    val trackColor = if (checked) colors.success else colors.fill
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.success else colors.fill,
+        animationSpec = UMotion.standardTween(UMotion.ShortMillis),
+        label = "track",
+    )
     val knobOffset by animateDpAsState(targetValue = if (checked) 20.dp else 2.dp, label = "knob")
 
     Box(
