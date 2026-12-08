@@ -112,6 +112,10 @@ class PlayerController(
     private var awaitingPlayback = false
     /** The SurfaceView the player currently renders into, so a stale detach can't clear a newer one. */
     private var videoSurface: SurfaceView? = null
+    /** What a touch-and-hold changed, to put back on release; null when not holding. */
+    private var boost: SpeedBoost? = null
+
+    private data class SpeedBoost(val previousSpeed: Float, val pauseAfter: Boolean)
 
     /**
      * Plays [item] (first of [queue], gapless playlist) through Media3. [startMs] overrides the resume
@@ -244,6 +248,24 @@ class PlayerController(
         val speed = nextSpeed(c.playbackParameters.speed)
         c.setPlaybackSpeed(speed)
         _video.update { it.copy(speed = speed) }
+    }
+
+    /**
+     * Touch-and-hold: plays at [speed] until [endSpeedBoost], which puts back the speed set before (whatever it
+     * was) and, if playback was paused, pauses again. A second start while boosted is ignored.
+     */
+    fun startSpeedBoost(speed: Float = HOLD_SPEED) = withController { c ->
+        if (boost != null) return@withController
+        boost = SpeedBoost(previousSpeed = c.playbackParameters.speed, pauseAfter = !c.playWhenReady)
+        c.setPlaybackSpeed(speed)
+        if (!c.playWhenReady) c.play()
+    }
+
+    fun endSpeedBoost() = withController { c ->
+        val b = boost ?: return@withController
+        boost = null
+        c.setPlaybackSpeed(b.previousSpeed)
+        if (b.pauseAfter) c.pause()
     }
 
     /** Off → each subtitle language in turn → off. */

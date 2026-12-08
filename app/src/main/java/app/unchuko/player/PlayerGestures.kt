@@ -22,6 +22,8 @@ enum class VideoZoom { Fit, Fill }
 const val PINCH_FILL_SCALE = 1.12f
 /** ...and one closing them this much goes back to [VideoZoom.Fit]. In between, the zoom stays as it is. */
 const val PINCH_FIT_SCALE = 0.88f
+/** Touch-and-hold on a side third of the picture plays at this speed while held. */
+const val HOLD_SPEED = 2f
 
 /** Snap, never a free scale: past a threshold the zoom flips, otherwise it stays [current]. */
 fun zoomAfterPinch(current: VideoZoom, scale: Float): VideoZoom = when {
@@ -32,6 +34,16 @@ fun zoomAfterPinch(current: VideoZoom, scale: Float): VideoZoom = when {
 
 /** The brief label after a zoom change. */
 fun zoomLabel(zoom: VideoZoom): String = if (zoom == VideoZoom.Fill) "Zoomed to fill" else "Original"
+
+/** Which physical third of the picture a touch is in (screen sides, the same in RTL). */
+enum class HoldZone { Left, Middle, Right }
+
+fun holdZone(x: Float, width: Int): HoldZone = when {
+    width <= 0 -> HoldZone.Middle
+    x < width / 3f -> HoldZone.Left
+    x > width * 2f / 3f -> HoldZone.Right
+    else -> HoldZone.Middle
+}
 
 /** The picture's size in a [maxWidth] x [maxHeight] stage: inside it ([VideoZoom.Fit]) or covering it ([VideoZoom.Fill]). */
 fun videoFrameSize(maxWidth: Int, maxHeight: Int, aspect: Float, zoom: VideoZoom): IntSize {
@@ -70,20 +82,41 @@ private sealed interface PressEnd {
 
 /**
  * The picture's gestures in one detector, so they never fight:
- * - tap → [onTap], two taps → [onDoubleTap] (as `detectTapGestures` did: cancelled once a parent claims the
+ * - tap → [onTap], two taps → [onDoubleTap] (both as `detectTapGestures` did: cancelled once a parent claims the
  *   pointer, e.g. a vertical swipe);
- * - a second finger, while [pinchEnabled] → a pinch: everything is consumed until all fingers
- *   lift, [onPinch] gets the finger spread relative to its start on every move. No tap or seek.
+ * - touch-and-hold (still, single finger) → [onHoldStart] with its [HoldZone]; returning true takes the hold
+ *   (consumed until the finger lifts, leaves the picture or the gesture is cancelled, then [onHoldEnd], always
+ *   once), false leaves it a plain press that still taps on release, as before;
+ * - a second finger before the hold, while [pinchEnabled] → a pinch: everything is consumed until all fingers
+ *   lift, [onPinch] gets the finger spread relative to its start on every move. No tap, seek or hold.
  */
 suspend fun PointerInputScope.detectStageGestures(
     onTap: (Offset) -> Unit,
     onDoubleTap: (Offset) -> Unit,
+    onHoldStart: (HoldZone) -> Boolean,
+    onHoldEnd: () -> Unit,
     pinchEnabled: () -> Boolean,
     onPinch: (scale: Float) -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown()
     val pinch = pinchEnabled()
-    when (val end = awaitPressEnd(down.id, pinch)) {
+    var moved = false
+    var end = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        awaitPressEnd(down.id, down.position, pinch) { moved = true }
+    }
+    if (end == null) {
+        // Held still past the long-press timeout.
+        if (!moved && onHoldStart(holdZone(down.position.x, size.width))) {
+            try {
+                holdUntilLifted(down.id)
+            } finally {
+                onHoldEnd()
+            }
+            return@awaitEachGesture
+        }
+        end = awaitPressEnd(down.id, down.position, pinch) { moved = true }
+    }
+    when (end) {
         PressEnd.Cancelled -> Unit
         is PressEnd.Pinch -> pinchUntilLifted(end.distance, onPinch)
         is PressEnd.Up -> {
@@ -92,8 +125,8 @@ suspend fun PointerInputScope.detectStageGestures(
             if (second == null) {
                 onTap(end.change.position)
             } else {
-                // The second press of a double tap never pinches (as before).
-                when (val secondEnd = awaitPressEnd(second.id, pinch = false)) {
+                // The second press of a double tap never holds or pinches (as before).
+                when (val secondEnd = awaitPressEnd(second.id, second.position, pinch = false) {}) {
                     is PressEnd.Up -> {
                         secondEnd.change.consume()
                         onDoubleTap(secondEnd.change.position)
@@ -108,7 +141,9 @@ suspend fun PointerInputScope.detectStageGestures(
 /** Waits for [id] to lift ([PressEnd.Up]), be claimed / leave the picture ([PressEnd.Cancelled]) or, if [pinch], a second finger. */
 private suspend fun AwaitPointerEventScope.awaitPressEnd(
     id: PointerId,
+    start: Offset,
     pinch: Boolean,
+    onMoved: () -> Unit,
 ): PressEnd {
     while (true) {
         val event = awaitPointerEvent()
@@ -121,6 +156,17 @@ private suspend fun AwaitPointerEventScope.awaitPressEnd(
         val change = event.changes.firstOrNull { it.id == id } ?: return PressEnd.Cancelled
         if (change.isOutOfBounds(size, extendedTouchPadding)) return PressEnd.Cancelled
         if (!change.pressed) return PressEnd.Up(change)
+        if ((change.position - start).getDistance() > viewConfiguration.touchSlop) onMoved()
+    }
+}
+
+/** A taken hold: consumes everything until [id] lifts or leaves the picture (or the gesture is cancelled). */
+private suspend fun AwaitPointerEventScope.holdUntilLifted(id: PointerId) {
+    while (true) {
+        val event = awaitPointerEvent()
+        val change = event.changes.firstOrNull { it.id == id } ?: return
+        event.changes.forEach { it.consume() }
+        if (!change.pressed || change.isOutOfBounds(size, extendedTouchPadding)) return
     }
 }
 

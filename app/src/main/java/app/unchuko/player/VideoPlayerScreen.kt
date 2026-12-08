@@ -221,6 +221,8 @@ fun VideoPlayerScreen(
             zoomLabelShown = false
         }
     }
+    // Touch-and-hold on a side: 2x while held (PlayerController puts the previous speed back).
+    var boosting by remember { mutableStateOf(false) }
     val reducedMotion = LocalReducedMotion.current
 
     // Back: leaves fullscreen (⛶ or rotated) when not in PiP; otherwise minimizes when it can, else closes.
@@ -301,7 +303,8 @@ fun VideoPlayerScreen(
             { down: Offset, downward: Boolean ->
                 val state = screenState
                 val c = ctxState.value
-                if (!swipeClaimable(state, c, downward)) {
+                // A hold for 2x keeps the finger: drifting while held never turns into a swipe.
+                if (boosting || !swipeClaimable(state, c, downward)) {
                     false
                 } else if (fullscreenUi(state, c)) {
                     // Edges are left to the transient system bars.
@@ -397,8 +400,8 @@ fun VideoPlayerScreen(
                 }
                 if (!inPip) {
                     // Gestures sit above the picture and below the controls' buttons.
-                    // One detector for tap / double tap / pinch (PlayerGestures.kt), so they never fight; the
-                    // swipes above it (verticalSwipes) leave two-finger touches alone.
+                    // One detector for tap / double tap / hold / pinch (PlayerGestures.kt), so they never fight; the
+                    // swipes above it (verticalSwipes) leave two-finger touches and holds alone.
                     val zoomableNow by rememberUpdatedState(zoomable)
                     Box(
                         Modifier.matchParentSize()
@@ -427,6 +430,20 @@ fun VideoPlayerScreen(
                                         hint = direction
                                         hintKey++
                                         interacted()
+                                    },
+                                    // Left / right third (physical sides, also in RTL); the middle holds as before.
+                                    onHoldStart = { zone ->
+                                        if (zone == HoldZone.Middle || video.ended || nowPlaying?.item?.id != item.id) {
+                                            false
+                                        } else {
+                                            boosting = true
+                                            controller.startSpeedBoost()
+                                            true
+                                        }
+                                    },
+                                    onHoldEnd = {
+                                        boosting = false
+                                        controller.endSpeedBoost()
                                     },
                                     pinchEnabled = { zoomableNow },
                                     onPinch = { scale -> zoomTo(zoomAfterPinch(zoom, scale)) },
@@ -460,6 +477,7 @@ fun VideoPlayerScreen(
                         )
                     }
                     SeekHints(hint)
+                    SpeedBoostPill(visible = boosting, reduced = reducedMotion)
                     ZoomLabel(visible = zoomLabelShown, text = zoomLabel(zoom), reduced = reducedMotion)
                 }
                 if (video.isBuffering) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(40.dp))

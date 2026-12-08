@@ -17,6 +17,14 @@ class PlayerGesturesTest {
     }
 
     @Test
+    fun holdZonesAreThePhysicalThirds() {
+        assertEquals(HoldZone.Left, holdZone(10f, 300))
+        assertEquals(HoldZone.Middle, holdZone(150f, 300))
+        assertEquals(HoldZone.Right, holdZone(290f, 300))
+        assertEquals(HoldZone.Middle, holdZone(10f, 0))
+    }
+
+    @Test
     fun fitLetterboxesAndFillCovers() {
         // A 2:1 picture on a 1000 x 1000 stage.
         assertEquals(IntSize(1000, 500), videoFrameSize(1000, 1000, 2f, VideoZoom.Fit))

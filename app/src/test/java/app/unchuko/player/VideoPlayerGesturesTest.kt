@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.width
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.VideoSize
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.design.UnchukoTheme
@@ -48,7 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Pinch to zoom on the video screen, through the real controller and a fake player. */
+/** Pinch to zoom and hold for 2x on the video screen, through the real controller and a fake player. */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], application = Application::class)
@@ -127,6 +129,14 @@ class VideoPlayerGesturesTest {
         )
     }
 
+    private fun SemanticsNodeInteraction.holdAt(xFraction: Float, heldMs: Long, whileHeld: () -> Unit = {}) {
+        performTouchInput { down(Offset(width * xFraction, height * 0.3f)) }
+        compose.mainClock.advanceTimeBy(heldMs)
+        whileHeld()
+        performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(800)
+    }
+
     // --- Pinch to zoom ---
 
     @Test
@@ -202,7 +212,65 @@ class VideoPlayerGesturesTest {
         assertEquals(listOf("Fit to screen"), after.map { it.label })
     }
 
-    // --- Unchanged gestures ---
+    // --- Hold for 2x ---
+
+    @Test
+    fun holdingTheRightSidePlaysAt2xAndReleaseRestoresTheSpeed() {
+        enterFullscreen()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.9f, heldMs = 1_000) {
+            assertEquals(2f, fake.params.speed)
+            compose.onNodeWithText("2x ▸▸").assertExists()
+        }
+        assertEquals(1f, fake.params.speed)
+        compose.onAllNodesWithText("2x ▸▸").assertCountEquals(0)
+    }
+
+    @Test
+    fun holdingTheLeftSideRestoresAPreviousCustomSpeed() {
+        fake.update { params = PlaybackParameters(1.5f) }
+        enterFullscreen()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.1f, heldMs = 1_000) { assertEquals(2f, fake.params.speed) }
+        assertEquals(1.5f, fake.params.speed)
+        assertTrue(fake.fPlayWhenReady, "still playing")
+    }
+
+    @Test
+    fun holdingWhilePausedPlaysThenPausesOnRelease() {
+        controller.pause()
+        idle()
+        enterFullscreen()
+        assertFalse(fake.fPlayWhenReady)
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.9f, heldMs = 1_000) {
+            assertTrue(fake.fPlayWhenReady, "plays while held")
+            assertEquals(2f, fake.params.speed)
+        }
+        assertFalse(fake.fPlayWhenReady, "paused again")
+        assertEquals(1f, fake.params.speed)
+    }
+
+    @Test
+    fun holdingTheMiddleDoesNothingNew() {
+        enterFullscreen()
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.5f, heldMs = 1_000) {
+            assertEquals(1f, fake.params.speed)
+            compose.onAllNodesWithText("2x ▸▸").assertCountEquals(0)
+        }
+        assertEquals(1f, fake.params.speed)
+    }
+
+    @Test
+    fun aHoldNeitherTogglesTheControlsNorSeeks() {
+        enterFullscreen()
+        val before = fake.positionMs
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().holdAt(0.9f, heldMs = 1_000)
+        compose.onNodeWithContentDescription("Minimize").assertExists()
+        assertEquals(before, fake.positionMs)
+    }
 
     @Test
     fun aDoubleTapOnTheRightStillSeeksForward() {

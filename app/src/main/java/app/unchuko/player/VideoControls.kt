@@ -213,6 +213,17 @@ internal fun SeekHints(hint: Int) {
     }
 }
 
+/** "2x ▸▸" near the top centre while a touch-and-hold plays fast. */
+@Composable
+internal fun SpeedBoostPill(visible: Boolean, reduced: Boolean) {
+    Box(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        OverlayFade(visible, reduced) { OverlayPill("2x ▸▸") }
+    }
+}
+
 /** "Zoomed to fill" / "Original", centred, briefly after a pinch. */
 @Composable
 internal fun ZoomLabel(visible: Boolean, text: String, reduced: Boolean) {
