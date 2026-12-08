@@ -44,6 +44,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import app.unchuko.data.settings.ThemeSettings
 import app.unchuko.design.Accent
 import app.unchuko.design.AccentPreset
@@ -71,6 +74,7 @@ private val MODE_LABELS = listOf(
 @Composable
 fun AppearanceScreen(onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel()) {
     val theme by vm.state.collectAsStateWithLifecycle()
+    val iconNotice by vm.iconNotice.collectAsStateWithLifecycle()
     var customPicker by remember { mutableStateOf(false) }
     var iconPicker by remember { mutableStateOf(false) }
 
@@ -100,6 +104,10 @@ fun AppearanceScreen(onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel
             USeparator()
             UListRow("App icon", value = AppIcon.fromKey(theme.appIcon).label, icon = UIcons.Palette,
                 tileColor = Color(0xFF5856D6), onClick = { iconPicker = true })
+            iconNotice?.let { notice ->
+                USeparator()
+                IconNotice(notice, onDismiss = vm::dismissIconNotice)
+            }
         }
     }
 
@@ -108,6 +116,20 @@ fun AppearanceScreen(onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel
         iconPicker = false
         vm.selectIcon(it)
     }, onDismiss = { iconPicker = false })
+}
+
+/** The icon switch waits until the app is left; announced politely by TalkBack. */
+@Composable
+private fun IconNotice(text: String, onDismiss: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text, style = UnchukoTheme.type.footnote, color = UnchukoTheme.colors.label2, modifier = Modifier.weight(1f))
+        UButton("OK", onClick = onDismiss, style = UButtonStyle.Plain)
+    }
 }
 
 /** Rendered with the current theme, so it always shows the live selection. */

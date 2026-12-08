@@ -58,6 +58,8 @@ class PackageManagerIconSwitcher(private val context: Context) : AppIconSwitcher
     }
 }
 
+const val ICON_NOTICE_MESSAGE = "Your new icon will appear on your home screen after you leave the app."
+
 const val INVALID_HEX_MESSAGE = "Enter a color like #FF6B5B"
 
 private val HEX = Regex("#[0-9A-Fa-f]{6}")
@@ -110,12 +112,15 @@ fun Accent.displayName(): String = when (this) {
 class AppearanceViewModel(
     theme: Flow<ThemeSettings>,
     private val update: suspend ((ThemeSettings) -> ThemeSettings) -> Unit,
-    private val icons: AppIconSwitcher,
 ) : ViewModel() {
     val state: StateFlow<ThemeSettings> = theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettings())
 
     private val _hexError = MutableStateFlow<String?>(null)
     val hexError: StateFlow<String?> = _hexError.asStateFlow()
+
+    private val _iconNotice = MutableStateFlow<String?>(null)
+    /** [ICON_NOTICE_MESSAGE] after a new icon is picked, until [dismissIconNotice]. */
+    val iconNotice: StateFlow<String?> = _iconNotice.asStateFlow()
 
     private fun edit(transform: (ThemeSettings) -> ThemeSettings) {
         viewModelScope.launch { update(transform) }
@@ -145,10 +150,17 @@ class AppearanceViewModel(
 
     fun setHighContrast(on: Boolean) = edit { it.copy(highContrast = on) }
 
-    /** Re-picking the current icon does nothing (re-running the switch can make a launcher drop its shortcut). */
+    /**
+     * Only saves the icon: IconApplier switches the launcher alias after the app is left (switching in the
+     * foreground makes some launchers close the app). Re-picking the current icon does nothing.
+     */
     fun selectIcon(icon: AppIcon) {
         if (AppIcon.fromKey(state.value.appIcon) == icon) return
-        icons.apply(icon)
         edit { it.copy(appIcon = icon.key) }
+        _iconNotice.value = ICON_NOTICE_MESSAGE
+    }
+
+    fun dismissIconNotice() {
+        _iconNotice.value = null
     }
 }

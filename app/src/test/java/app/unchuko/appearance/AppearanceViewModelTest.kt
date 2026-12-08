@@ -28,13 +28,11 @@ class AppearanceViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private val store = MutableStateFlow(ThemeSettings())
-    private val appliedIcons = mutableListOf<AppIcon>()
     // Lazy: viewModelScope binds Dispatchers.Main on creation, which must be after setMain.
     private val vm by lazy {
         AppearanceViewModel(
             theme = store,
             update = { transform -> store.value = transform(store.value) },
-            icons = AppIconSwitcher { appliedIcons += it },
         )
     }
 
@@ -84,18 +82,22 @@ class AppearanceViewModelTest {
     }
 
     @Test
-    fun selectingIconSwitchesAliasAndStoresIt() = runTest(dispatcher) {
-        vm.selectIcon(AppIcon.Sunset)
-        assertEquals(listOf(AppIcon.Sunset), appliedIcons)
-        assertEquals("sunset", store.value.appIcon)
+    fun selectIconSavesWithoutSwitching() = runTest(dispatcher) {
+        // The view model has no switcher at all: the alias only changes in IconApplier, after the app is left.
+        assertNull(vm.iconNotice.value)
+        vm.selectIcon(AppIcon.Mono)
+        assertEquals("mono", store.value.appIcon)
+        assertEquals("Your new icon will appear on your home screen after you leave the app.", vm.iconNotice.value)
+        vm.dismissIconNotice()
+        assertNull(vm.iconNotice.value)
         assertEquals(AppIcon.Light, AppIcon.fromKey("unknown"))
         assertEquals(AppIcon.Light, AppIcon.fromKey("default"))
     }
 
     @Test
-    fun repickingTheCurrentIconDoesNotSwitchAgain() = runTest(dispatcher) {
-        vm.selectIcon(AppIcon.Sunset)
-        vm.selectIcon(AppIcon.Sunset)
-        assertEquals(listOf(AppIcon.Sunset), appliedIcons)
+    fun repickingTheCurrentIconIsANoop() = runTest(dispatcher) {
+        vm.selectIcon(AppIcon.Light)
+        assertEquals("light", store.value.appIcon)
+        assertNull(vm.iconNotice.value)
     }
 }

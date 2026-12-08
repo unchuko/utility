@@ -3,6 +3,11 @@ package app.unchuko
 import android.app.Application
 import android.os.Looper
 import androidx.work.Configuration
+import androidx.lifecycle.ProcessLifecycleOwner
+import app.unchuko.appearance.AppIcon
+import app.unchuko.appearance.IconApplier
+import app.unchuko.appearance.PackageManagerIconSwitcher
+import app.unchuko.appearance.enabledLauncherIcon
 import app.unchuko.di.appModule
 import app.unchuko.download.ConstraintWatcher
 import app.unchuko.download.CookieTmp
@@ -49,6 +54,13 @@ class UnchukoApp : Application(), Configuration.Provider {
             false
         }
         registerActivityLifecycleCallbacks(get<AppForeground>())
+        // A picked icon is only saved; its launcher alias is switched once the app is left (switching in the
+        // foreground closes the app on some launchers), and at this start if the process died before that.
+        IconApplier(
+            PackageManagerIconSwitcher(this),
+            enabledAlias = { enabledLauncherIcon(this) },
+            savedIcon = { AppIcon.fromKey(get<SettingsStore>().theme.first().appIcon) },
+        ).register(ProcessLifecycleOwner.get().lifecycle, appScope)
         // Everything below is resolved off the main thread (Koin resolution is thread-safe; none of these
         // constructors needs a Looper): the updater's OkHttpClient, SharedPreferences, DownloadQueue and the
         // device-conditions monitor stay off every process's cold start.
