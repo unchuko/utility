@@ -43,7 +43,7 @@ class DownloadDeps(
     val deviceNow: () -> DeviceConditions = { DeviceConditions.Satisfied },
     /** The start gate deferred a task for [UnmetRules]: arm [RulesWakeup] so a frozen/killed app retries. */
     val onDeferred: suspend (UnmetRules) -> Unit = {},
-    /** [RulesWakeupWorker]'s body ([DownloadQueue.reconcileQueued]). */
+    /** [RulesWakeupWorker] once the rules are met again ([DownloadQueue.reconcileQueued]). */
     val reconcileQueued: suspend () -> Unit = {},
 )
 
@@ -89,7 +89,7 @@ class DownloadWorkerFactory(private val deps: () -> DownloadDeps) : WorkerFactor
         workerParameters: WorkerParameters,
     ): ListenableWorker? = when (workerClassName) {
         DownloadWorker::class.java.name -> DownloadWorker(appContext, workerParameters, deps())
-        RulesWakeupWorker::class.java.name -> RulesWakeupWorker(appContext, workerParameters, deps().reconcileQueued)
+        RulesWakeupWorker::class.java.name -> RulesWakeupWorker(appContext, workerParameters, deps())
         else -> null
     }
 }

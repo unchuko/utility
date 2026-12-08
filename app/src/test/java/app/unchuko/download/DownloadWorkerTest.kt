@@ -1096,6 +1096,7 @@ class DownloadWorkerTest {
         lateinit var queue: DownloadQueue
         val wakeDeps = DownloadDeps(
             taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            settings = { settingsFlow.value }, // deviceNow: plugged in and on Wi-Fi, so the rules are met
             reconcileQueued = { queue.reconcileQueued() },
         )
         WorkManagerTestInitHelper.initializeTestWorkManager(
@@ -1131,22 +1132,92 @@ class DownloadWorkerTest {
         assertTrue(engine.downloadCalls.isEmpty()) // never yt-dlp from a wake-up
     }
 
+    /** Test WorkManager whose factory builds workers from [wakeDeps]; returns its test driver. */
+    private fun initWakeupWorkManager(wakeDeps: () -> DownloadDeps): androidx.work.testing.TestDriver {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder()
+                .setExecutor(SynchronousExecutor())
+                .setWorkerFactory(DownloadWorkerFactory(wakeDeps))
+                .build(),
+        )
+        return assertNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+    }
+
+    /** Lets [id] run now and waits for it: a CoroutineWorker runs on its own dispatcher. */
+    private fun runRulesWork(driver: androidx.work.testing.TestDriver, id: java.util.UUID) {
+        driver.setAllConstraintsMet(id)
+        driver.setInitialDelayMet(id)
+        val wm = WorkManager.getInstance(context)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!wm.getWorkInfoById(id).get()!!.state.isFinished && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(androidx.work.WorkInfo.State.SUCCEEDED, wm.getWorkInfoById(id).get()!!.state)
+    }
+
     @Test
-    fun rulesWakeupsAreCancelledOnceNoQueuedRowsRemain() = runTest {
+    fun wakeupWithNothingQueuedReturnsWithoutReArming() = runTest {
+        var reconciles = 0
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            deviceNow = { unplugged }, settings = { settingsFlow.value },
+            onDeferred = { RulesWakeup.arm(WorkManager.getInstance(context), it) },
+            reconcileQueued = { reconciles++ },
+        )
+        val driver = initWakeupWorkManager { wakeDeps }
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        addTask(TaskState.Done, createdAt = 1)
+        RulesWakeup.arm(WorkManager.getInstance(context), UnmetRules(charging = true, wifi = false))
+
+        runRulesWork(driver, rulesWork(RulesWakeup.WAKEUP).single().id)
+
+        assertEquals(0, reconciles)
+        assertTrue(rulesWork(RulesWakeup.WAKEUP).all { it.state.isFinished }) // an idle wake-up just ends
+    }
+
+    @Test
+    fun wakeupWhileStillUnpluggedReArmsOneSuccessorInsteadOfReconciling() = runTest {
+        var reconciles = 0
+        lateinit var wm: WorkManager
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            deviceNow = { unplugged }, settings = { settingsFlow.value },
+            // Several download workers deferring at the same moment while this wake-up is RUNNING.
+            onDeferred = { unmet ->
+                kotlinx.coroutines.coroutineScope {
+                    repeat(5) { launch(kotlinx.coroutines.Dispatchers.IO) { RulesWakeup.arm(wm, unmet) } }
+                }
+            },
+            reconcileQueued = { reconciles++ },
+        )
+        val driver = initWakeupWorkManager { wakeDeps }
+        wm = WorkManager.getInstance(context)
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+        val first = rulesWork(RulesWakeup.WAKEUP).single().id
+
+        runRulesWork(driver, first) // stale "charging" hint fired, but the phone is still unplugged
+
+        assertEquals(0, reconciles) // no N download jobs that would only defer again
+        val pending = rulesWork(RulesWakeup.WAKEUP).filterNot { it.state.isFinished }
+        assertEquals(1, pending.size) // RUNNING → APPEND, serialized: exactly one successor
+        assertTrue(pending.single().id != first)
+        assertTrue(pending.single().constraints.requiresCharging())
+        assertEquals(1, rulesWork(RulesWakeup.BACKSTOP).count { !it.state.isFinished })
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun rulesWakeupsAreNotCountedAsDownloads() = runTest {
         initTestWorkManager()
         val wm = WorkManager.getInstance(context)
-        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { wm }
-        val waiting = addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
         RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = true))
 
-        queue.reconcileQueued() // still a Queued row: kept
-        assertTrue(rulesWork(RulesWakeup.WAKEUP).any { !it.state.isFinished })
-        assertTrue(rulesWork(RulesWakeup.BACKSTOP).any { !it.state.isFinished })
-
-        taskDao.update(assertNotNull(taskDao.byId(waiting)).copy(state = TaskState.Done))
-        queue.reconcileQueued()
-        assertTrue(rulesWork(RulesWakeup.WAKEUP).all { it.state == androidx.work.WorkInfo.State.CANCELLED })
-        assertTrue(rulesWork(RulesWakeup.BACKSTOP).all { it.state == androidx.work.WorkInfo.State.CANCELLED })
+        // YtDlpDailyCheck.downloadsRunning looks at this tag.
+        assertTrue(wm.getWorkInfosByTag(DownloadQueue.TAG).get().isEmpty())
+        assertEquals(2, wm.getWorkInfosByTag(RulesWakeup.TAG).get().size)
     }
 
     @Test

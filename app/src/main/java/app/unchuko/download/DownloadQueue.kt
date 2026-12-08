@@ -122,11 +122,7 @@ class DownloadQueue(
      * back-on-Wi-Fi path ([ConstraintWatcher]): rows the start gate deferred have no unfinished work, so they
      * get fresh work and start promptly.
      */
-    suspend fun reconcileQueued() {
-        reapplyConstraints(restartRunning = false)
-        // Nothing left that a deferral could be waiting on: drop the rules wake-ups.
-        if (taskDao.observeAll().first().none { it.state == TaskState.Queued }) RulesWakeup.cancel(workManager())
-    }
+    suspend fun reconcileQueued() = reapplyConstraints(restartRunning = false)
 
     /** One task, e.g. after the system stopped it: re-enqueue if Queued with outdated (or no) work. */
     suspend fun reconcile(taskId: Long) = reconcile(taskId, settings.first())
