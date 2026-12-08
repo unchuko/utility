@@ -19,3 +19,10 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("ALTER TABLE download_tasks ADD COLUMN errorDetail TEXT")
     }
 }
+
+/** Adds the task's uploader/artist (nullable: tasks queued before this have none). */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE download_tasks ADD COLUMN uploader TEXT")
+    }
+}

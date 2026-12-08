@@ -45,6 +45,7 @@ class DownloadQueue(
                 // display name ("YouTube"); display names are derived via siteDisplayName() for copy only.
                 site = siteKey(request.url),
                 thumbnailUrl = info.thumbnailUrl,
+                uploader = info.uploader?.takeIf { it.isNotBlank() },
                 requestJson = Json.encodeToString(DownloadRequest.serializer(), request.copy(cookiesPath = null)),
                 state = TaskState.Queued,
                 createdAt = System.currentTimeMillis(),

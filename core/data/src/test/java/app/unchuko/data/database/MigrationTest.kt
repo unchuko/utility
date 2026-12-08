@@ -68,6 +68,45 @@ class MigrationTest {
         helper.runMigrationsAndValidate(DB, 3, true, MIGRATION_1_2, MIGRATION_2_3).close()
     }
 
+    @Test
+    fun migrate3To4AddsNullUploaderAndKeepsRows() {
+        helper.createDatabase(DB, 3).use { db ->
+            db.execSQL(
+                "INSERT INTO download_tasks (id, url, title, site, thumbnailUrl, requestJson, state, progress, " +
+                    "statusLine, errorKind, libraryItemId, createdAt, isHidden, errorDetail) " +
+                    "VALUES (8, 'https://example.com/8', 'Task 8', 'example.com', NULL, '{}', 'Queued', 0.0, " +
+                    "'', NULL, NULL, 0, 1, NULL)"
+            )
+        }
+
+        val db = helper.runMigrationsAndValidate(DB, 4, true, MIGRATION_3_4)
+
+        db.query("SELECT id, state, isHidden, uploader FROM download_tasks").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(8L, c.getLong(0))
+            assertEquals("Queued", c.getString(1))
+            assertEquals(1, c.getInt(2))
+            assertEquals(true, c.isNull(3))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate1To4RunsAllSteps() {
+        helper.createDatabase(DB, 1).use { db ->
+            db.execSQL(libraryItemSql(id = 1, hidden = 1))
+            db.execSQL(taskSql(id = 1, libraryItemId = "1"))
+        }
+        val db = helper.runMigrationsAndValidate(DB, 4, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        db.query("SELECT isHidden, errorDetail, uploader FROM download_tasks").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals(1, c.getInt(0))
+            assertEquals(true, c.isNull(1))
+            assertEquals(true, c.isNull(2))
+        }
+        db.close()
+    }
+
     private fun libraryItemSql(id: Long, hidden: Int) =
         "INSERT INTO library_items (id, sourceUrl, mediaId, title, uploader, site, kind, contentUri, " +
             "thumbnailUri, durationSec, sizeBytes, formatLabel, addedAt, isHidden, resumePositionMs) " +

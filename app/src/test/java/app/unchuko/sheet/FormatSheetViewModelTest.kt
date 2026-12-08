@@ -232,6 +232,80 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun fetchFailureStoresRedactedDetailAndClearsItOnRetry() = runTest {
+        var fail = true
+        val flaky = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo {
+                if (fail) throw EngineFailure(
+                    DownloadErrorKind.NeedsLogin,
+                    "ERROR: [instagram] xyz: login required https://cdn.example.com/v.mp4?sig=abc123&x=1",
+                )
+                return sampleInfo(url)
+            }
+        }
+        val vm = vm(eng = flaky)
+        vm.load("https://www.instagram.com/p/xyz/")
+        val detail = checkNotNull(vm.state.value.errorDetail)
+        assertEquals("Sent saved sign-in: no", detail.lines().first())
+        assertTrue("login required" in detail)
+        assertFalse("abc123" in detail)
+
+        fail = false
+        vm.retry()
+        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.errorDetail)
+    }
+
+    @Test
+    fun fetchFailureDetailSaysSavedSignInWasSent() = runTest {
+        val dir = kotlin.io.path.createTempDirectory("sheet-cookies").toFile()
+        try {
+            val vault = app.unchuko.data.vault.CookieVault(java.io.File(dir, "vault"), app.unchuko.download.TestKeyProvider())
+            vault.put("instagram.com", ".instagram.com\tTRUE\t/\tTRUE\t0\tsessionid\tsecretvalue")
+            val failing = object : MediaEngine by engine {
+                override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo =
+                    throw EngineFailure(DownloadErrorKind.NeedsLogin, "login required")
+            }
+            val vm = FormatSheetViewModel(
+                failing, presets, queue, freeSpace = { 41 * GIB },
+                cookies = CookieSource(vault, java.io.File(dir, "tmp").apply { mkdirs() }), io = dispatcher,
+            )
+            vm.load("https://www.instagram.com/p/xyz/")
+            val detail = checkNotNull(vm.state.value.errorDetail)
+            assertEquals("Sent saved sign-in: yes\nlogin required", detail)
+            assertFalse("secretvalue" in detail)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun nonEngineFetchFailureHasTypeInDetailAndUpdateRetryClearsIt() = runTest {
+        var fail = true
+        val flaky = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo {
+                if (fail) throw IllegalStateException("boom")
+                return sampleInfo(url)
+            }
+        }
+        val vm = FormatSheetViewModel(flaky, presets, queue, freeSpace = { 41 * GIB }, updateEngine = { fail = false }, io = dispatcher)
+        vm.load("https://youtu.be/abc")
+        assertEquals(DownloadErrorKind.Unknown, vm.state.value.error)
+        assertEquals("Sent saved sign-in: no\nIllegalStateException: boom", vm.state.value.errorDetail)
+
+        vm.updateAndRetry()
+        assertNull(vm.state.value.errorDetail)
+        assertNotNull(vm.state.value.info)
+    }
+
+    @Test
+    fun errorsWithoutAFetchFailureHaveNoDetail() = runTest {
+        val vm = vm()
+        vm.load("no link here")
+        assertNull(vm.state.value.errorDetail)
+    }
+
+    @Test
     fun textWithoutUrlIsUnsupported() = runTest {
         val vm = vm()
         vm.load("no link here")
@@ -252,6 +326,21 @@ class FormatSheetViewModelTest {
 
         assertEquals(5, queue.calls.size)
         queue.calls.forEach { assertEquals(Selection.Best, it.second.selection) }
+    }
+
+    @Test
+    fun playlistEntriesCarryOnlyTheirOwnUploader() = runTest {
+        val url = "https://music.youtube.com/playlist?list=OLAK1"
+        val base = playlistInfo(url, 2)
+        val info = base.copy(
+            uploader = "Playlist Owner",
+            entries = listOf(base.entries[0].copy(uploader = "Featured Artist"), base.entries[1].copy(uploader = null)),
+        )
+        engine.setInfoFor(url, info)
+        val vm = vm()
+        vm.load(url)
+        vm.confirmPlaylist()
+        assertEquals(listOf("Featured Artist", null), queue.calls.map { it.first.uploader })
     }
 
     @Test

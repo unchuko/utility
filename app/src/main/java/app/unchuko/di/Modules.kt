@@ -5,6 +5,7 @@ import app.unchuko.data.database.UnchukoDatabase
 import app.unchuko.data.database.updateItemHidden
 import app.unchuko.data.database.MIGRATION_1_2
 import app.unchuko.data.database.MIGRATION_2_3
+import app.unchuko.data.database.MIGRATION_3_4
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.data.vault.AndroidKeystoreKeyProvider
 import app.unchuko.data.vault.CookieVault
@@ -73,7 +74,7 @@ val appModule = module {
     // Data
     single {
         Room.databaseBuilder(androidContext(), UnchukoDatabase::class.java, "unchuko.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
     single { get<UnchukoDatabase>().libraryDao() }

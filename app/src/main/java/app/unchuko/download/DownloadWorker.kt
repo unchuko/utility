@@ -181,7 +181,7 @@ class DownloadWorker(
                 sourceUrl = current.url,
                 mediaId = mediaId,
                 title = current.title,
-                uploader = null,
+                uploader = current.uploader?.takeIf { it.isNotBlank() },
                 site = current.site,
                 kind = kind,
                 contentUri = contentUri,

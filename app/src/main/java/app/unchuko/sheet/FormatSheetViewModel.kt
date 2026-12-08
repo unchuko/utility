@@ -81,7 +81,7 @@ class FormatSheetViewModel(
     /** "Update & retry" for ExtractorOutdated: updates yt-dlp, then re-fetches. */
     fun updateAndRetry() {
         fetchJob?.cancel()
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, errorDetail = null) }
         fetchJob = viewModelScope.launch {
             try {
                 updateEngine()
@@ -120,12 +120,12 @@ class FormatSheetViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: EngineFailure) {
-            logFetchFailure(key, e.kind, e)
-            _state.update { it.copy(loading = false, error = e.kind) }
+            val detail = logFetchFailure(key, e.kind, e)
+            _state.update { it.copy(loading = false, error = e.kind, errorDetail = detail) }
             return
         } catch (e: Exception) {
-            logFetchFailure(key, DownloadErrorKind.Unknown, e)
-            _state.update { it.copy(loading = false, error = DownloadErrorKind.Unknown) }
+            val detail = logFetchFailure(key, DownloadErrorKind.Unknown, e)
+            _state.update { it.copy(loading = false, error = DownloadErrorKind.Unknown, errorDetail = detail) }
             return
         }
         if (info.isPlaylist && info.entries.isEmpty()) {
@@ -260,8 +260,9 @@ class FormatSheetViewModel(
         try {
             val cap = if (selection == Selection.Best) withContext(io) { runCatching { videoCap() }.getOrNull() } else null
             return chosen.map { entry ->
+                // Entry's own uploader only: on user-made playlists the playlist uploader is its owner (maybe the user).
                 val entryInfo = MediaInfo(
-                    url = entry.url, id = entry.id, title = entry.title, uploader = entry.uploader ?: info.uploader,
+                    url = entry.url, id = entry.id, title = entry.title, uploader = entry.uploader,
                     site = info.site, durationSec = entry.durationSec, thumbnailUrl = entry.thumbnailUrl,
                     videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
                 )
@@ -277,18 +278,23 @@ class FormatSheetViewModel(
         }
     }
 
-    /** Queueing threw (e.g. database or WorkManager failure): show the error sheet, keep the sheet open. */
-    /** Whether the last fetch sent saved sign-in cookies (logged on failure only, never the cookies). */
+    /** Whether the last fetch sent saved sign-in cookies (logged and shown on failure only, never the cookies). */
     @Volatile private var usedCookies = false
 
-    /** A fetch failure in logcat: site, kind, whether cookies were sent, and the redacted yt-dlp error. */
-    private fun logFetchFailure(site: String, kind: DownloadErrorKind, e: Throwable) {
+    /**
+     * A fetch failure in logcat (site, kind, whether cookies were sent, the redacted yt-dlp error). Returns the
+     * error sheet's "Technical details" text: the sign-in line, then the same redacted text.
+     */
+    private fun logFetchFailure(site: String, kind: DownloadErrorKind, e: Throwable): String {
+        val redacted = ErrorDetail.of(e)
         runCatching {
-            android.util.Log.w("Unchuko/Fetch", "site=$site kind=$kind cookies=$usedCookies: ${ErrorDetail.of(e)}")
+            android.util.Log.w("Unchuko/Fetch", "site=$site kind=$kind cookies=$usedCookies: $redacted")
         }
+        return fetchDetail(usedCookies, redacted)
     }
 
-    private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown, errorBody = null) }
+    /** Queueing threw (e.g. database or WorkManager failure): show the error sheet, keep the sheet open. */
+    private fun enqueueFailed() = _state.update { it.copy(error = DownloadErrorKind.Unknown, errorBody = null, errorDetail = null) }
 
     // --- Derivations ---
 
@@ -318,6 +324,10 @@ class FormatSheetViewModel(
 
     companion object {
         const val MP3_KBPS = 320
+
+        /** "Technical details" for a failed fetch: was the saved sign-in sent, then the redacted error. */
+        fun fetchDetail(sentCookies: Boolean, redacted: String): String =
+            "Sent saved sign-in: ${if (sentCookies) "yes" else "no"}" + if (redacted.isBlank()) "" else "\n$redacted"
 
         /**
          * Ruling R15: a preset's concrete format id belongs to one video, so playlist entries only get the
