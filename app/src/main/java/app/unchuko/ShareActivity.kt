@@ -62,7 +62,7 @@ class ShareActivity : ComponentActivity() {
 
     /** The sheet has already slid down: finish without a second, window-level exit animation. */
     private fun close() {
-        if (isFinishing) return
+        if (!finishesOnSheetClose(isFinishing, isChangingConfigurations)) return
         finish()
         if (Build.VERSION.SDK_INT < 34) {
             @Suppress("DEPRECATION")
@@ -85,3 +85,11 @@ class ShareActivity : ComponentActivity() {
         else -> null
     }?.takeIf { it.isNotBlank() }
 }
+
+/**
+ * Whether the sheet closing should finish the share activity. Not when it is already finishing, and not during a
+ * configuration change: a rotation mid-slide cancels the slide and closes the old sheet, but the activity is being
+ * recreated, not left (anything queued is already enqueued).
+ */
+internal fun finishesOnSheetClose(isFinishing: Boolean, isChangingConfigurations: Boolean): Boolean =
+    !isFinishing && !isChangingConfigurations
