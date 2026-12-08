@@ -13,6 +13,13 @@ interface TaskDao {
     @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<DownloadTask>>
 
+    /**
+     * Only the queued and running tasks. Every progress write re-runs the queries observing this table; watchers
+     * that look at active tasks only shouldn't re-read the whole download history each time.
+     */
+    @Query("SELECT * FROM download_tasks WHERE state IN ('Queued', 'Running') ORDER BY createdAt DESC")
+    fun observeActive(): Flow<List<DownloadTask>>
+
     /** The Downloads list: Done rows only while their library item exists and is not hidden. */
     @Query(
         "SELECT * FROM download_tasks WHERE state != 'Done' OR libraryItemId IN " +

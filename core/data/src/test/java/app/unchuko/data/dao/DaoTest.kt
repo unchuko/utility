@@ -325,4 +325,18 @@ class DaoTest {
         assertFalse(sameIgnoringResume(listOf(a), listOf(a, a)))
         assertFalse(sameIgnoringResume(listOf(a, row("b", 2)), listOf(row("b", 2), a)))
     }
+
+    @Test
+    fun observeActiveKeepsOnlyQueuedAndRunningTasks() = runTest {
+        val tasks = database.taskDao()
+        TaskState.entries.forEachIndexed { i, state ->
+            tasks.insert(
+                app.unchuko.data.entities.DownloadTask(
+                    url = "u$i", title = state.name, site = "youtube.com", thumbnailUrl = null, requestJson = "{}",
+                    state = state, libraryItemId = null, createdAt = i.toLong(),
+                )
+            )
+        }
+        assertEquals(listOf("Running", "Queued"), tasks.observeActive().first().map { it.title })
+    }
 }
