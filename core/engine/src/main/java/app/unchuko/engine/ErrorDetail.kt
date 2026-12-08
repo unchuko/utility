@@ -48,6 +48,18 @@ object ErrorDetail {
         "policy", "key-pair-id", "x-amz-signature", "x-amz-credential", "x-amz-security-token", "hdnts", "hdnea",
         "access_token", "auth", "jwt", "secret", "session",
     )
+    /** Share-tracking params (they can tie a link to the account that shared it): dropped, the rest kept. */
+    private val TRACKING_QUERY_KEYS = setOf("si", "igsh", "igshid", "fbclid", "gclid", "pp")
+
+    private fun stripTracking(base: String, query: String): String {
+        val kept = query.split('&').filter { pair ->
+            val key = pair.substringBefore('=').lowercase()
+            val value = pair.substringAfter('=', "").lowercase()
+            pair.isNotEmpty() && key !in TRACKING_QUERY_KEYS && !key.startsWith("utm_") && !(key == "feature" && value == "share")
+        }
+        return if (kept.isEmpty()) base else "$base?${kept.joinToString("&")}"
+    }
+
     /** Signed values in URL path segments (googlevideo / manifest URLs: `/ip/1.2.3.4/…/sig/…`). */
     private val URL = Regex("https?://[^\\s\"'<>]+")
     private val SIGNED_PATH_SEGMENT =
@@ -78,7 +90,7 @@ object ErrorDetail {
         s = URL_WITH_QUERY.replace(s) { m ->
             val keys = m.groupValues[2].split('&').map { it.substringBefore('=').lowercase() }
             val signed = keys.any { it in SENSITIVE_QUERY_KEYS || it.startsWith("x-amz-") } || m.groupValues[2].length > 200
-            if (signed) "${m.groupValues[1]}?$REDACTED" else m.value
+            if (signed) "${m.groupValues[1]}?$REDACTED" else stripTracking(m.groupValues[1], m.groupValues[2])
         }
         s = URL.replace(s) { m -> SIGNED_PATH_SEGMENT.replace(m.value) { "/${it.groupValues[1]}/$REDACTED" } }
         s = SECRET_PAIR.replace(s) { "${it.groupValues[1]}${it.groupValues[2]}$REDACTED" }

@@ -143,4 +143,26 @@ class ErrorDetailTest {
         assertEquals("IOException: disk gone", ErrorDetail.describe(IOException("disk gone")))
         assertEquals("IllegalStateException", ErrorDetail.describe(IllegalStateException()))
     }
+
+    @Test
+    fun shareTrackingParamsAreStrippedAndTheRestKept() {
+        assertEquals(
+            "ERROR: [youtube] abc: Video unavailable https://youtu.be/abc",
+            ErrorDetail.redact("ERROR: [youtube] abc: Video unavailable https://youtu.be/abc?si=Xy12AbCdEfGh"),
+        )
+        assertEquals(
+            "fetching https://www.youtube.com/watch?v=abc&t=42 failed",
+            ErrorDetail.redact("fetching https://www.youtube.com/watch?v=abc&si=Xy12AbCd&pp=ygUFaGVsbG8&feature=share&t=42 failed"),
+        )
+        assertEquals(
+            "ERROR: [Instagram] xyz: login required https://www.instagram.com/reel/xyz/",
+            ErrorDetail.redact("ERROR: [Instagram] xyz: login required https://www.instagram.com/reel/xyz/?igsh=MWQ1ZGUxMzBkMA=="),
+        )
+        assertEquals(
+            "https://example.com/p?id=7",
+            ErrorDetail.redact("https://example.com/p?utm_source=ig&id=7&igshid=abc&fbclid=IwAR0x&gclid=Cj0K&utm_medium=copy_link"),
+        )
+        // Other feature= values are not share tracking.
+        assertEquals("https://www.youtube.com/watch?v=abc&feature=youtu.be", ErrorDetail.redact("https://www.youtube.com/watch?v=abc&feature=youtu.be"))
+    }
 }

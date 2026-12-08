@@ -329,18 +329,18 @@ class FormatSheetViewModelTest {
     }
 
     @Test
-    fun playlistEntriesCarryTheirOwnUploaderElseThePlaylists() = runTest {
+    fun playlistEntriesCarryOnlyTheirOwnUploader() = runTest {
         val url = "https://music.youtube.com/playlist?list=OLAK1"
         val base = playlistInfo(url, 2)
         val info = base.copy(
-            uploader = "Album Artist",
+            uploader = "Playlist Owner",
             entries = listOf(base.entries[0].copy(uploader = "Featured Artist"), base.entries[1].copy(uploader = null)),
         )
         engine.setInfoFor(url, info)
         val vm = vm()
         vm.load(url)
         vm.confirmPlaylist()
-        assertEquals(listOf("Featured Artist", "Album Artist"), queue.calls.map { it.first.uploader })
+        assertEquals(listOf("Featured Artist", null), queue.calls.map { it.first.uploader })
     }
 
     @Test

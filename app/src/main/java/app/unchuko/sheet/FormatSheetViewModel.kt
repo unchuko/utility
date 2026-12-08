@@ -260,8 +260,9 @@ class FormatSheetViewModel(
         try {
             val cap = if (selection == Selection.Best) withContext(io) { runCatching { videoCap() }.getOrNull() } else null
             return chosen.map { entry ->
+                // Entry's own uploader only: on user-made playlists the playlist uploader is its owner (maybe the user).
                 val entryInfo = MediaInfo(
-                    url = entry.url, id = entry.id, title = entry.title, uploader = entry.uploader ?: info.uploader,
+                    url = entry.url, id = entry.id, title = entry.title, uploader = entry.uploader,
                     site = info.site, durationSec = entry.durationSec, thumbnailUrl = entry.thumbnailUrl,
                     videoFormats = emptyList(), audioFormats = emptyList(), subtitleLangs = emptyList(),
                 )
