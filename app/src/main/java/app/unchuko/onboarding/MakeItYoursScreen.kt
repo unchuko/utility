@@ -69,8 +69,8 @@ fun previewDescription(theme: ThemeSettings): String {
 
 /**
  * Onboarding step 2: theme, accent and app icon with a live preview. Every tap is saved at once (as in Appearance;
- * the launcher icon itself switches after the app is left). Continue and Skip both finish ([onDone]); Skip writes
- * nothing, so untouched settings stay the defaults. Back returns to Welcome ([onBack]).
+ * the launcher icon itself switches after the app is left). Continue keeps the picks; Skip restores the defaults
+ * (system theme, default accent, Light icon). Both finish ([onDone]). Back returns to Welcome ([onBack]).
  */
 @Composable
 fun MakeItYoursScreen(onDone: () -> Unit, onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel()) {
@@ -118,7 +118,10 @@ fun MakeItYoursScreen(onDone: () -> Unit, onBack: () -> Unit, vm: AppearanceView
         }
         UButton("Continue", onClick = onDone, style = UButtonStyle.Primary,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-        UButton("Skip", onClick = onDone, style = UButtonStyle.Plain,
+        UButton("Skip", onClick = {
+            vm.restoreOnboardingDefaults()
+            onDone()
+        }, style = UButtonStyle.Plain,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
     }
 
