@@ -7,6 +7,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import app.unchuko.appearance.AppIcon
 import app.unchuko.appearance.PackageManagerIconSwitcher
+import app.unchuko.appearance.enabledLauncherIcon
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -57,8 +58,10 @@ class ManifestTest {
             .map { it.activityInfo.name }
 
         assertEquals(listOf(AppIcon.Light.alias), launchers())
+        assertEquals(AppIcon.Light, enabledLauncherIcon(context)) // manifest default
         PackageManagerIconSwitcher(context).apply(AppIcon.Sunset)
         assertEquals(listOf(AppIcon.Sunset.alias), launchers())
+        assertEquals(AppIcon.Sunset, enabledLauncherIcon(context))
         PackageManagerIconSwitcher(context).apply(AppIcon.Light)
         assertEquals(listOf(AppIcon.Light.alias), launchers())
     }
@@ -86,6 +89,16 @@ class ManifestTest {
             .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName), 0)
             .map { it.activityInfo.name }
         assertEquals(listOf("app.unchuko.LauncherLight"), launchers())
+        assertEquals(AppIcon.Light, enabledLauncherIcon(context)) // the legacy alias counts as Light
+        // Two launcher entries (a switch cut short) is unknown, so the applier switches to repair it.
+        set("app.unchuko.LauncherMono", PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+        assertEquals(null, enabledLauncherIcon(context))
+        set("app.unchuko.LauncherMono", PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+        // No launcher entry at all is unknown too.
+        (AppIcon.entries.map { it.alias } + "app.unchuko.LauncherLight")
+            .forEach { set(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        assertEquals(null, enabledLauncherIcon(context))
+        set("app.unchuko.LauncherLight", PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
 
         // Picking any icon switches the legacy alias off, leaving exactly the chosen one.
         PackageManagerIconSwitcher(context).apply(AppIcon.Mono)

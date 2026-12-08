@@ -43,7 +43,6 @@ import app.unchuko.player.AutoPip
 import app.unchuko.lock.LockController
 import app.unchuko.BuildConfig
 import app.unchuko.appearance.AppearanceViewModel
-import app.unchuko.appearance.PackageManagerIconSwitcher
 import app.unchuko.settings.HiddenItemsViewModel
 import app.unchuko.settings.ItemUnhider
 import app.unchuko.settings.YtDlpStatus
@@ -240,7 +239,8 @@ val appModule = module {
     }
     viewModel {
         val store = get<SettingsStore>()
-        AppearanceViewModel(store.theme, { store.updateTheme(it) }, PackageManagerIconSwitcher(androidContext()))
+        val context = androidContext()
+        AppearanceViewModel(store.theme, { store.updateTheme(it) }, { app.unchuko.appearance.enabledLauncherIcon(context) })
     }
     viewModel {
         val library = get<LibraryDao>()

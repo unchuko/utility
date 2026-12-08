@@ -34,6 +34,11 @@ class PlaybackService : MediaSessionService() {
         /** Custom command: `enabled` (Boolean) arms/disarms "pause at end of the current track". */
         const val CMD_SLEEP_END_OF_TRACK = "app.unchuko.SLEEP_END_OF_TRACK"
         const val ARG_ENABLED = "enabled"
+
+        /** True while this process's session player is playing (IconApplier waits for it to stop). */
+        @Volatile
+        var isPlaying: Boolean = false
+            private set
     }
 
     @OptIn(UnstableApi::class)
@@ -49,6 +54,10 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                Companion.isPlaying = isPlaying
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // The end-of-track sleep timer fires once.
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) player.pauseAtEndOfMediaItems = false
@@ -65,6 +74,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        isPlaying = false
         session?.run {
             player.release()
             release()
