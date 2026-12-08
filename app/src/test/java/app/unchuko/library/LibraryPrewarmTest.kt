@@ -6,6 +6,7 @@ import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.settings.LibraryViewModes
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,7 @@ class LibraryPrewarmTest {
         compose.setContent { }
         compose.waitForIdle()
         assertTrue(vm.state.value.items.isEmpty())
+        assertNull(vm.viewModes.value)
     }
 
     @Test
@@ -46,5 +48,13 @@ class LibraryPrewarmTest {
         compose.waitForIdle()
         compose.waitUntil(2_000) { vm.state.value.items.isNotEmpty() }
         assertEquals(listOf("Clip"), vm.state.value.items.map { it.title })
+    }
+
+    @Test
+    fun prewarmReadsTheViewModeSoTheFirstFrameHasAGridOrList() {
+        val vm = vm()
+        compose.setContent { PrewarmLibrary(vm) }
+        compose.waitUntil(2_000) { vm.viewModes.value != null }
+        assertEquals(LibraryViewModes(), vm.viewModes.value)
     }
 }
