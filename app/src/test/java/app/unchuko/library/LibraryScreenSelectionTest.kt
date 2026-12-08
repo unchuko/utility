@@ -282,10 +282,23 @@ class LibraryScreenSelectionTest {
         repeat(3) { compose.mainClock.advanceTimeByFrame() }
     }
 
+    /** Grid ↔ list swaps in place (only the items fade in), so the chips row never fades or doubles. */
     @Test
-    fun gridAndListFadeThrough() {
+    fun gridAndListSwapInPlace() {
         toggleViewMidway(reduced = false)
-        // Mid fade-through both views are composed; then only the new one is left.
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(1)
+        compose.mainClock.advanceTimeBy(600)
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(1)
+    }
+
+    /** Videos ↔ Music still fades through: mid-way both segments' views are composed, then only the new one. */
+    @Test
+    fun segmentSwitchFadesThrough() {
+        val vm = show(false)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { vm.selectSegment(1) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
         compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(2)
         compose.mainClock.advanceTimeBy(600)
         compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(1)

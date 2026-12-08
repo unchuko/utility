@@ -2,7 +2,9 @@ package app.unchuko.library
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -187,11 +190,12 @@ fun LibraryScreen(
                 )
             },
         ) {
-            // Grid ↔ list and Videos ↔ Music fade through. Each shown view keeps its own items and scroll state, so
-            // the one fading out never shows the other segment's items (or clamps its position to them).
+            // Videos ↔ Music fades through (its chips and items change). Each shown segment keeps its own items and
+            // scroll state, so the one fading out never shows the other segment's items (or clamps its position).
+            // Grid ↔ list swaps in place: only the items fade in, the filter chips and count line stay still.
             AnimatedContent(
                 targetState = LibraryContent(shownView, state.items),
-                contentKey = { it.view },
+                contentKey = { it.view?.segment },
                 transitionSpec = { fadeThrough(reduced) },
                 label = "libraryView",
             ) { content ->
@@ -199,6 +203,7 @@ fun LibraryScreen(
             val items = content.items
             val viewGrid = grids[(view?.segment ?: segment).coerceIn(0, 1)]
             val viewList = lists[(view?.segment ?: segment).coerceIn(0, 1)]
+            val itemsFade = rememberModeSwitchFade(view?.mode, reduced)
             when (view?.mode) {
                 LibraryViewMode.Grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     val gap = 14.dp
@@ -218,7 +223,7 @@ fun LibraryScreen(
                             LibraryCard(
                                 item = item,
                                 width = cell,
-                                modifier = gridItemMotion(reduced),
+                                modifier = gridItemMotion(reduced).then(itemsFade),
                                 onClick = { onItemClick(item) },
                                 onLongClick = { onItemLongClick(item) },
                                 selectionMode = selectionMode,
@@ -241,7 +246,7 @@ fun LibraryScreen(
                     items(items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
                         LibraryRow(
                             item = item,
-                            modifier = listItemMotion(reduced),
+                            modifier = listItemMotion(reduced).then(itemsFade),
                             onClick = { onItemClick(item) },
                             onLongClick = { onItemLongClick(item) },
                             selectionMode = selectionMode,
@@ -347,6 +352,27 @@ private data class LibraryContent(val view: ShownView?, val items: List<LibraryI
 
 /** The view the screen last showed (plain holder: written only in a SideEffect, after a composition applied). */
 private class ShownMode(var view: ShownView? = null)
+
+private class LastMode(var mode: LibraryViewMode? = null)
+
+/**
+ * Item alpha for a grid ↔ list switch: the new view's items fade in (fade-through "in" timing) while the header
+ * row (chips, count) is untouched. The first view shown, and reduced motion, show the items at once.
+ */
+@Composable
+private fun rememberModeSwitchFade(mode: LibraryViewMode?, reduced: Boolean): Modifier {
+    val last = remember { LastMode() }
+    // Decided during composition, so the new view's first frame already starts transparent (no one-frame flash).
+    val switched = !reduced && last.mode != null && mode != null && last.mode != mode
+    val alpha = remember(mode) { Animatable(if (switched) 0f else 1f) }
+    SideEffect { if (mode != null) last.mode = mode }
+    LaunchedEffect(alpha) {
+        if (alpha.value < 1f) {
+            alpha.animateTo(1f, tween(UMotion.FadeThroughInMillis, easing = UMotion.EmphasizedDecelerate))
+        }
+    }
+    return Modifier.graphicsLayer { this.alpha = alpha.value }
+}
 
 private fun stateFor(mode: LibraryViewMode, grid: LazyGridState, list: LazyListState): ScrollableState =
     if (mode == LibraryViewMode.Grid) grid else list
