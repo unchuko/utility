@@ -72,7 +72,39 @@ class DeviceConditionsMonitor(private val context: Context) {
         awaitClose { context.unregisterReceiver(receiver) }
     }.distinctUntilChanged()
 
+    /**
+     * For [ConstraintWatcher]: Wi-Fi as above, but "charging" = on a charger at all. A plugged phone that
+     * reports "not charging" (battery protection holding at 80 %, full) must not pause downloads, so the
+     * app-side stop only fires on a real unplug. Cold, like [conditions].
+     */
+    val forEnforcement: Flow<DeviceConditions> =
+        combine(unmetered(), pluggedIn(), ::DeviceConditions).distinctUntilChanged()
+
+    private fun pluggedIn(): Flow<Boolean?> = callbackFlow {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    // Sent at the plug event itself; BATTERY_CHANGED can lag on some OEM builds.
+                    Intent.ACTION_POWER_CONNECTED -> trySend(true)
+                    Intent.ACTION_POWER_DISCONNECTED -> trySend(false)
+                    else -> trySend(isPlugged(intent))
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        // Context-registered while collected (manifest receivers for these aren't delivered on API 26+).
+        val sticky = ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        trySend(sticky?.let(::isPlugged))
+        awaitClose { context.unregisterReceiver(receiver) }
+    }.distinctUntilChanged()
+
     private companion object {
+        fun isPlugged(intent: Intent) = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+
         fun isUnmetered(caps: NetworkCapabilities) =
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                 caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)

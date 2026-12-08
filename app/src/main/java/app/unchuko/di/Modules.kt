@@ -102,6 +102,16 @@ val appModule = module {
         )
     }
     single { app.unchuko.download.DeviceConditionsMonitor(androidContext()) }
+    single {
+        val queue = get<DownloadQueue>()
+        app.unchuko.download.ConstraintWatcher(
+            settings = get<SettingsStore>().downloads,
+            tasks = get<TaskDao>().observeAll(),
+            conditions = get<app.unchuko.download.DeviceConditionsMonitor>().forEnforcement,
+            pauseRunning = { queue.requeueRunningForConstraints() },
+            reconcile = { queue.reconcileQueued() },
+        )
+    }
 
     // Format sheet
     single { PresetResolver(get()) }

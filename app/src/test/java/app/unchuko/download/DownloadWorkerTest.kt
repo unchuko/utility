@@ -889,6 +889,69 @@ class DownloadWorkerTest {
     }
 
     @Test
+    fun unplugRequeuesRunningTaskWithChargingConstraintAndKillsEngine() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine, stagingRoot) {
+            WorkManager.getInstance(context)
+        }
+        val info = parserShapedInfo("https://youtube.com/watch?v=abc")
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        val before = activeWork(taskId)
+        assertTrue(before.constraints.requiresCharging())
+        val partial = stagedFile(taskId, "Test Video [abc].mp4.part")
+        // Started while charging; WorkManager (on some devices) won't stop it on unplug.
+        val blocking = BlockingEngine(engine)
+        val stopped = mutableListOf<Long>()
+        val worker = launch { workerWith(taskId, depsWith(blocking, onSystemStop = { stopped += it })).doWork() }
+        blocking.started.receive()
+        assertEquals(TaskState.Running, taskDao.byId(taskId)?.state)
+
+        // The settings-change path leaves it alone: its work already has requiresCharging.
+        queue.reapplyConstraints(restartRunning = true)
+        assertEquals(before.id, activeWork(taskId).id)
+
+        queue.requeueRunningForConstraints() // ConstraintWatcher, 3 s after unplug
+
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
+        val after = activeWork(taskId)
+        assertTrue(after.id != before.id) // REPLACE cancels the running worker...
+        assertTrue(after.constraints.requiresCharging()) // ...and the new one waits for the charger
+        worker.cancel() // what that REPLACE does to the live worker
+        worker.join()
+        assertEquals(listOf("download", "cancel"), blocking.events.take(2)) // yt-dlp killed
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state) // "Waiting for charging", not Failed
+        assertNull(taskDao.byId(taskId)?.errorKind)
+        assertTrue(partial.exists()) // --continue on replug
+        assertTrue(stopped.isEmpty())
+
+        // Replug: the work is still enqueued and may start; reconcile leaves it as is.
+        queue.reconcileQueued()
+        assertEquals(after.id, activeWork(taskId).id)
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, activeWork(taskId).state)
+        assertEquals(1, taskDao.markRunningIfQueued(taskId))
+    }
+
+    @Test
+    fun requeueRunningForConstraintsLeavesOtherStatesAlone() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        val queued = addTask(TaskState.Queued, createdAt = 1)
+        val paused = addTask(TaskState.Paused, "Paused", createdAt = 2)
+        val done = addTask(TaskState.Done, "Saved to Library", createdAt = 3)
+        val before = listOf(queued, paused, done).map { taskDao.byId(it) }
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+
+        queue.requeueRunningForConstraints()
+
+        assertEquals(before, listOf(queued, paused, done).map { taskDao.byId(it) })
+        val wm = WorkManager.getInstance(context)
+        listOf(queued, paused, done).forEach {
+            assertTrue(wm.getWorkInfosForUniqueWork(DownloadWorker.uniqueName(it)).get().isEmpty())
+        }
+    }
+
+    @Test
     fun relaxingLeavesRunningTaskAlone() = runTest {
         initTestWorkManager()
         settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)

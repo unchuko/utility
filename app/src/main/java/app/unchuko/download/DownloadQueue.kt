@@ -131,8 +131,23 @@ class DownloadQueue(
         schedule(taskId, ExistingWorkPolicy.REPLACE, s)
     }
 
-    private suspend fun restart(taskId: Long, s: DownloadSettings) {
-        if (hasCurrentWork(taskId, s)) return
+    /**
+     * Pause-by-constraint ([ConstraintWatcher]): the phone stopped charging / left Wi-Fi while that rule is on,
+     * and WorkManager doesn't reliably stop a running foreground worker for it on every device. Every Running
+     * task goes through the same requeue + REPLACE as [reapplyConstraints], even when its work already carries
+     * the current constraints: the old worker is cancelled (killing yt-dlp, keeping the partial file), and the
+     * replacement waits for the constraint, so the row shows "Waiting for charging" / "Waiting for Wi-Fi".
+     */
+    suspend fun requeueRunningForConstraints() {
+        val s = settings.first()
+        taskDao.observeAll().first()
+            .filter { it.state == TaskState.Running }
+            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .forEach { restart(it.id, s, force = true) }
+    }
+
+    private suspend fun restart(taskId: Long, s: DownloadSettings, force: Boolean = false) {
+        if (!force && hasCurrentWork(taskId, s)) return
         // Settings were read up front, so the only thing between requeue and REPLACE is the enqueue call.
         if (taskDao.requeueIfRunning(taskId) == 0) return
         try {

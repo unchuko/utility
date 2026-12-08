@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.work.Configuration
 import app.unchuko.di.appModule
+import app.unchuko.download.ConstraintWatcher
 import app.unchuko.download.CookieTmp
 import app.unchuko.download.DownloadConstraintsSync
 import app.unchuko.download.DownloadNotifications
@@ -66,6 +67,9 @@ class UnchukoApp : Application(), Configuration.Provider {
         // Wi-Fi only / while charging changed (Downloads chips or Settings): re-enqueue queued/running work.
         val constraintsSync = get<DownloadConstraintsSync>()
         appScope.launch { constraintsSync.run() }
+        // ...and enforce them on running downloads (unplugged / off Wi-Fi), which not every device does itself.
+        val constraintWatcher = get<ConstraintWatcher>()
+        appScope.launch { constraintWatcher.run() }
         appScope.launch {
             // Periodic ~24 h check; re-enqueued (UPDATE) when the Wi-Fi-only rule changes.
             downloads.map { it.wifiOnly }.distinctUntilChanged().collect { wifiOnly ->
