@@ -1,7 +1,6 @@
 package app.unchuko.design.components
 
 import android.content.Context
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -53,7 +52,6 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -66,6 +64,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.motion.LocalReducedMotion
+import app.unchuko.design.motion.isReducedMotion
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -190,10 +190,10 @@ private const val ENTER_MILLIS = 200
 private const val MISSING_GRACE_MILLIS = 600L
 
 /** Enter duration: 0 (instant) when the system "Remove animations" setting is on. */
-internal fun spotlightAnimationMillis(context: Context): Int {
-    val scale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    return if (scale == 0f) 0 else ENTER_MILLIS
-}
+internal fun spotlightAnimationMillis(context: Context): Int =
+    spotlightAnimationMillis(isReducedMotion(context.contentResolver))
+
+internal fun spotlightAnimationMillis(reduced: Boolean): Int = if (reduced) 0 else ENTER_MILLIS
 
 /**
  * Bubble top-left in container pixels: below [cutout] if it fits above the bottom margin, else above it;
@@ -280,7 +280,7 @@ private fun SpotlightOverlay(
         null
     }
 
-    val millis = spotlightAnimationMillis(LocalContext.current)
+    val millis = spotlightAnimationMillis(LocalReducedMotion.current)
     val enter = remember { Animatable(if (millis == 0) 1f else 0f) }
     LaunchedEffect(index, millis) {
         if (millis == 0) {
