@@ -46,6 +46,7 @@ import app.unchuko.design.components.UChipKind
 import app.unchuko.design.components.minimumTouchTarget
 import app.unchuko.design.components.UDownloadItem
 import app.unchuko.design.components.USeparator
+import app.unchuko.design.motion.listItemMotion
 import app.unchuko.download.DownloadQueue
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.engine.YtDlpUpdater
@@ -134,6 +135,7 @@ fun DownloadsScreen(
         val onRemove: (DownloadRow) -> Unit = { confirmRemove = it }
         // The 20 dp the old spacedBy column put before its bottom spacer (none when the list is empty).
         val bottomGap = if (sections.isNotEmpty() || state.storage != null) SECTION_GAP else 0.dp
+        val reduced = UnchukoTheme.reducedMotion
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize().testTag(DOWNLOADS_LIST_TAG),
@@ -154,7 +156,10 @@ fun DownloadsScreen(
                     key = { _, row -> row.id },
                     contentType = { _, row -> row.state },
                 ) { i, row ->
-                    DownloadGroupRow(row, first = i == 0, last = i == section.rows.lastIndex, state.editing, vm, onRemove)
+                    DownloadGroupRow(
+                        row, first = i == 0, last = i == section.rows.lastIndex, state.editing, vm, onRemove,
+                        listItemMotion(reduced),
+                    )
                 }
             }
             state.storage?.let { stats ->
@@ -220,11 +225,12 @@ private fun DownloadGroupRow(
     editing: Boolean,
     vm: DownloadsViewModel,
     onRemove: (DownloadRow) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val top = if (first) Radius.md else 0.dp
     val bottom = if (last) Radius.md else 0.dp
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
             .background(UnchukoTheme.colors.surface),

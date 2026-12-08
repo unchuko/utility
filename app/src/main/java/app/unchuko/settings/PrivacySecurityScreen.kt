@@ -125,8 +125,8 @@ fun PrivacySecurityScreen(onBack: () -> Unit, onSignedInSites: () -> Unit, onImp
                             }
                         },
                         onClick = {
-                            autoLockPicker = false
                             scope.launch { store.updateLock { it.copy(autoLockAfterSec = sec) } }
+                            dismiss()
                         },
                     )
                 }

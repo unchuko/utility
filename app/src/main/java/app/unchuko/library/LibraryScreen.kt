@@ -1,5 +1,8 @@
 package app.unchuko.library
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,6 +42,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.data.entities.LibraryItem
@@ -47,6 +51,13 @@ import app.unchuko.data.settings.LibraryViewMode
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.CollapsingLargeTitleScaffold
+import app.unchuko.design.motion.UMotion
+import app.unchuko.design.motion.containerEnter
+import app.unchuko.design.motion.containerExit
+import app.unchuko.design.motion.fadeThrough
+import app.unchuko.design.motion.gridItemMotion
+import app.unchuko.design.motion.listItemMotion
+import app.unchuko.design.motion.orSnap
 import app.unchuko.design.components.UChip
 import app.unchuko.design.components.USearchField
 import app.unchuko.design.components.USearchTrailing
@@ -130,7 +141,20 @@ fun LibraryScreen(
     val onItemLongClick: (LibraryItem) -> Unit = { item ->
         if (selectionMode) vm.toggleSelection(item.id) else vm.startSelection(item.id)
     }
-    val bottom = LocalBottomInset.current + 20.dp + if (selectionMode) actionBarHeight else 0.dp
+    val reduced = UnchukoTheme.reducedMotion
+    // The list's end padding follows the action bar in and out instead of jumping.
+    val actionBarSpace by animateDpAsState(
+        if (selectionMode) actionBarHeight else 0.dp,
+        UMotion.standardTween<Dp>(UMotion.MediumMillis).orSnap(reduced),
+        label = "actionBarSpace",
+    )
+    val bottom = LocalBottomInset.current + 20.dp + actionBarSpace
+    // While the bars animate out the selection is already empty: keep showing what they last showed.
+    val barState = remember { SelectionBarMemory() }
+    if (selectionMode) {
+        barState.count = selected.size
+        barState.allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id })
+    }
 
     Box(Modifier.fillMaxSize()) {
         CollapsingLargeTitleScaffold(
@@ -163,13 +187,25 @@ fun LibraryScreen(
                 )
             },
         ) {
-            when (mode) {
+            // Grid ↔ list and Videos ↔ Music fade through. Each shown view keeps its own items and scroll state, so
+            // the one fading out never shows the other segment's items (or clamps its position to them).
+            AnimatedContent(
+                targetState = LibraryContent(shownView, state.items),
+                contentKey = { it.view },
+                transitionSpec = { fadeThrough(reduced) },
+                label = "libraryView",
+            ) { content ->
+            val view = content.view
+            val items = content.items
+            val viewGrid = grids[(view?.segment ?: segment).coerceIn(0, 1)]
+            val viewList = lists[(view?.segment ?: segment).coerceIn(0, 1)]
+            when (view?.mode) {
                 LibraryViewMode.Grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     val gap = 14.dp
                     val cell = (maxWidth - 32.dp - gap) / 2
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
-                        state = grid,
+                        state = viewGrid,
                         modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom),
                         horizontalArrangement = Arrangement.spacedBy(gap),
@@ -178,10 +214,11 @@ fun LibraryScreen(
                         item(span = { GridItemSpan(maxLineSpan) }, key = HEADER_KEY, contentType = HEADER_KEY) {
                             LibraryHeader(state, vm)
                         }
-                        gridItems(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                        gridItems(items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
                             LibraryCard(
                                 item = item,
                                 width = cell,
+                                modifier = gridItemMotion(reduced),
                                 onClick = { onItemClick(item) },
                                 onLongClick = { onItemLongClick(item) },
                                 selectionMode = selectionMode,
@@ -193,7 +230,7 @@ fun LibraryScreen(
                     }
                 }
                 LibraryViewMode.List -> LazyColumn(
-                    state = list,
+                    state = viewList,
                     modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
                     contentPadding = PaddingValues(top = 8.dp, bottom = bottom),
                 ) {
@@ -201,9 +238,10 @@ fun LibraryScreen(
                         // Same width as in the grid (so the same height), and the grid's 14dp gap with the rows' 8dp.
                         LibraryHeader(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
                     }
-                    items(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                    items(items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
                         LibraryRow(
                             item = item,
+                            modifier = listItemMotion(reduced),
                             onClick = { onItemClick(item) },
                             onLongClick = { onItemLongClick(item) },
                             selectionMode = selectionMode,
@@ -215,32 +253,41 @@ fun LibraryScreen(
                 }
                 null -> Unit // the setting loads in a moment; no default-layout flash
             }
+            }
         }
 
-        if (selectionMode) {
+        // The bars stay on screen while they animate out; by then the selection has ended, so taps do nothing.
+        fun whileSelecting(action: () -> Unit): () -> Unit = { if (vm.selectionMode.value) action() }
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = containerEnter(expandFrom = Alignment.Top, reduced = reduced),
+            exit = containerExit(shrinkTowards = Alignment.Top, reduced = reduced),
+            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars),
+        ) {
             LibrarySelectionTopBar(
-                count = selected.size,
-                allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id }),
-                onSelectAll = vm::selectAll,
-                onClear = vm::clearSelection,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .pointerInput(Unit) {}, // keeps taps off the header bar underneath
+                count = barState.count,
+                allSelected = barState.allSelected,
+                onSelectAll = whileSelecting(vm::selectAll),
+                onClear = whileSelecting(vm::clearSelection),
+                modifier = Modifier.pointerInput(Unit) {}, // keeps taps off the header bar underneath
             )
+        }
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = containerEnter(expandFrom = Alignment.Bottom, reduced = reduced),
+            exit = containerExit(shrinkTowards = Alignment.Bottom, reduced = reduced),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LocalBottomInset.current),
+        ) {
             // Exactly one selected: "More" opens the old long-press menu for it.
             val single = selected.singleOrNull()?.let { id -> state.items.firstOrNull { it.id == id } }
             LibrarySelectionActionBar(
-                onPlay = vm::playSelection,
-                onQueue = vm::addSelectionToQueue,
-                onHide = vm::hideSelection,
-                onDelete = { confirmBulkDelete = true },
+                onPlay = whileSelecting(vm::playSelection),
+                onQueue = whileSelecting(vm::addSelectionToQueue),
+                onHide = whileSelecting(vm::hideSelection),
+                onDelete = whileSelecting { confirmBulkDelete = true },
                 enabled = !busy,
-                onMore = single?.let { item -> { menuFor = item } },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = LocalBottomInset.current)
-                    .onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
+                onMore = single?.let { item -> whileSelecting { menuFor = item } },
+                modifier = Modifier.onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
             )
         }
     }
@@ -294,6 +341,9 @@ internal const val LIBRARY_ITEMS_TAG = "library_items"
 
 /** A segment shown in a grid/list mode. */
 private data class ShownView(val segment: Int, val mode: LibraryViewMode)
+
+/** What one fade-through page of the library shows: the view and that view's items. */
+private data class LibraryContent(val view: ShownView?, val items: List<LibraryItem>)
 
 /** The view the screen last showed (plain holder: written only in a SideEffect, after a composition applied). */
 private class ShownMode(var view: ShownView? = null)
@@ -356,4 +406,10 @@ private fun DeleteConfirmDialog(title: String, onCancel: () -> Unit, onDelete: (
             }
         },
     )
+}
+
+/** What the selection bars last showed, so they keep it while animating out. Written during composition only. */
+private class SelectionBarMemory {
+    var count = 0
+    var allSelected = false
 }

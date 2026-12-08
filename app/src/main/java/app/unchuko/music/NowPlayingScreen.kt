@@ -2,11 +2,12 @@ package app.unchuko.music
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,14 +37,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -64,6 +68,7 @@ import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UButton
 import app.unchuko.design.components.USheet
+import app.unchuko.design.motion.fadeThrough
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.player.MediaFiles
 import app.unchuko.player.artworkFor
@@ -89,6 +94,9 @@ private enum class Panel { Artwork, Lyrics, Queue }
 /** Figma `07 Now Playing · Tint from artwork`. */
 @Composable
 fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
+    // Every way out (Back, grabber, swipe throw, Stop playback, playback ending) pops the back stack: once only,
+    // or a second pop would take the screen underneath with it.
+    val close = rememberOnce(onClose)
     val controller: PlayerController = koinInject()
     val settings: SettingsStore = koinInject()
     val now by controller.nowPlaying.collectAsStateWithLifecycle()
@@ -96,7 +104,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
     val sleep by controller.sleepTimer.collectAsStateWithLifecycle()
     val theme by settings.theme.collectAsStateWithLifecycle(ThemeSettings())
 
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = close)
     WhiteStatusBarIcons()
 
     val playing = now
@@ -104,7 +112,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
     var seenPlaying by remember { mutableStateOf(false) }
     if (playing != null) seenPlaying = true
     if (playing == null) {
-        if (seenPlaying) LaunchedEffect(Unit) { onClose() }
+        if (seenPlaying) LaunchedEffect(Unit) { close() }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(ArtworkTint.FALLBACK)))
         return
     }
@@ -116,7 +124,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
         tint = tint,
         sleep = sleep,
         controller = controller,
-        onClose = onClose,
+        onClose = close,
         onShowVideo = onShowVideo,
     )
 }
@@ -140,138 +148,154 @@ private fun NowPlayingContent(
         lyrics = MediaFiles.readSidecar(context, item, "lrc")?.let(LrcParser::parse).orEmpty()
         if (lyrics.isEmpty() && panel == Panel.Lyrics) panel = Panel.Artwork
     }
-    var dragTotal by remember { mutableFloatStateOf(0f) }
+    val reduced = UnchukoTheme.reducedMotion
+    val bg = UnchukoTheme.colors.bg
+    val swipeOffset = remember { Animatable(0f) }
+    val swipeScope = rememberCoroutineScope()
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(tint))
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { dragTotal = 0f },
-                    onDragEnd = { if (dragTotal > 160f) onClose() },
-                ) { _, dy -> dragTotal += dy }
-            }
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // As the swipe carries the screen down, the backdrop it reveals fades to the app background (as the video player).
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val gone = (swipeOffset.value / size.height).coerceIn(0f, 1f)
+            if (gone > 0f) drawRect(bg, alpha = gone)
+        },
     ) {
-        // Grabber
-        Box(
+        Column(
             Modifier
-                .padding(top = 8.dp, bottom = 20.dp)
-                .size(36.dp, 5.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.5f))
-                .clickable(onClick = onClose),
-        )
-
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val side: Dp = minOf(334.dp, maxWidth, maxHeight)
-            when (panel) {
-                Panel.Artwork -> Artwork(artworkFor(item), side)
-                Panel.Lyrics -> LyricsView(lyrics, now.positionMs, onSeek = controller::seekTo)
-                Panel.Queue -> QueueView(queue, item.id, onPick = { index -> controller.skipTo(index) })
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // Title row
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(item.title, style = UnchukoTheme.type.title2, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    item.uploader ?: siteDisplayName(item.site),
-                    style = UnchukoTheme.type.body,
-                    color = Color.White.copy(alpha = 0.7f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                .fillMaxSize()
+                .dragToDismiss(swipeOffset, swipeScope, reduced, onDismiss = onClose)
+                .graphicsLayer { translationY = swipeOffset.value }
+                .background(Brush.verticalGradient(tint))
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Grabber
             Box(
                 Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable { menuOpen = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(UIcons.More, contentDescription = "More", tint = Color.White, modifier = Modifier.size(18.dp))
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        Scrubber(now.positionMs, now.durationMs, onSeek = controller::seekTo)
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatMs(now.positionMs), style = UnchukoTheme.type.caption, color = Color.White.copy(alpha = 0.65f))
-            Text(
-                "-" + formatMs((now.durationMs - now.positionMs).coerceAtLeast(0)),
-                style = UnchukoTheme.type.caption,
-                color = Color.White.copy(alpha = 0.65f),
+                    .padding(top = 8.dp, bottom = 20.dp)
+                    .size(36.dp, 5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.5f))
+                    .clickable(onClick = onClose),
             )
-        }
 
-        Spacer(Modifier.height(20.dp))
-
-        // Transport
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TransportIcon(UIcons.Shuffle, "Shuffle", 22.dp, if (now.shuffle) 1f else 0.7f, controller::toggleShuffle)
-            TransportIcon(UIcons.Prev, "Previous", 34.dp, 1f, controller::previous)
-            Box(
-                Modifier.size(76.dp).clip(CircleShape).background(Color.White).clickable(onClick = controller::togglePlayPause),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (now.isPlaying) UIcons.Pause else UIcons.Play,
-                    contentDescription = if (now.isPlaying) "Pause" else "Play",
-                    tint = tint.getOrElse(1) { ArtworkTint.FALLBACK[1] },
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-            TransportIcon(UIcons.Next, "Next", 34.dp, if (now.hasNext) 1f else 0.4f, controller::next)
-            Box(contentAlignment = Alignment.TopEnd) {
-                TransportIcon(UIcons.Repeat, "Repeat", 22.dp, if (now.repeat == RepeatMode.Off) 0.7f else 1f, controller::cycleRepeat)
-                if (now.repeat == RepeatMode.One) {
-                    Text("1", style = UnchukoTheme.type.caption2, color = Color.White, fontWeight = FontWeight.Bold)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                val side: Dp = minOf(334.dp, maxWidth, maxHeight)
+                // Artwork / lyrics / queue are peers: they fade through.
+                AnimatedContent(
+                    targetState = panel,
+                    transitionSpec = { fadeThrough(reduced) },
+                    contentAlignment = Alignment.Center,
+                    label = "nowPlayingPanel",
+                ) { shown ->
+                    when (shown) {
+                        Panel.Artwork -> Artwork(artworkFor(item), side)
+                        Panel.Lyrics -> LyricsView(lyrics, now.positionMs, onSeek = controller::seekTo)
+                        Panel.Queue -> QueueView(queue, item.id, onPick = { index -> controller.skipTo(index) })
+                    }
                 }
             }
-        }
 
-        if (showVideoAvailable(item)) {
+            Spacer(Modifier.height(24.dp))
+
+            // Title row
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, style = UnchukoTheme.type.title2, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        item.uploader ?: siteDisplayName(item.site),
+                        style = UnchukoTheme.type.body,
+                        color = Color.White.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .clickable { menuOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(UIcons.More, contentDescription = "More", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+
             Spacer(Modifier.height(20.dp))
-            UButton(text = "Show video", onClick = { onShowVideo(item.id) })
-        }
+            Scrubber(now.positionMs, now.durationMs, onSeek = controller::seekTo)
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatMs(now.positionMs), style = UnchukoTheme.type.caption, color = Color.White.copy(alpha = 0.65f))
+                Text(
+                    "-" + formatMs((now.durationMs - now.positionMs).coerceAtLeast(0)),
+                    style = UnchukoTheme.type.caption,
+                    color = Color.White.copy(alpha = 0.65f),
+                )
+            }
 
-        Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(20.dp))
 
-        // Bottom row: lyrics · tv · queue
-        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            val lyricsAlpha = when {
-                lyrics.isEmpty() -> 0.35f
-                panel == Panel.Lyrics -> 1f
-                else -> 0.75f
+            // Transport
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TransportIcon(UIcons.Shuffle, "Shuffle", 22.dp, if (now.shuffle) 1f else 0.7f, controller::toggleShuffle)
+                TransportIcon(UIcons.Prev, "Previous", 34.dp, 1f, controller::previous)
+                Box(
+                    Modifier.size(76.dp).clip(CircleShape).background(Color.White).clickable(onClick = controller::togglePlayPause),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (now.isPlaying) UIcons.Pause else UIcons.Play,
+                        contentDescription = if (now.isPlaying) "Pause" else "Play",
+                        tint = tint.getOrElse(1) { ArtworkTint.FALLBACK[1] },
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+                TransportIcon(UIcons.Next, "Next", 34.dp, if (now.hasNext) 1f else 0.4f, controller::next)
+                Box(contentAlignment = Alignment.TopEnd) {
+                    TransportIcon(UIcons.Repeat, "Repeat", 22.dp, if (now.repeat == RepeatMode.Off) 0.7f else 1f, controller::cycleRepeat)
+                    if (now.repeat == RepeatMode.One) {
+                        Text("1", style = UnchukoTheme.type.caption2, color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
-            TransportIcon(UIcons.Lyrics, "Lyrics", 24.dp, lyricsAlpha) {
-                if (lyrics.isNotEmpty()) panel = if (panel == Panel.Lyrics) Panel.Artwork else Panel.Lyrics
+
+            if (showVideoAvailable(item)) {
+                Spacer(Modifier.height(20.dp))
+                UButton(text = "Show video", onClick = { onShowVideo(item.id) })
             }
-            TransportIcon(UIcons.Tv, "To TV, coming in v2", 24.dp, 0.35f) {}
-            TransportIcon(UIcons.Library, "Queue", 24.dp, if (panel == Panel.Queue) 1f else 0.75f) {
-                panel = if (panel == Panel.Queue) Panel.Artwork else Panel.Queue
+
+            Spacer(Modifier.height(28.dp))
+
+            // Bottom row: lyrics · tv · queue
+            Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                val lyricsAlpha = when {
+                    lyrics.isEmpty() -> 0.35f
+                    panel == Panel.Lyrics -> 1f
+                    else -> 0.75f
+                }
+                TransportIcon(UIcons.Lyrics, "Lyrics", 24.dp, lyricsAlpha) {
+                    if (lyrics.isNotEmpty()) panel = if (panel == Panel.Lyrics) Panel.Artwork else Panel.Lyrics
+                }
+                TransportIcon(UIcons.Tv, "To TV, coming in v2", 24.dp, 0.35f) {}
+                TransportIcon(UIcons.Library, "Queue", 24.dp, if (panel == Panel.Queue) 1f else 0.75f) {
+                    panel = if (panel == Panel.Queue) Panel.Artwork else Panel.Queue
+                }
             }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(16.dp))
     }
 
     if (menuOpen) {
         MoreMenu(
             current = sleep,
-            onPick = { controller.setSleepTimer(it); menuOpen = false },
-            onStop = { menuOpen = false; controller.stop(); onClose() },
+            onPick = { controller.setSleepTimer(it) },
+            onStop = { controller.stop() },
+            onStopped = onClose,
             onDismiss = { menuOpen = false },
         )
     }
@@ -398,7 +422,13 @@ private fun TransportIcon(icon: ImageVector, description: String, size: Dp, alph
 }
 
 @Composable
-private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop: () -> Unit, onDismiss: () -> Unit) {
+private fun MoreMenu(
+    current: SleepTimer?,
+    onPick: (SleepTimer?) -> Unit,
+    onStop: () -> Unit,
+    onStopped: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = UnchukoTheme.colors
     USheet(onDismiss = onDismiss) {
         Text(
@@ -420,7 +450,7 @@ private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop
             options.forEachIndexed { index, (label, timer) ->
                 if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(colors.separator))
                 Row(
-                    Modifier.fillMaxWidth().clickable { onPick(timer) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { onPick(timer); dismiss() }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(label, style = UnchukoTheme.type.body, color = colors.label, modifier = Modifier.weight(1f))
@@ -431,7 +461,7 @@ private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop
         Spacer(Modifier.height(16.dp))
         Box(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(colors.surface)
-                .clickable(onClick = onStop).padding(horizontal = 16.dp, vertical = 12.dp),
+                .clickable { onStop(); dismiss(onStopped) }.padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text("Stop playback", style = UnchukoTheme.type.body, color = colors.danger, textAlign = TextAlign.Start)
         }

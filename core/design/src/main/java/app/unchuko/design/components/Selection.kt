@@ -1,5 +1,12 @@
 package app.unchuko.design.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -21,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.motion.UMotion
 
 /** Test tags for the selection visuals of [UVideoCard] and [UVideoRow]. */
 object SelectionTags {
@@ -38,17 +46,27 @@ internal const val SELECTED_TINT_ALPHA = 0.28f
 @Composable
 fun USelectionCheck(selected: Boolean, modifier: Modifier = Modifier, size: Dp = 24.dp, onArtwork: Boolean = true) {
     val colors = UnchukoTheme.colors
+    val reduced = UnchukoTheme.reducedMotion
     val base = modifier.testTag(SelectionTags.Indicator).size(size).clip(CircleShape)
     Box(
-        modifier = when {
-            selected -> base.background(colors.accent)
-            onArtwork -> base.background(Color.Black.copy(alpha = 0.25f)).border(2.dp, Color.White, CircleShape)
-            else -> base.border(2.dp, colors.label3, CircleShape)
+        modifier = if (onArtwork) {
+            base.background(Color.Black.copy(alpha = 0.25f)).border(2.dp, Color.White, CircleShape)
+        } else {
+            base.border(2.dp, colors.label3, CircleShape)
         },
         contentAlignment = Alignment.Center,
     ) {
-        if (selected) {
-            Icon(UIcons.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(size * 0.66f))
+        // The filled check pops in over the empty ring (and fades back out to it).
+        AnimatedVisibility(
+            visible = selected,
+            enter = if (reduced) EnterTransition.None else
+                scaleIn(UMotion.enterTween(UMotion.ShortMillis), initialScale = 0.4f) + fadeIn(UMotion.enterTween(UMotion.ShortMillis)),
+            exit = if (reduced) ExitTransition.None else
+                scaleOut(UMotion.exitTween(UMotion.MicroMillis), targetScale = 0.4f) + fadeOut(UMotion.exitTween(UMotion.MicroMillis)),
+        ) {
+            Box(Modifier.size(size).clip(CircleShape).background(colors.accent), contentAlignment = Alignment.Center) {
+                Icon(UIcons.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(size * 0.66f))
+            }
         }
     }
 }

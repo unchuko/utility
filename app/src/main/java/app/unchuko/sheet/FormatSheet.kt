@@ -1,5 +1,7 @@
 package app.unchuko.sheet
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.unchuko.design.Spacing
@@ -52,6 +55,9 @@ import app.unchuko.design.components.USeparator
 import app.unchuko.design.components.USheet
 import app.unchuko.design.components.UTechnicalDetails
 import app.unchuko.design.components.glass
+import app.unchuko.design.motion.UMotion
+import app.unchuko.design.motion.fadeThrough
+import app.unchuko.design.motion.orSnap
 import app.unchuko.download.ErrorCopy
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.TrimRange
@@ -64,8 +70,13 @@ import kotlinx.coroutines.launch
 
 /** Callbacks out of the sheet. Every one of them ends the sheet. */
 class SheetActions(
+    /** The sheet is gone (slid away, swiped, scrim or back). */
     val onClose: () -> Unit,
-    /** Everything is queued; close the sheet. */
+    /**
+     * Everything is queued; called after the sheet has slid away (after [onClose]). Not called when the sheet was
+     * already closing (Close, swipe or Back during the enqueue): [onClose] has then ended it, and the queued items
+     * stay queued. [onClose] is the one callback a host can rely on to end the sheet.
+     */
     val onQueued: () -> Unit,
     /** "Sign in to {site}" (login screen, by site key). */
     val onSignIn: (siteKey: String) -> Unit,
@@ -80,12 +91,55 @@ private val SheetScrim = Color.Black.copy(alpha = 0.38f)
 fun FormatSheet(vm: FormatSheetViewModel, actions: SheetActions) {
     val state by vm.state.collectAsStateWithLifecycle()
     USheet(onDismiss = actions.onClose, scrimColor = SheetScrim, skipPartiallyExpanded = true) {
-        val info = state.info
-        when {
-            state.error != null -> ErrorContent(state.error!!, state, vm, actions)
-            state.loading || info == null -> Loading()
-            info.isPlaylist -> PlaylistPicker(vm, state, info, actions)
-            else -> Formats(vm, state, info, actions)
+        // Close and Download slide the sheet down first; sign-in hands over to the main app straight away.
+        val sliding = remember(actions) {
+            SheetActions(
+                onClose = { dismiss() },
+                onQueued = { dismiss(actions.onQueued) },
+                onSignIn = actions.onSignIn,
+                onImportCookies = actions.onImportCookies,
+            )
+        }
+        val reduced = UnchukoTheme.reducedMotion
+        // Loading → formats / playlist / error fades through while the sheet grows to the new height.
+        AnimatedContent(
+            targetState = SheetPhase.of(state),
+            contentKey = { it::class },
+            transitionSpec = {
+                fadeThrough(reduced) using SizeTransform(clip = false) { _, _ ->
+                    UMotion.standardTween<IntSize>(UMotion.MediumMillis).orSnap(reduced)
+                }
+            },
+            label = "sheetPhase",
+        ) { phase ->
+            Column {
+                when (phase) {
+                    is SheetPhase.Error -> ErrorContent(phase.kind, state, vm, sliding)
+                    SheetPhase.Loading -> Loading()
+                    is SheetPhase.Playlist -> PlaylistPicker(vm, state, phase.info, sliding)
+                    is SheetPhase.Formats -> Formats(vm, state, phase.info, sliding)
+                }
+            }
+        }
+    }
+}
+
+/** What the sheet shows. Holds its own data so a phase that is fading out never reads a newer state's nulls. */
+internal sealed interface SheetPhase {
+    data class Error(val kind: DownloadErrorKind) : SheetPhase
+    data object Loading : SheetPhase
+    data class Playlist(val info: MediaInfo) : SheetPhase
+    data class Formats(val info: MediaInfo) : SheetPhase
+
+    companion object {
+        fun of(state: SheetState): SheetPhase {
+            val info = state.info
+            return when {
+                state.error != null -> Error(state.error)
+                state.loading || info == null -> Loading
+                info.isPlaylist -> Playlist(info)
+                else -> Formats(info)
+            }
         }
     }
 }
