@@ -30,6 +30,11 @@ android {
     }
 }
 
+composeCompiler {
+    // Same stability list as the app (core:data entities are immutable but built without the Compose compiler).
+    stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("compose-stability.conf"))
+}
+
 dependencies {
     // Compose
     implementation(platform(libs.androidx.compose.bom))

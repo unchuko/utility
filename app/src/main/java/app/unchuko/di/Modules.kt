@@ -107,7 +107,7 @@ val appModule = module {
         val queue = get<DownloadQueue>()
         app.unchuko.download.ConstraintWatcher(
             settings = get<SettingsStore>().downloads,
-            tasks = get<TaskDao>().observeAll(),
+            tasks = get<TaskDao>().observeActive(), // it only looks at queued and running tasks
             conditions = get<app.unchuko.download.DeviceConditionsMonitor>().conditions,
             pauseRunning = { ids -> queue.requeueRunningForConstraints(ids) },
             reconcile = { queue.reconcileQueued() },

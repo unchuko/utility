@@ -8,13 +8,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import app.unchuko.design.Radius
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -39,7 +45,6 @@ import app.unchuko.design.components.UChip
 import app.unchuko.design.components.UChipKind
 import app.unchuko.design.components.minimumTouchTarget
 import app.unchuko.design.components.UDownloadItem
-import app.unchuko.design.components.UGroup
 import app.unchuko.design.components.USeparator
 import app.unchuko.download.DownloadQueue
 import app.unchuko.engine.UpdateOutcome
@@ -89,10 +94,10 @@ fun DownloadsScreen(
         }
     }
 
-    val scroll = rememberScrollState()
+    val list = rememberLazyListState()
     CollapsingLargeTitleScaffold(
         title = "Downloads",
-        scrollState = scroll,
+        scrollState = list,
         trailing = {
             Box(
                 Modifier.minimumTouchTarget().clickable(role = Role.Button, onClick = vm::toggleEditing),
@@ -120,20 +125,43 @@ fun DownloadsScreen(
             }
         },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+        // Lazy: only the visible rows compose, and each progress tick redraws only the rows that changed.
+        val sections = listOf(
+            DownloadSection("progress", "IN PROGRESS · ${state.inProgress.size}", state.inProgress),
+            DownloadSection("attention", "NEEDS ATTENTION", state.attention),
+            DownloadSection("completed", "COMPLETED", state.completed),
+        ).filter { it.rows.isNotEmpty() }
+        val onRemove: (DownloadRow) -> Unit = { confirmRemove = it }
+        // The 20 dp the old spacedBy column put before its bottom spacer (none when the list is empty).
+        val bottomGap = if (sections.isNotEmpty() || state.storage != null) SECTION_GAP else 0.dp
+        LazyColumn(
+            state = list,
+            modifier = Modifier.fillMaxSize().testTag(DOWNLOADS_LIST_TAG),
+            contentPadding = PaddingValues(
+                start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomGap + LocalBottomInset.current,
+            ),
         ) {
-            Section("IN PROGRESS · ${state.inProgress.size}", state.inProgress, state.editing, vm, onRemove = { confirmRemove = it })
-            Section("NEEDS ATTENTION", state.attention, state.editing, vm, onRemove = { confirmRemove = it })
-            Section("COMPLETED", state.completed, state.editing, vm, onRemove = { confirmRemove = it })
-
-            state.storage?.let { StorageOverview(it) }
-
-            Spacer(Modifier.height(LocalBottomInset.current))
+            // Only task rows have keys. Headers and storage keep index keys, so at the top a section that appears
+            // above (e.g. a new download) shows at the top as before, instead of the list keeping the old first
+            // item in place and scrolling the new one out of view.
+            sections.forEachIndexed { s, section ->
+                item(contentType = "header") {
+                    // The 20 dp between blocks the old spacedBy column put there.
+                    SectionLabel(section.label, Modifier.padding(top = if (s > 0) SECTION_GAP else 0.dp))
+                }
+                itemsIndexed(
+                    section.rows,
+                    key = { _, row -> row.id },
+                    contentType = { _, row -> row.state },
+                ) { i, row ->
+                    DownloadGroupRow(row, first = i == 0, last = i == section.rows.lastIndex, state.editing, vm, onRemove)
+                }
+            }
+            state.storage?.let { stats ->
+                item(contentType = "storage") {
+                    StorageOverview(stats, Modifier.padding(top = if (sections.isNotEmpty()) SECTION_GAP else 0.dp))
+                }
+            }
         }
     }
 
@@ -164,48 +192,73 @@ fun DownloadsScreen(
     }
 }
 
+const val DOWNLOADS_LIST_TAG = "downloads-list"
+private val SECTION_GAP = 20.dp
+
+private data class DownloadSection(val key: String, val label: String, val rows: List<DownloadRow>)
+
+/** A section's label, as [UGroup] draws it above its card. */
 @Composable
-private fun Section(
-    label: String,
-    rows: List<DownloadRow>,
+private fun SectionLabel(label: String, modifier: Modifier = Modifier) {
+    Text(
+        text = label,
+        style = UnchukoTheme.type.footnote,
+        color = UnchukoTheme.colors.label2,
+        modifier = modifier.padding(start = 16.dp, bottom = 7.dp),
+    )
+}
+
+/**
+ * One row of a section card, as its own lazy item: the card's rounded corners go on the first and last rows,
+ * with a separator above every row but the first (the same look as [UGroup] with [USeparator]s).
+ */
+@Composable
+private fun DownloadGroupRow(
+    row: DownloadRow,
+    first: Boolean,
+    last: Boolean,
     editing: Boolean,
     vm: DownloadsViewModel,
     onRemove: (DownloadRow) -> Unit,
 ) {
-    if (rows.isEmpty()) return
-    UGroup(label = label) {
-        rows.forEachIndexed { i, row ->
-            if (i > 0) USeparator()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                UDownloadItem(
-                    title = row.title,
-                    status = row.status,
-                    state = row.state,
-                    progress = row.progress,
-                    thumbnail = row.thumbnail,
-                    retryable = app.unchuko.download.ErrorCopy.canRetry(row.errorKind),
-                    onAction = { vm.onRowAction(row) },
-                    // Failed rows: tap = the row action; long-press = details (also for sign-in / update fixes).
-                    modifier = Modifier.weight(1f).then(
-                        if (row.state == ItemState.Failed && !editing) {
-                            Modifier.combinedClickable(onClick = { vm.onRowAction(row) }, onLongClick = { vm.showDetails(row.id) })
-                        } else Modifier
-                    ),
-                )
-                if (editing) {
-                    Box(
-                        Modifier
-                            .background(UnchukoTheme.colors.surface)
-                            .clickable { onRemove(row) }
-                            .padding(end = 16.dp, start = 4.dp, top = 12.dp, bottom = 12.dp),
-                    ) {
-                        Icon(
-                            UIcons.Trash,
-                            contentDescription = "Remove",
-                            tint = UnchukoTheme.colors.danger,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+    val top = if (first) Radius.md else 0.dp
+    val bottom = if (last) Radius.md else 0.dp
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom))
+            .background(UnchukoTheme.colors.surface),
+    ) {
+        if (!first) USeparator()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            UDownloadItem(
+                title = row.title,
+                status = row.status,
+                state = row.state,
+                progress = row.progress,
+                thumbnail = row.thumbnail,
+                retryable = app.unchuko.download.ErrorCopy.canRetry(row.errorKind),
+                onAction = { vm.onRowAction(row) },
+                // Failed rows: tap = the row action; long-press = details (also for sign-in / update fixes).
+                modifier = Modifier.weight(1f).then(
+                    if (row.state == ItemState.Failed && !editing) {
+                        Modifier.combinedClickable(onClick = { vm.onRowAction(row) }, onLongClick = { vm.showDetails(row.id) })
+                    } else Modifier
+                ),
+            )
+            if (editing) {
+                Box(
+                    Modifier
+                        .background(UnchukoTheme.colors.surface)
+                        .clickable { onRemove(row) }
+                        .padding(end = 16.dp, start = 4.dp, top = 12.dp, bottom = 12.dp),
+                ) {
+                    Icon(
+                        UIcons.Trash,
+                        contentDescription = "Remove",
+                        tint = UnchukoTheme.colors.danger,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }

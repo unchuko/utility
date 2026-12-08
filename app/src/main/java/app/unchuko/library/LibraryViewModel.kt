@@ -3,6 +3,7 @@ package app.unchuko.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.distinctIgnoringResume
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.data.settings.LibraryViewModes
@@ -28,8 +29,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -100,15 +103,26 @@ class LibraryViewModel(
     /** One-off: "Play" started the selection queue, open this player screen. */
     val openPlayer: Flow<SelectionPlayTarget> = _openPlayer.receiveAsFlow()
 
+    /** The latest rows of the shown list, including resume positions [state] skips re-emitting for. */
+    @Volatile
+    private var latestShown: Map<Long, LibraryItem> = emptyMap()
+
+    /** [item] as last read from the database (its resume position may be newer than the one in [state]). */
+    private fun current(item: LibraryItem): LibraryItem = latestShown[item.id] ?: item
+
     val state: StateFlow<LibraryState> = filter.flatMapLatest { f ->
         val kind = kindOf(f.segment)
         combine(
-            dao.observeVisible(kind, null, null),
-            dao.observeVisible(kind, f.site, f.query.trim().ifEmpty { null }),
-        ) { allOfKind, shown ->
-            val folders = listOf(LibraryState.ALL) + allOfKind.map { it.site }.distinct()
+            dao.observeSites(kind).distinctUntilChanged(),
+            // The grid doesn't show resume positions: skip the re-emission each playback position save causes,
+            // but keep the newest rows for actions that write or play them (see [current]).
+            dao.observeVisible(kind, f.site, f.query.trim().ifEmpty { null })
+                .onEach { rows -> latestShown = rows.associateBy { it.id } }
+                .distinctIgnoringResume(),
+        ) { sites, shown ->
+            val folders = listOf(LibraryState.ALL) + sites
                 .map { Folder(it, siteDisplayName(it)) }
-                .sortedBy { it.label.lowercase() }
+                .sortedWith(compareBy({ it.label.lowercase() }, { it.siteKey }))
             // A folder, search or deletion that hides selected items drops them from the selection.
             selection.prune(shown.mapTo(HashSet()) { it.id })
             LibraryState(
@@ -211,7 +225,7 @@ class LibraryViewModel(
     /** The selected items in on-screen order; clears the selection (every action ends selection mode). */
     private fun takeSelection(): List<LibraryItem> {
         val ids = selection.selected.value
-        val items = state.value.items.filter { it.id in ids }
+        val items = state.value.items.filter { it.id in ids }.map(::current)
         selection.clear()
         return items
     }
@@ -247,7 +261,7 @@ class LibraryViewModel(
      */
     private suspend fun hideOne(item: LibraryItem): Boolean {
         try {
-            saveHidden(files.hide(item))
+            saveHidden(files.hide(current(item)))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

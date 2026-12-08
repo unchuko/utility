@@ -22,6 +22,15 @@ open class FakeLibraryDao(initial: List<LibraryItem> = emptyList()) : LibraryDao
             }.sortedByDescending { it.addedAt }
         }
 
+    override fun observeRecent(limit: Int): Flow<List<LibraryItem>> =
+        observeVisible(null, null, null).map { it.take(limit) }
+
+    override fun observeContinueWatching(limit: Int): Flow<List<LibraryItem>> =
+        observeVisible(null, null, null).map { all -> all.filter { it.resumePositionMs > 0 }.take(limit) }
+
+    override fun observeSites(kind: MediaKind?): Flow<List<String>> =
+        observeVisible(kind, null, null).map { all -> all.map { it.site }.distinct() }
+
     override fun observeHidden(): Flow<List<LibraryItem>> =
         items.map { all -> all.filter { it.isHidden }.sortedByDescending { it.addedAt } }
 

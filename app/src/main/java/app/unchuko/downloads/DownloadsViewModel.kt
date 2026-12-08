@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -129,7 +130,7 @@ class DownloadsViewModel(
     }
 
     val state: StateFlow<DownloadsState> = combine(
-        tasks, combine(settings, conditions, ::Pair), editing, updating, storage,
+        tasks.distinctUntilChanged(), combine(settings, conditions, ::Pair), editing, updating, storage,
     ) { all, (s, cond), edit, upd, store ->
         val rows = all.map { toRow(it, s, cond) }
         DownloadsState(
