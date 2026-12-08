@@ -13,6 +13,18 @@ interface LibraryDao {
     @Query("SELECT * FROM library_items WHERE isHidden = 0 AND (:kind IS NULL OR kind = :kind) AND (:site IS NULL OR site = :site) AND (:query IS NULL OR title LIKE '%' || :query || '%') ORDER BY addedAt DESC")
     fun observeVisible(kind: MediaKind?, site: String?, query: String?): Flow<List<LibraryItem>>
 
+    /** Home's "Recently added": the newest [limit] visible items, same order as [observeVisible]. */
+    @Query("SELECT * FROM library_items WHERE isHidden = 0 ORDER BY addedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<LibraryItem>>
+
+    /** Home's "Continue watching": the newest [limit] visible items with a saved resume position. */
+    @Query("SELECT * FROM library_items WHERE isHidden = 0 AND resumePositionMs > 0 ORDER BY addedAt DESC LIMIT :limit")
+    fun observeContinueWatching(limit: Int): Flow<List<LibraryItem>>
+
+    /** The sites of the visible items of [kind] (all kinds for null), for Library's folder chips. Unordered. */
+    @Query("SELECT DISTINCT site FROM library_items WHERE isHidden = 0 AND (:kind IS NULL OR kind = :kind)")
+    fun observeSites(kind: MediaKind?): Flow<List<String>>
+
     @Query("SELECT * FROM library_items WHERE isHidden = 1 ORDER BY addedAt DESC")
     fun observeHidden(): Flow<List<LibraryItem>>
 

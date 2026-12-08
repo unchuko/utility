@@ -6,7 +6,12 @@ import app.unchuko.data.database.UnchukoDatabase
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.data.entities.TaskState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -15,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -236,5 +242,87 @@ class DaoTest {
         val done = libraryDao.insert(imported(uri = "content://media/1", thumb = "https://x/t.jpg", site = "vimeo.com"))
         assertEquals(0, fill(done, uri = "content://media/1"))
         assertEquals("vimeo.com", libraryDao.byId(done)!!.site)
+    }
+
+    private fun row(
+        title: String,
+        addedAt: Long,
+        site: String = "youtube.com",
+        kind: MediaKind = MediaKind.Video,
+        hidden: Boolean = false,
+        resume: Long = 0,
+    ) = LibraryItem(
+        sourceUrl = "https://$site/$title", mediaId = title, title = title, uploader = null, site = site,
+        kind = kind, contentUri = "content://media/$title", thumbnailUri = null, durationSec = 60,
+        sizeBytes = 1, formatLabel = "720p", addedAt = addedAt, isHidden = hidden, resumePositionMs = resume,
+    )
+
+    @Test
+    fun observeRecentLimitsToTheNewestVisibleItems() = runTest {
+        (1..5).forEach { libraryDao.insert(row("v$it", addedAt = it.toLong())) }
+        libraryDao.insert(row("hidden", addedAt = 99, hidden = true))
+
+        assertEquals(listOf("v5", "v4", "v3"), libraryDao.observeRecent(3).first().map { it.title })
+        // Same rows and order as the full visible list, cut to the limit.
+        assertEquals(
+            libraryDao.observeVisible(null, null, null).first().take(3),
+            libraryDao.observeRecent(3).first(),
+        )
+    }
+
+    @Test
+    fun observeContinueWatchingKeepsOnlyStartedVisibleItemsNewestFirst() = runTest {
+        libraryDao.insert(row("unstarted", addedAt = 6))
+        libraryDao.insert(row("hiddenStarted", addedAt = 5, hidden = true, resume = 1_000))
+        (1..4).forEach { libraryDao.insert(row("s$it", addedAt = it.toLong(), resume = 1_000L * it)) }
+
+        assertEquals(listOf("s4", "s3"), libraryDao.observeContinueWatching(2).first().map { it.title })
+        assertEquals(listOf("s4", "s3", "s2", "s1"), libraryDao.observeContinueWatching(20).first().map { it.title })
+    }
+
+    @Test
+    fun observeSitesListsEachVisibleSiteOncePerKind() = runTest {
+        libraryDao.insert(row("a", 1, site = "youtube.com"))
+        libraryDao.insert(row("b", 2, site = "youtube.com"))
+        libraryDao.insert(row("c", 3, site = "vimeo.com"))
+        libraryDao.insert(row("d", 4, site = "soundcloud.com", kind = MediaKind.Audio))
+        libraryDao.insert(row("e", 5, site = "secret.example", hidden = true))
+
+        assertEquals(setOf("youtube.com", "vimeo.com"), libraryDao.observeSites(MediaKind.Video).first().toSet())
+        assertEquals(2, libraryDao.observeSites(MediaKind.Video).first().size)
+        assertEquals(listOf("soundcloud.com"), libraryDao.observeSites(MediaKind.Audio).first())
+        assertEquals(3, libraryDao.observeSites(null).first().size)
+    }
+
+    @Test
+    fun distinctIgnoringResumeSkipsResumeOnlyRewrites() = runTest {
+        val id = libraryDao.insert(row("a", 1))
+        libraryDao.insert(row("b", 2))
+        val emissions = mutableListOf<List<LibraryItem>>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) {
+            libraryDao.observeVisible(null, null, null).distinctIgnoringResume().collect { emissions += it }
+        }
+        suspend fun settle() = withContext(Dispatchers.Default) { delay(300) }
+        settle()
+        libraryDao.setResume(id, 5_000)
+        settle()
+        libraryDao.setResume(id, 10_000)
+        settle()
+        assertEquals(1, emissions.size)
+
+        libraryDao.update(libraryDao.byId(id)!!.copy(title = "renamed"))
+        settle()
+        assertEquals(2, emissions.size)
+        assertTrue(emissions.last().any { it.title == "renamed" })
+        job.cancel()
+    }
+
+    @Test
+    fun sameIgnoringResumeComparesEverythingElse() {
+        val a = row("a", 1)
+        assertTrue(sameIgnoringResume(listOf(a), listOf(a.copy(resumePositionMs = 9))))
+        assertFalse(sameIgnoringResume(listOf(a), listOf(a.copy(title = "x"))))
+        assertFalse(sameIgnoringResume(listOf(a), listOf(a, a)))
+        assertFalse(sameIgnoringResume(listOf(a, row("b", 2)), listOf(row("b", 2), a)))
     }
 }
