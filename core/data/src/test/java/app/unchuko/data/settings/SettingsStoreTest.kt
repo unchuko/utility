@@ -3,6 +3,8 @@ package app.unchuko.data.settings
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import app.unchuko.design.Accent
 import app.unchuko.design.AccentPreset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -74,6 +76,20 @@ class SettingsStoreTest {
 
         store.updateDownloads { it.copy(whileChargingOnly = false) }
         assertEquals(false, store.downloads.first().whileChargingOnly)
+    }
+
+    @Test
+    fun whileChargingStoredBeforeTheResetComesBackOffOnce() = runTest {
+        // Stored by a build before 1.1.0 switched the option off.
+        dataStore.edit { it[booleanPreferencesKey("download_charging_only")] = true }
+        assertEquals(false, store.downloads.first().whileChargingOnly)
+
+        store.updateDownloads { it.copy(wifiOnly = false) } // any downloads write completes the reset
+        assertEquals(false, store.downloads.first().whileChargingOnly)
+        assertEquals(false, dataStore.data.first()[booleanPreferencesKey("download_charging_only")])
+
+        store.updateDownloads { it.copy(whileChargingOnly = true) } // opting in again sticks
+        assertEquals(true, SettingsStore(dataStore).downloads.first().whileChargingOnly)
     }
 
     @Test
