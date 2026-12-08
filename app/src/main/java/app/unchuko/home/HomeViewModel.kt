@@ -3,6 +3,7 @@ package app.unchuko.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.distinctIgnoringResume
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.engine.extractFirstUrl
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,19 +36,22 @@ class HomeViewModel(
     private val clipboardUrl = MutableStateFlow<String?>(null)
 
     private val results = query.flatMapLatest { q ->
-        if (q.isBlank()) flowOf(emptyList()) else dao.observeVisible(null, null, q.trim())
+        if (q.isBlank()) flowOf(emptyList()) else dao.observeVisible(null, null, q.trim()).distinctIgnoringResume()
     }
 
+    // Each row reads only its own LIMIT query, and none redraws for a resume-position save (every few seconds
+    // during playback). "Continue watching" still changes when an item starts or finishes (position 0 or not).
     val state: StateFlow<HomeState> = combine(
-        dao.observeVisible(null, null, null),
+        dao.observeContinueWatching(SECTION_LIMIT).distinctIgnoringResume(),
+        dao.observeRecent(SECTION_LIMIT).distinctIgnoringResume(),
         query,
         results,
         clipboardUrl,
-    ) { all, q, found, clip ->
+    ) { started, recent, q, found, clip ->
         HomeState(
             loaded = true,
-            continueWatching = all.filter { it.resumePositionMs > 0 }.take(SECTION_LIMIT),
-            recentlyAdded = all.take(SECTION_LIMIT),
+            continueWatching = started,
+            recentlyAdded = recent,
             query = q,
             results = found,
             clipboardUrl = clip,
