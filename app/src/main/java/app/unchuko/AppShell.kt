@@ -14,9 +14,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
@@ -66,6 +63,10 @@ import app.unchuko.nav.PrivacySecurity
 import app.unchuko.nav.TAB_PAGE_COUNT
 import app.unchuko.nav.Tabs
 import app.unchuko.nav.backTargetPage
+import app.unchuko.nav.navEnter
+import app.unchuko.nav.navExit
+import app.unchuko.nav.navPopEnter
+import app.unchuko.nav.navPopExit
 import app.unchuko.nav.pageOf
 import app.unchuko.nav.tabAt
 import app.unchuko.nav.tabForRoute
@@ -129,8 +130,9 @@ fun AppShell(
     }
 
     // A swipe down threw the video screen off the bottom (minimized): that pop back to the tabs crossfades
-    // quickly, as nothing of the player is left to fade. ⌄ / Back keep the default transition. Set on each Player pop.
+    // quickly, as nothing of the player is left to fade. ⌄ / Back drop it as a modal (NavMotion.kt). Set on each Player pop.
     var swipedAway by remember { mutableStateOf(false) }
+    val reduced = UnchukoTheme.reducedMotion
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
     val onTabs = dest.isTabs()
@@ -159,12 +161,16 @@ fun AppShell(
         LocalSnackbar provides snackbar,
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
-            NavHost(navController = nav, startDestination = Tabs, modifier = Modifier.fillMaxSize()) {
-                composable<Tabs>(
-                    popEnterTransition = {
-                        if (swipedAway && initialState.destination.hasRoute<Player>()) fadeIn(tween(SWIPED_AWAY_POP_MS)) else null
-                    },
-                ) {
+            NavHost(
+                navController = nav,
+                startDestination = Tabs,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = { navEnter(reduced) },
+                exitTransition = { navExit(reduced) },
+                popEnterTransition = { navPopEnter(reduced, swipedAway) },
+                popExitTransition = { navPopExit(reduced, swipedAway) },
+            ) {
+                composable<Tabs> {
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
@@ -226,9 +232,7 @@ fun AppShell(
                         onImportCookies = { nav.navigate(ImportCookies) { launchSingleTop = true } },
                     )
                 }
-                composable<Player>(
-                    popExitTransition = { if (swipedAway) fadeOut(tween(SWIPED_AWAY_POP_MS)) else null },
-                ) { backStackEntry ->
+                composable<Player> { backStackEntry ->
                     val route = backStackEntry.toRoute<Player>()
                     // Pops this entry only (the swipe's pop comes after its throw; a deep link may be on top by then).
                     val exit = remember(backStackEntry) {
@@ -334,9 +338,6 @@ private fun PagerTabBar(pager: PagerState, onSelect: (Tab) -> Unit) {
     val selected by remember(pager) { derivedStateOf { tabAt(pager.targetPage) } }
     UTabBar(selected = selected, onSelect = onSelect)
 }
-
-/** The pop after a swipe threw the video screen away (the default is 700 ms). */
-private const val SWIPED_AWAY_POP_MS = 200
 
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
 private fun NavDestination?.isTabs(): Boolean = this?.hasRoute<Tabs>() == true
