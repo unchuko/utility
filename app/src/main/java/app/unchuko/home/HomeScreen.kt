@@ -153,7 +153,7 @@ fun HomeScreen(
                         style = UButtonStyle.Tinted,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    state.query.isNotBlank() -> VideoGrid(state.results, onClick = { onPlay(it.id) })
+                    state.query.isNotBlank() -> VideoGrid(state.results, onClick = { onPlay(it.id) }, onClickLabel = "Play")
                     state.libraryEmpty -> EmptyState(onPaste = { pasteDialog = true })
                     else -> {
                         if (state.continueWatching.isNotEmpty()) {
@@ -211,7 +211,7 @@ private fun CardSection(title: String, items: List<LibraryItem>, onSeeAll: () ->
             contentPadding = PaddingValues(0.dp),
         ) {
             items(items, key = { it.id }) { item ->
-                LibraryCard(item, width = 172.dp, onClick = { onPlay(item.id) })
+                LibraryCard(item, width = 172.dp, onClick = { onPlay(item.id) }, onClickLabel = "Play")
             }
         }
     }

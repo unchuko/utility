@@ -11,8 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,7 +153,9 @@ fun rememberCollapsingTitleState(): CollapsingTitleState =
  * [LazyGridState] or [ScrollState]). The big title hides before the list scrolls and comes back once the list
  * is at its top; a partly hidden title snaps to shown or hidden when scrolling stops. The small centered bar
  * title fades in only when the big title is fully hidden. Content that fits with the title shown keeps it.
- * Dragging on the header scrolls like dragging the list.
+ * Dragging on the header scrolls like dragging the list, through the same nested-scroll chain (so a parent
+ * pull-to-refresh sees a pull on the header). Set [topBarCovered] while an overlay hides the top bar, so
+ * TalkBack doesn't reach the bar (and its heading) underneath.
  */
 @Composable
 fun CollapsingLargeTitleScaffold(
@@ -164,6 +165,8 @@ fun CollapsingLargeTitleScaffold(
     state: CollapsingTitleState = rememberCollapsingTitleState(),
     trailing: @Composable () -> Unit = {},
     pinned: (@Composable ColumnScope.() -> Unit)? = null,
+    /** True while another bar (e.g. a selection bar) is laid over the top bar: its semantics are cleared. */
+    topBarCovered: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colors = UnchukoTheme.colors
@@ -203,14 +206,6 @@ fun CollapsingLargeTitleScaffold(
         }
     }
 
-    // Dragging the header or pinned area scrolls like the list: title first, then the list.
-    val headerDrag = rememberDraggableState { delta ->
-        val pre = connection.onPreScroll(Offset(0f, delta), NestedScrollSource.UserInput).y
-        val left = delta - pre
-        val byList = -scrollState.dispatchRawDelta(-left)
-        connection.onPostScroll(Offset(0f, pre + byList), Offset(0f, left - byList), NestedScrollSource.UserInput)
-    }
-
     // Content that shrank so it fits even with the title shown (e.g. a filter) shows the title again. Only for
     // lazy lists and grids, whose content size is known; a scrolling Column comes back on a pull down.
     LaunchedEffect(state, scrollState) {
@@ -239,15 +234,27 @@ fun CollapsingLargeTitleScaffold(
         }
     }
 
-    Column(modifier.fillMaxSize().background(colors.bg).windowInsetsPadding(WindowInsets.statusBars)) {
+    // The title connection wraps both the header and the content, so a drag on either runs the same nested-scroll
+    // chain: parents (pull-to-refresh) see it, the title collapses first, then the list scrolls.
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(colors.bg)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .nestedScroll(connection),
+    ) {
+        // Dragging the header or pinned area drives the list's own scroll state (as the list's own gesture does,
+        // with the list's direction), so it flings, stops a running fling on touch and ends in onPostFling's
+        // snap. Children (chips, the search field) keep taps and horizontal drags: this only takes over after
+        // vertical touch slop.
         Column(
-            Modifier.draggable(
-                headerDrag,
-                Orientation.Vertical,
-                onDragStopped = { runner.launch(scope, TitleAnimator.SNAP) { settle(state) } },
+            Modifier.scrollable(
+                state = scrollState,
+                orientation = Orientation.Vertical,
+                reverseDirection = true,
             ),
         ) {
-            TopBar(title, state.smallTitleVisible, trailing)
+            TopBar(title, state.smallTitleVisible, trailing, covered = topBarCovered)
             BigTitle(title, state)
             if (pinned != null) {
                 Column(
@@ -267,7 +274,7 @@ fun CollapsingLargeTitleScaffold(
                 .height(0.5.dp)
                 .drawBehind { if (scrollState.canScrollBackward) drawRect(colors.separator) },
         )
-        Box(Modifier.fillMaxWidth().weight(1f).nestedScroll(connection)) { content() }
+        Box(Modifier.fillMaxWidth().weight(1f)) { content() }
     }
 }
 
@@ -276,13 +283,16 @@ fun CollapsingLargeTitleScaffold(
  * width on both sides, so it stays centered and never runs under the trailing control at large font scales.
  */
 @Composable
-private fun TopBar(title: String, smallTitleVisible: Boolean, trailing: @Composable () -> Unit) {
+private fun TopBar(title: String, smallTitleVisible: Boolean, trailing: @Composable () -> Unit, covered: Boolean) {
     Layout(
         content = {
             Box { trailing() }
             Box { SmallTitle(title, smallTitleVisible) } // a node even while hidden
         },
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier),
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val trailingPlaceable = measurables[0].measure(loose)

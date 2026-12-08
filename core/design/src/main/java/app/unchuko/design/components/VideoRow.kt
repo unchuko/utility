@@ -36,7 +36,7 @@ val VideoRowThumbWidth = 96.dp
  * Selection contract (shared with [UVideoCard]): [onClick] is the tap (open/play, or toggle while selecting);
  * [onLongClick] is the long press (null = none). While [selectionMode] is true a leading circle checkmark
  * ([USelectionCheck]) shows and the row reads as a checkbox; [selected] fills that check and tints the row
- * with the soft accent. Both default to false, which renders the plain row.
+ * with the soft accent. Both default to false, which renders the plain row. TalkBack labels as [UVideoCard].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -53,6 +53,8 @@ fun UVideoRow(
     selected: Boolean = false,
     /** TalkBack label for the long-press action (e.g. "Select"). */
     onLongClickLabel: String? = null,
+    /** TalkBack label for the tap outside selection mode (e.g. "Play"); in selection mode it's Select/Deselect. */
+    onClickLabel: String? = null,
 ) {
     val colors = UnchukoTheme.colors
     Row(
@@ -60,7 +62,12 @@ fun UVideoRow(
             .fillMaxWidth()
             .then(if (selectionMode && selected) Modifier.background(colors.accentSoft) else Modifier)
             .selectionSemantics(selectionMode, selected)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+            .combinedClickable(
+                onClick = onClick,
+                onClickLabel = if (selectionMode) selectionToggleLabel(selected) else onClickLabel,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (selectionMode) selectionToggleLabel(selected) else onLongClickLabel,
+            )
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

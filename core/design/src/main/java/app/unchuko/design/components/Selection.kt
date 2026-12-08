@@ -53,6 +53,9 @@ fun USelectionCheck(selected: Boolean, modifier: Modifier = Modifier, size: Dp =
     }
 }
 
+/** TalkBack label for tapping an item in selection mode: what the tap will do to it. */
+fun selectionToggleLabel(selected: Boolean): String = if (selected) "Deselect" else "Select"
+
 /** In selection mode an item reads as a checkbox with its selected state; otherwise as a plain button. */
 internal fun Modifier.selectionSemantics(selectionMode: Boolean, selected: Boolean): Modifier =
     if (!selectionMode) this else semantics {

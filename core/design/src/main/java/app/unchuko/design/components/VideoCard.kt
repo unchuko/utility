@@ -31,6 +31,8 @@ import coil3.compose.AsyncImage
  * [onLongClick] is the long press (null = none). While [selectionMode] is true a circle checkmark
  * ([USelectionCheck]) shows on the artwork's top-end corner and the item reads as a checkbox; [selected] fills
  * that check and washes the artwork with the accent. Both default to false, which renders the plain card.
+ * In selection mode TalkBack labels the tap and the long press "Select" / "Deselect" ([selectionToggleLabel]);
+ * outside it they use [onClickLabel] / [onLongClickLabel].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -48,6 +50,8 @@ fun UVideoCard(
     selected: Boolean = false,
     /** TalkBack label for the long-press action (e.g. "Select"). */
     onLongClickLabel: String? = null,
+    /** TalkBack label for the tap outside selection mode (e.g. "Play"); in selection mode it's Select/Deselect. */
+    onClickLabel: String? = null,
 ) {
     val colors = UnchukoTheme.colors
 
@@ -55,7 +59,12 @@ fun UVideoCard(
         modifier = modifier
             .width(width)
             .selectionSemantics(selectionMode, selected)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel),
+            .combinedClickable(
+                onClick = onClick,
+                onClickLabel = if (selectionMode) selectionToggleLabel(selected) else onClickLabel,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (selectionMode) selectionToggleLabel(selected) else onLongClickLabel,
+            ),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(

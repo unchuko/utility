@@ -1,7 +1,10 @@
 package app.unchuko.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,11 +19,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.data.entities.LibraryItem
@@ -50,20 +57,46 @@ fun LargeTitleHeader(title: String, trailing: @Composable () -> Unit = {}) {
     }
 }
 
-/** 36dp accentSoft circle with an accent icon (header trailing action). */
+/** Visible size of [CircleIconButton]. */
+private val CircleIconSize = 36.dp
+
+/** Touch target of [CircleIconButton]: the accessibility minimum. */
+internal val CircleIconTouchTarget = 48.dp
+
+/**
+ * 36dp accentSoft circle with an accent icon (header trailing action). The touch target is 48dp, laid out
+ * around the circle but reported to the parent as 36dp, so the header bar doesn't grow.
+ */
 @Composable
 fun CircleIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit) {
     val colors = UnchukoTheme.colors
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(colors.accentSoft)
-            .clickable(onClick = onClick),
+            .reportedSize(CircleIconSize)
+            .size(CircleIconTouchTarget)
+            // The press ripple stays on the visible circle.
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = colors.accent, modifier = Modifier.size(20.dp))
+        Box(
+            Modifier
+                .size(CircleIconSize)
+                .clip(CircleShape)
+                .background(colors.accentSoft)
+                .indication(interaction, LocalIndication.current),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = contentDescription, tint = colors.accent, modifier = Modifier.size(20.dp))
+        }
     }
+}
+
+/** Lays the content out at its own (larger) size, centred, but reports [size] to the parent. */
+private fun Modifier.reportedSize(size: Dp): Modifier = layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints())
+    val reported = size.roundToPx()
+    layout(reported, reported) { placeable.place((reported - placeable.width) / 2, (reported - placeable.height) / 2) }
 }
 
 /** Title 3 section title with an optional Subhead accent action ("See all"). */
@@ -101,6 +134,8 @@ fun LibraryCard(
     selected: Boolean = false,
     /** TalkBack label for the long-press action (e.g. "Select"). */
     onLongClickLabel: String? = null,
+    /** TalkBack label for the tap outside selection mode (e.g. "Play"); selection mode says Select/Deselect. */
+    onClickLabel: String? = null,
 ) {
     UVideoCard(
         title = item.title,
@@ -114,6 +149,7 @@ fun LibraryCard(
         selectionMode = selectionMode,
         selected = selected,
         onLongClickLabel = onLongClickLabel,
+        onClickLabel = onClickLabel,
     )
 }
 
@@ -132,6 +168,8 @@ fun LibraryRow(
     selected: Boolean = false,
     /** TalkBack label for the long-press action (e.g. "Select"). */
     onLongClickLabel: String? = null,
+    /** TalkBack label for the tap outside selection mode (e.g. "Play"); selection mode says Select/Deselect. */
+    onClickLabel: String? = null,
 ) {
     UVideoRow(
         title = item.title,
@@ -145,6 +183,7 @@ fun LibraryRow(
         selectionMode = selectionMode,
         selected = selected,
         onLongClickLabel = onLongClickLabel,
+        onClickLabel = onClickLabel,
     )
 }
 
@@ -154,6 +193,7 @@ fun VideoGrid(
     items: List<LibraryItem>,
     onClick: (LibraryItem) -> Unit,
     onLongClick: ((LibraryItem) -> Unit)? = null,
+    onClickLabel: String? = null,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = 14.dp
@@ -167,6 +207,7 @@ fun VideoGrid(
                             width = cell,
                             onClick = { onClick(item) },
                             onLongClick = onLongClick?.let { { it(item) } },
+                            onClickLabel = onClickLabel,
                         )
                     }
                 }

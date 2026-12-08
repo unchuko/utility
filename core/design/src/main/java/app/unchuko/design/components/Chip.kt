@@ -10,6 +10,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UnchukoTheme
@@ -19,7 +22,9 @@ fun UChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** TalkBack state read after the label (e.g. "All downloads paused" on a Resume all chip). */
+    stateDescription: String? = null,
 ) {
     val colors = UnchukoTheme.colors
     val (bg, fg) = if (selected) {
@@ -32,7 +37,8 @@ fun UChip(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.full))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {

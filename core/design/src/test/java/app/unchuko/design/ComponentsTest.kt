@@ -10,10 +10,17 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import app.unchuko.design.components.Tab
+import app.unchuko.design.components.UButton
+import app.unchuko.design.components.UChip
 import app.unchuko.design.components.UFormatRow
 import app.unchuko.design.components.UListRow
 import app.unchuko.design.components.UTabBar
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,5 +108,25 @@ class ComponentsTest {
                 "Downloads tab should have selected=true"
             }
         }
+    }
+
+    @Test
+    fun chipIsAButtonWithItsStateDescription() {
+        composeTestRule.setContent {
+            UnchukoTheme { UChip("Resume all", selected = false, onClick = {}, stateDescription = "All downloads paused") }
+        }
+        composeTestRule.onNodeWithText("Resume all")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All downloads paused"))
+    }
+
+    @Test
+    fun buttonIsAButtonWithItsClickLabel() {
+        composeTestRule.setContent {
+            UnchukoTheme { UButton("Copy", onClick = {}, onClickLabel = "Copy technical details") }
+        }
+        val node = composeTestRule.onNodeWithText("Copy")
+        node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        assertEquals("Copy technical details", node.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
     }
 }

@@ -105,10 +105,12 @@ fun DownloadsScreen(
             ) {
                 UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly)
                 // One toggle; same text-only chip, so the pinned row keeps its height.
+                val allPaused = state.bulkAction == BulkAction.ResumeAll
                 UChip(
-                    if (state.bulkAction == BulkAction.ResumeAll) "Resume all" else "Pause all",
+                    if (allPaused) "Resume all" else "Pause all",
                     selected = false,
                     onClick = vm::toggleAll,
+                    stateDescription = bulkActionStateDescription(state.bulkAction),
                 )
             }
         },

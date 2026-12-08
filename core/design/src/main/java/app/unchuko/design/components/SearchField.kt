@@ -37,7 +37,7 @@ sealed interface USearchTrailing {
 }
 
 private val TrailingIconSize = 20.dp
-private val ClearTouchTarget = 44.dp
+private val ClearTouchTarget = 48.dp
 
 @Composable
 fun USearchField(
@@ -51,7 +51,7 @@ fun USearchField(
     val colors = UnchukoTheme.colors
     val shape = RoundedCornerShape(Radius.md)
 
-    // background(shape) instead of clip(): the clear button's 44dp touch area may
+    // background(shape) instead of clip(): the clear button's 48dp touch area may
     // overhang the field vertically and must not be clipped out of hit testing.
     Row(
         modifier = modifier
@@ -93,17 +93,17 @@ fun USearchField(
                 tint = colors.accent,
                 modifier = Modifier
                     .size(TrailingIconSize)
-                    .clickable(onClick = trailing.onClick)
+                    .clickable(role = Role.Button, onClick = trailing.onClick)
             )
             USearchTrailing.Clear -> if (value.isNotEmpty()) {
-                // Keeps the 44dp touch area from reaching over the end of the text.
+                // Keeps the 48dp touch area from reaching over the end of the text.
                 Spacer(Modifier.width(6.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .reportedSize(TrailingIconSize)
                         .size(ClearTouchTarget)
-                        .clickable(role = Role.Button) { onValueChange("") }
+                        .clickable(role = Role.Button, onClickLabel = "Clear") { onValueChange("") }
                 ) {
                     Icon(
                         imageVector = UIcons.CloseCircle,
@@ -119,7 +119,7 @@ fun USearchField(
 
 /**
  * Lays the content out at its own (larger) size but reports [size] to the parent, so a
- * 44dp touch target sits centred over a 20dp slot without growing the field's height
+ * 48dp touch target sits centred over a 20dp slot without growing the field's height
  * or width when it appears.
  */
 private fun Modifier.reportedSize(size: Dp): Modifier = layout { measurable, _ ->
