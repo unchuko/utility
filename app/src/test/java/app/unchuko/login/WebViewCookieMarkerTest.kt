@@ -120,6 +120,11 @@ class WebViewCookieMarkerTest {
         assertTrue(marker().exists())
     }
 
+    @Test fun markUsed_throwsWhenMarkerCantBeWritten() {
+        val notADir = tmp.newFile("plain-file")
+        kotlin.test.assertFailsWith<java.io.IOException> { WebViewCookieMarker.markUsed(notADir) }
+    }
+
     @Test fun markUsed_createsMissingDir() {
         val nested = File(dir, "missing")
         WebViewCookieMarker.markUsed(nested)

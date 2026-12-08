@@ -2,7 +2,10 @@ package app.unchuko.login
 
 import android.content.Context
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 
 /**
  * Tracks whether WebView's (unencrypted) cookie jar may hold sign-in cookies, so app start only loads the WebView
@@ -32,13 +35,30 @@ internal object WebViewCookieMarker {
 
     fun dir(context: Context): File = context.noBackupFilesDir
 
-    /** Records that the sign-in WebView is about to exist. Throws [IOException] if the marker can't be written. */
+    /**
+     * Records that the sign-in WebView is about to exist, durably (file and directory entry synced to disk, so a
+     * power loss right after can't drop it while the jar already holds cookies). Throws [IOException] if the marker
+     * can't be written; the caller must then not create the WebView.
+     */
     fun markUsed(dir: File) {
         loginStartedInProcess = true
         val marker = File(dir, MARKER)
         if (marker.exists()) return
         dir.mkdirs()
-        if (!marker.createNewFile() && !marker.exists()) throw IOException("Couldn't write ${marker.name}")
+        FileOutputStream(marker).use { out ->
+            out.write(1)
+            out.fd.sync()
+        }
+        syncDir(dir)
+    }
+
+    /** Best effort: persists the new directory entry. Not every file system allows syncing a directory. */
+    private fun syncDir(dir: File) {
+        try {
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
+        } catch (_: IOException) {
+        } catch (_: UnsupportedOperationException) {
+        }
     }
 
     /**

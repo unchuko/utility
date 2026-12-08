@@ -285,7 +285,8 @@ private fun destroyWebView(view: WebView) {
 
 @SuppressLint("SetJavaScriptEnabled") // Sign-in pages need JS; there is no JS interface and no app content.
 private fun createLoginWebView(context: Context, site: LoginSite, onRendererGone: (WebView) -> Unit): WebView {
-    // Before the WebView (or CookieManager) exists: a process killed from here on still gets its jar wiped next start.
+    // Durable marker before this WebView can store any cookie: if the process dies while it is open, the next start
+    // wipes the jar. No marker (IOException), no WebView: the caller shows an error instead.
     WebViewCookieMarker.markUsed(WebViewCookieMarker.dir(context))
     wipeWebViewState(context, null) // start clean: no leftovers from an earlier session
     return WebView(context).apply {
