@@ -20,15 +20,31 @@ import java.util.zip.ZipInputStream
  * - `yt-dlp.zip`: the zipapp, kept.
  * - `src-<sha256>/`: the extracted zipapp, named by the zip's hash, so an update never reuses a stale tree.
  *
- * Invariant: `yt-dlp` is runnable at every moment. A zipapp at `yt-dlp` (the library's bundled copy on first
- * run, a fresh update, or an earlier fallback) is the source of truth: it is copied to `yt-dlp.zip`, extracted to
- * a temp folder that is renamed into place only when complete, and only then is `yt-dlp` replaced (atomically)
- * by the launcher. Any failure leaves (or restores) the zipapp at `yt-dlp`. youtubedl-android copies its bundled
- * yt-dlp only when `yt-dlp` is missing, and reads the version from preferences, so it never touches the launcher.
+ * Invariant: `yt-dlp` is runnable at every moment, and a zipapp at `yt-dlp` is never replaced while it may be
+ * running (zipimport reopens the archive by path for lazy imports). A new tree is extracted to a temp folder that
+ * is renamed into place only when complete, and only then is `yt-dlp` replaced (atomically) by the launcher.
+ * Folders are renamed to a temp name before deletion, so a half-deleted tree never looks complete.
+ * - [install] (updater): the new zipapp goes to `yt-dlp.zip` and its tree is extracted while the old launcher
+ *   keeps running; only if extraction fails does the new zipapp itself go to `yt-dlp`.
+ * - [prepare] (engine init, before any yt-dlp run): a zipapp at `yt-dlp` (the library's bundled copy on first
+ *   run, or an earlier fallback) is the source of truth; it is kept as `yt-dlp.zip` and switched to the launcher.
+ * Any failure leaves (or restores) a zipapp at `yt-dlp`. A failed extraction is remembered, so a phone low on
+ * space does not re-copy and re-hash the zipapp on every start; it is retried once the file or the space changes.
+ *
+ * youtubedl-android copies its bundled yt-dlp only when `yt-dlp` is missing, and reads the version from
+ * preferences, so it never touches the launcher.
+ *
+ * Side effects of running from source, none of which the app uses: yt-dlp reports its install type as unknown
+ * (source) rather than zip, so `-U` refuses to self-update (the app has its own updater), and the plugin search
+ * path next to the executable moves from the zip's folder to the tree.
  */
 class YtDlpBytecode(
     private val dir: File,
     private val freeBytes: (File) -> Long = { it.usableSpace },
+    /** Re-copies the library's bundled zipapp to `yt-dlp` (youtubedl-android's `init_ytdlp`). */
+    private val restoreBundled: () -> Unit = {},
+    /** Test hook: called at each step of [install] that changes the folder. */
+    private val checkpoint: (String) -> Unit = {},
 ) {
     sealed interface Outcome {
         /** `yt-dlp` is the launcher; Python imports from [srcDir]. */
@@ -41,6 +57,7 @@ class YtDlpBytecode(
 
     private val entry get() = File(dir, ENTRY)
     private val zip get() = File(dir, ZIP)
+    private val failedMarker get() = File(dir, FAILED_MARKER)
 
     /**
      * Makes `yt-dlp` the launcher for the current zipapp. [deleteOld] removes other `src-*` trees and leftovers
@@ -49,13 +66,50 @@ class YtDlpBytecode(
      */
     fun prepare(deleteOld: Boolean): Outcome = synchronized(LOCK) {
         try {
-            prepareLocked(deleteOld)
+            prepareLocked(deleteOld, mayRestore = true)
         } catch (e: Exception) {
             fallback("${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
-    private fun prepareLocked(deleteOld: Boolean): Outcome {
+    /**
+     * Installs a verified, downloaded zipapp [newZipapp] (a file inside [dir]), which is moved away. While the
+     * new tree is extracted, `yt-dlp` stays whatever ran before; it is replaced atomically by the new launcher,
+     * or by the new zipapp if extraction fails. Old trees are kept until the next [prepare] with deleteOld.
+     * Throws [IOException] only if the new version could not be installed at all.
+     */
+    fun install(newZipapp: File): Outcome = synchronized(LOCK) {
+        if (kindOf(newZipapp) != Kind.ZIPAPP) {
+            moveReplacing(newZipapp, entry)
+            return Outcome.ZipFallback("Not a zipapp")
+        }
+        var failure: Failure? = null
+        try {
+            val key = sha256(newZipapp).take(KEY_LENGTH)
+            val src = File(dir, SRC_PREFIX + key)
+            failure = if (isCompleteTree(src)) null else {
+                discard(src)
+                extract(newZipapp, key, src)?.also { it.hash = key }
+            }
+            if (failure == null) {
+                checkpoint("extracted")
+                moveReplacing(newZipapp, zip)
+                checkpoint("zipKept")
+                writeLauncherIfChanged(src.name)
+                failedMarker.delete()
+                return Outcome.Launcher(src)
+            }
+        } catch (e: Exception) {
+            failure = Failure("${e.javaClass.simpleName}: ${e.message}")
+        }
+        // Only now, and atomically, does the new zipapp itself become what runs.
+        if (newZipapp.isFile) moveReplacing(newZipapp, entry) else copyAtomically(zip, entry)
+        val failed = failure ?: Failure("Unknown")
+        remember(failed)
+        Outcome.ZipFallback(failed.reason)
+    }
+
+    private fun prepareLocked(deleteOld: Boolean, mayRestore: Boolean): Outcome {
         if (deleteOld) deleteLeftovers()
         val kind = kindOf(entry)
         if (kind == Kind.LAUNCHER) {
@@ -64,32 +118,42 @@ class YtDlpBytecode(
             if (current != null && isCompleteTree(current)) return finish(current, deleteOld)
         }
         when (kind) {
-            Kind.ZIPAPP -> try {
-                copyAtomically(entry, zip)
-            } catch (e: IOException) {
-                return Outcome.ZipFallback("Could not keep the zip: ${e.message}")
+            Kind.ZIPAPP -> {
+                skipReason()?.let { return Outcome.ZipFallback(it) }
+                try {
+                    copyAtomically(entry, zip)
+                } catch (e: IOException) {
+                    return Outcome.ZipFallback("Could not keep the zip: ${e.message}")
+                }
             }
             else -> if (kindOf(zip) != Kind.ZIPAPP) {
-                // A launcher without its tree or zip cannot run: let youtubedl-android restore its bundled copy.
+                if (kind == Kind.OTHER) return Outcome.ZipFallback("No zip kept")
+                // A launcher without its tree or zip cannot run: restore the bundled copy and start over.
                 if (kind == Kind.LAUNCHER) entry.delete()
-                return if (kind == Kind.OTHER) Outcome.ZipFallback("No zip kept") else Outcome.NoYtDlp
+                if (!mayRestore) return Outcome.NoYtDlp
+                runCatching { restoreBundled() }
+                return if (kindOf(entry) == Kind.MISSING) Outcome.NoYtDlp else prepareLocked(deleteOld, false)
             }
         }
 
         val key = sha256(zip).take(KEY_LENGTH)
         val src = File(dir, SRC_PREFIX + key)
         if (!isCompleteTree(src)) {
-            src.deleteRecursively()
-            extract(key, src)?.let { return fallback(it) }
+            discard(src)
+            extract(zip, key, src)?.let {
+                it.hash = key
+                return fallback(it.reason).also { _ -> remember(it) }
+            }
         }
         writeLauncherIfChanged(src.name)
+        failedMarker.delete()
         return finish(src, deleteOld)
     }
 
     private fun finish(src: File, deleteOld: Boolean): Outcome {
         if (deleteOld) {
             dir.listFiles()?.filter { it.isDirectory && it.name.startsWith(SRC_PREFIX) && it.name != src.name }
-                ?.forEach { it.deleteRecursively() }
+                ?.forEach { discard(it) }
         }
         return Outcome.Launcher(src)
     }
@@ -97,21 +161,46 @@ class YtDlpBytecode(
     private fun launcherSrc(file: File): String? =
         Regex("\"($SRC_PREFIX[0-9a-f]+)\"").find(file.readText())?.groupValues?.get(1)
 
-    /** Extracts [zip] into [target] through a temp folder. Returns an error, or null on success. */
-    private fun extract(key: String, target: File): String? {
-        val need = zip.length() * SPACE_FACTOR
+    private class Failure(val reason: String, val need: Long = 0, var hash: String = "")
+
+    /** Extracts [source] into [target] through a temp folder. Returns the failure, or null on success. */
+    private fun extract(source: File, key: String, target: File): Failure? {
+        val need = source.length() * SPACE_FACTOR
         val free = freeBytes(dir)
-        if (free < need) return "Not enough space to extract yt-dlp ($free < $need bytes)"
+        if (free < need) return Failure("Not enough space to extract yt-dlp ($free < $need bytes)", need)
         val tmp = File(dir, "$TMP_SRC_PREFIX$key-${System.nanoTime()}")
         return try {
-            unzip(zip, tmp)
+            unzip(source, tmp)
             if (!isCompleteTree(tmp)) throw IOException("yt_dlp package missing from the zip")
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
             null
         } catch (e: Exception) {
             tmp.deleteRecursively()
-            "Extraction failed: ${e.message}"
+            Failure("Extraction failed: ${e.message}")
         }
+    }
+
+    /**
+     * Records a failed extraction of the zipapp now at `yt-dlp`: its size, time and hash, and the space it
+     * needed if space was the problem.
+     */
+    private fun remember(failure: Failure) {
+        runCatching {
+            val e = entry
+            failedMarker.writeText("${e.length()} ${e.lastModified()} ${failure.hash} ${failure.need}\n")
+        }
+    }
+
+    /** Why [prepare] should not try the zipapp at `yt-dlp` again, or null to try. */
+    private fun skipReason(): String? {
+        val parts = runCatching { failedMarker.readText().trim().split(" ") }.getOrNull() ?: return null
+        if (parts.size != 4) return null
+        val sameFile = parts[0] == entry.length().toString() && parts[1] == entry.lastModified().toString()
+        if (!sameFile) return null
+        val need = parts[3].toLongOrNull() ?: return null
+        if (need > 0 && freeBytes(dir) >= need) return null
+        return "Extraction failed before for this version (${parts[2]}); not retrying" +
+            if (need > 0) " until $need bytes are free" else ""
     }
 
     private fun unzip(zipapp: File, into: File) {
@@ -143,6 +232,13 @@ class YtDlpBytecode(
             if (kindOf(entry) != Kind.ZIPAPP && kindOf(zip) == Kind.ZIPAPP) copyAtomically(zip, entry)
         }
         return Outcome.ZipFallback(reason)
+    }
+
+    /** Renames [folder] to a temp name, then deletes it: an interrupted delete is a leftover, not a tree. */
+    private fun discard(folder: File) {
+        if (!folder.exists()) return
+        val doomed = File(dir, "$TMP_SRC_PREFIX${folder.name}-${System.nanoTime()}")
+        (if (folder.renameTo(doomed)) doomed else folder).deleteRecursively()
     }
 
     private fun writeLauncherIfChanged(srcName: String) {
@@ -206,11 +302,12 @@ class YtDlpBytecode(
         const val ENTRY = "yt-dlp"
         const val ZIP = "yt-dlp.zip"
         const val SRC_PREFIX = "src-"
-        private const val TMP_SRC_PREFIX = ".tmp-src-"
+        internal const val TMP_SRC_PREFIX = ".tmp-src-"
+        internal const val FAILED_MARKER = ".extract-failed"
         private const val PART = ".part"
         private const val KEY_LENGTH = 16
         /** Source about 3.3x the zip, plus `__pycache__` about as much again, plus headroom. */
-        private const val SPACE_FACTOR = 8L
+        internal const val SPACE_FACTOR = 8L
         /** A zipapp is `#!...python3\n` then the zip; a plain zip starts with the header. */
         private const val HEAD_BYTES = 1024
         internal const val LAUNCHER_MARKER = "# unchuko yt-dlp launcher"

@@ -233,4 +233,139 @@ class YtDlpBytecodeTest {
         assertEquals("not a zipapp", entry.readText())
         assertFalse(zip.exists())
     }
+
+    /** `yt-dlp` is the launcher and its tree is complete: what a running fetch or download needs. */
+    private fun assertRunnableLauncher(step: String) {
+        val text = entry.readText()
+        assertTrue("$step: launcher expected", text.contains(YtDlpBytecode.LAUNCHER_MARKER))
+        val src = Regex("\"(src-[0-9a-f]+)\"").find(text)!!.groupValues[1]
+        assertTrue("$step: tree complete", File(dir, "$src/yt_dlp/__init__.py").isFile)
+        assertTrue("$step: tree complete", File(dir, "$src/yt_dlp/YoutubeDL.py").isFile)
+    }
+
+    private fun download(bytes: ByteArray) = File(dir, "yt-dlp.download.tmp").apply { writeBytes(bytes) }
+
+    @Test
+    fun installNeverLeavesAZipappThatIsAboutToBeReplaced() {
+        entry.writeBytes(zipapp("1"))
+        val old = prepare() as Outcome.Launcher
+        val v2 = zipapp("2")
+        val steps = mutableListOf<String>()
+        val bytecode = YtDlpBytecode(
+            dir,
+            freeBytes = { assertRunnableLauncher("space check"); Long.MAX_VALUE },
+            checkpoint = { steps += it; assertRunnableLauncher(it) },
+        )
+
+        val out = bytecode.install(download(v2)) as Outcome.Launcher
+
+        assertEquals(listOf("extracted", "zipKept"), steps)
+        assertRunnableLauncher("after")
+        assertTrue(entry.readText().contains("\"${out.srcDir.name}\""))
+        assertEquals("__version__ = '2'\n", File(out.srcDir, "yt_dlp/__init__.py").readText())
+        assertArrayEquals(v2, zip.readBytes())
+        assertTrue(File(old.srcDir, "yt_dlp/__init__.py").isFile) // a running download may still use it
+        assertFalse(File(dir, "yt-dlp.download.tmp").exists())
+        assertTrue(leftovers().isEmpty())
+    }
+
+    @Test
+    fun installThatCannotExtractSwitchesToTheNewZipappOnlyAtTheEnd() {
+        entry.writeBytes(zipapp("1"))
+        prepare()
+        val v2 = zipapp("2")
+        val bytecode = YtDlpBytecode(dir, freeBytes = { assertRunnableLauncher("space check"); 0L })
+
+        val out = bytecode.install(download(v2))
+
+        assertTrue(out is Outcome.ZipFallback)
+        assertArrayEquals(v2, entry.readBytes())
+        assertFalse(File(dir, "yt-dlp.download.tmp").exists())
+    }
+
+    @Test
+    fun installOverTheBundledZipappSwapsInTheLauncher() {
+        entry.writeBytes(zipapp("1"))
+        val v2 = zipapp("2")
+
+        val out = YtDlpBytecode(dir).install(download(v2)) as Outcome.Launcher
+
+        assertRunnableLauncher("after")
+        assertEquals("__version__ = '2'\n", File(out.srcDir, "yt_dlp/__init__.py").readText())
+    }
+
+    @Test
+    fun installOfAnUnknownFileJustPutsItInPlace() {
+        entry.writeBytes(zipapp("1"))
+
+        assertTrue(YtDlpBytecode(dir).install(download("plain".toByteArray())) is Outcome.ZipFallback)
+        assertEquals("plain", entry.readText())
+    }
+
+    @Test
+    fun launcherWithoutTreeOrZipIsRestoredFromTheBundledCopyInTheSameProcess() {
+        val bundled = zipapp("bundled")
+        entry.writeBytes(zipapp("1"))
+        val first = prepare() as Outcome.Launcher
+        first.srcDir.deleteRecursively()
+        zip.delete()
+        var restores = 0
+        val bytecode = YtDlpBytecode(dir, restoreBundled = {
+            restores++
+            if (!entry.exists()) entry.writeBytes(bundled)
+        })
+
+        val out = bytecode.prepare(deleteOld = true) as Outcome.Launcher
+
+        assertEquals(1, restores)
+        assertRunnableLauncher("after")
+        assertEquals("__version__ = 'bundled'\n", File(out.srcDir, "yt_dlp/__init__.py").readText())
+        assertArrayEquals(bundled, zip.readBytes())
+    }
+
+    @Test
+    fun lowSpaceIsNotRetriedOnEveryInitButIsOnceSpaceFrees() {
+        entry.writeBytes(zipapp("1"))
+        val need = entry.length() * YtDlpBytecode.SPACE_FACTOR
+        assertTrue(prepare(free = need - 1) is Outcome.ZipFallback)
+        zip.delete() // shows whether the next run copies the zipapp again
+
+        val skipped = prepare(free = need - 1)
+
+        assertTrue(skipped is Outcome.ZipFallback)
+        assertTrue((skipped as Outcome.ZipFallback).reason.contains("not retrying"))
+        assertFalse(zip.exists())
+        assertTrue(prepare(free = need) is Outcome.Launcher)
+        assertFalse(File(dir, YtDlpBytecode.FAILED_MARKER).exists())
+    }
+
+    @Test
+    fun brokenZipappIsNotRetriedUntilANewOneArrives() {
+        val app = zipapp("1", withPackage = false)
+        entry.writeBytes(app)
+        assertTrue(prepare() is Outcome.ZipFallback)
+        zip.delete()
+
+        assertTrue(prepare() is Outcome.ZipFallback)
+        assertFalse(zip.exists())
+
+        entry.writeBytes(zipapp("2"))
+        assertTrue(prepare() is Outcome.Launcher)
+    }
+
+    @Test
+    fun oldTreesAreRenamedAwayBeforeDeletion() {
+        entry.writeBytes(zipapp("1"))
+        val old = prepare() as Outcome.Launcher
+        entry.writeBytes(zipapp("2"))
+        prepare(deleteOld = false)
+        // An interrupted delete from an earlier run: a renamed, half-deleted tree.
+        File(dir, ".tmp-src-${old.srcDir.name}-1/yt_dlp").mkdirs()
+
+        prepare(deleteOld = true)
+
+        assertFalse(old.srcDir.exists())
+        assertTrue(leftovers().isEmpty())
+        assertEquals(1, srcDirs().size)
+    }
 }

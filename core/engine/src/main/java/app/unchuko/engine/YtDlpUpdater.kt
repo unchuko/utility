@@ -11,8 +11,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 sealed interface UpdateOutcome {
@@ -86,27 +84,15 @@ class YtDlpUpdater(
                     return@withContext UpdateOutcome.Failed("Failed to set executable bit")
                 }
 
-                // Atomic move to final location
-                val binaryFile = File(installDir, "yt-dlp")
+                // Extract the new version beside the running one, then switch `yt-dlp` atomically to its launcher
+                // (or, if extraction fails, to the new zipapp). Old trees stay until the next engine init: a
+                // running download may still import from one.
                 try {
-                    Files.move(
-                        tempFile.toPath(),
-                        binaryFile.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING
-                    )
+                    YtDlpBytecode(installDir).install(tempFile)
                 } catch (e: Exception) {
-                    // Fallback to renameTo
-                    if (!tempFile.renameTo(binaryFile)) {
-                        tempFile.delete()
-                        return@withContext UpdateOutcome.Failed("Failed to install binary")
-                    }
+                    tempFile.delete()
+                    return@withContext UpdateOutcome.Failed("Failed to install binary")
                 }
-
-                // The new zipapp is runnable now; switch to an extracted tree for cached bytecode (it falls back
-                // to the zipapp on failure). Old trees stay until the next engine init: a running download may
-                // still import from one.
-                YtDlpBytecode(installDir).prepare(deleteOld = false)
 
                 // Update preferences only after successful install
                 prefs.edit()
