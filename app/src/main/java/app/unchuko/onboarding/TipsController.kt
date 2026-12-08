@@ -15,6 +15,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Runs an onboarding settings write; a failure (DataStore I/O) is swallowed and reported as false, so onboarding
+ * never crashes and always falls through to Home. Cancellation still propagates.
+ */
+internal suspend fun writeOrIgnore(write: suspend () -> Unit): Boolean = try {
+    write()
+    true
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    false
+}
 
 /** Spotlight target ids (Modifier.spotlightTarget) on Home and the tab bar. */
 const val TIP_HOME_PASTE = "home.paste"
@@ -49,14 +63,30 @@ class TipsController internal constructor(
 
     val shouldShowTips: Flow<Boolean> = downloads.map { it.onboarded && !it.tipsDone }.distinctUntilChanged()
 
-    suspend fun markDone() = update { it.copy(tipsDone = true) }
+    /**
+     * True while the running tour came from "Show tips again": tips only, no permission reason or request (a
+     * second prompt after a denial could make it permanent). In memory: after a restart it's a normal tour again.
+     */
+    @Volatile
+    var replaying: Boolean = false
+        private set
 
-    suspend fun replay() = update { it.copy(tipsDone = false) }
+    /** A failed write (DataStore I/O) is ignored: the tips must never crash or block the app. */
+    suspend fun markDone() {
+        writeOrIgnore { update { it.copy(tipsDone = true) } }
+    }
 
-    /** Tips finished or skipped: never again (until replayed), then the runtime permissions, if any. */
+    suspend fun replay() {
+        replaying = true
+        writeOrIgnore { update { it.copy(tipsDone = false) } }
+    }
+
+    /** Tips finished or skipped: never again (until replayed), then the runtime permissions unless replayed. */
     suspend fun finish(permissions: Array<String>, request: (Array<String>) -> Unit) {
+        val replayed = replaying
+        replaying = false
         markDone()
-        if (permissions.isNotEmpty()) request(permissions)
+        if (!replayed && permissions.isNotEmpty()) request(permissions)
     }
 }
 
@@ -75,8 +105,12 @@ fun OnboardingTips(
 ) {
     val pending by controller.shouldShowTips.collectAsStateWithLifecycle(initialValue = false)
     val scope = rememberCoroutineScope()
-    val steps = remember(permissions) { tipSteps(askNotifications = Manifest.permission.POST_NOTIFICATIONS in permissions) }
-    val state = if (pending && allowed) rememberSpotlightState(steps) else null
+    val running = pending && allowed
+    // Fixed when a tour starts (a replay carries no permission reason); finish() clearing the flag doesn't restart it.
+    val steps = remember(running, permissions) {
+        tipSteps(askNotifications = !controller.replaying && Manifest.permission.POST_NOTIFICATIONS in permissions)
+    }
+    val state = if (running) rememberSpotlightState(steps) else null
     SpotlightHost(
         state = state,
         onFinished = { scope.launch { controller.finish(permissions, requestPermissions) } },

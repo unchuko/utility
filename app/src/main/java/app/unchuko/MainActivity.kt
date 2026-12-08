@@ -33,6 +33,7 @@ import app.unchuko.onboarding.OnboardingTips
 import app.unchuko.onboarding.TipsController
 import app.unchuko.onboarding.WelcomeContent
 import app.unchuko.onboarding.onboardingStage
+import app.unchuko.onboarding.writeOrIgnore
 import org.koin.compose.koinInject
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -82,7 +83,11 @@ class MainActivity : FragmentActivity() {
         syncAutoPip()
         // Loaded once per activity; null until DataStore has answered (no default-theme flash).
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
-        val downloadsState = settings.downloads.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
+        // Only the onboarding fields, so other download-setting changes don't recompose the root.
+        val downloadsState = settings.downloads
+            .map { DownloadSettings(onboarded = it.onboarded, onboardingStep = it.onboardingStep) }
+            .distinctUntilChanged()
+            .stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         splash.setKeepOnScreenCondition { !shellReady(themeState.value, downloadsState.value?.onboarded) }
         syncSplashIcon()
         // On recreation the route was already opened; the restored back stack has it.
@@ -214,11 +219,13 @@ fun OnboardingHost(
 ) {
     val scope = rememberCoroutineScope()
     val reduced = UnchukoTheme.reducedMotion
-    fun save(transform: (DownloadSettings) -> DownloadSettings) {
-        scope.launch { update(transform) }
+    // If a write fails (DataStore I/O), move on anyway for this session: onboarding never blocks reaching Home.
+    var fallback by remember { mutableStateOf<OnboardingStage?>(null) }
+    fun save(next: OnboardingStage, transform: (DownloadSettings) -> DownloadSettings) {
+        scope.launch { fallback = if (writeOrIgnore { update(transform) }) null else next }
     }
     AnimatedContent(
-        targetState = onboardingStage(settings),
+        targetState = fallback ?: onboardingStage(settings),
         transitionSpec = {
             sharedAxisX(
                 forward = targetState.ordinal > initialState.ordinal,
@@ -230,11 +237,11 @@ fun OnboardingHost(
     ) { stage ->
         when (stage) {
             OnboardingStage.Welcome -> WelcomeContent(onGetStarted = {
-                save { it.copy(onboardingStep = DownloadSettings.STEP_APPEARANCE) }
+                save(OnboardingStage.MakeItYours) { it.copy(onboardingStep = DownloadSettings.STEP_APPEARANCE) }
             })
             OnboardingStage.MakeItYours -> makeItYours(
-                { save { it.copy(onboarded = true) } },
-                { save { it.copy(onboardingStep = DownloadSettings.STEP_WELCOME) } },
+                { save(OnboardingStage.Shell) { it.copy(onboarded = true) } },
+                { save(OnboardingStage.Welcome) { it.copy(onboardingStep = DownloadSettings.STEP_WELCOME) } },
             )
             OnboardingStage.Shell -> shell()
         }

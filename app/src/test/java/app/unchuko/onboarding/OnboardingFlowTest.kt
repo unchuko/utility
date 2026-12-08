@@ -46,13 +46,17 @@ class OnboardingFlowTest {
     private val appearance = AppearanceViewModel(theme, { t -> theme.update(t) }, { AppIcon.Light })
 
     /** The real host + Make it yours on fake stores; the shell is a marker. */
-    private fun show(store: FakeDownloadsStore, reduced: Boolean = true) {
+    private fun show(
+        store: FakeDownloadsStore,
+        reduced: Boolean = true,
+        update: suspend ((DownloadSettings) -> DownloadSettings) -> Unit = store.update,
+    ) {
         compose.setContent {
             UnchukoTheme(reducedMotion = reduced) {
                 val settings by store.flow.collectAsState()
                 OnboardingHost(
                     settings = settings,
-                    update = store.update,
+                    update = update,
                     makeItYours = { onDone, onBack -> MakeItYoursScreen(onDone, onBack, appearance) },
                     shell = { Text("SHELL") },
                 )
@@ -129,6 +133,39 @@ class OnboardingFlowTest {
         compose.onNodeWithText("SHELL").assertExists()
         // System theme, default accent, Light icon: nothing written.
         assertEquals(ThemeSettings(), theme.value)
+    }
+
+    @Test
+    fun skipAfterPicksRestoresDefaults() {
+        theme.value = ThemeSettings(highContrast = true)
+        val store = FakeDownloadsStore(DownloadSettings(onboardingStep = DownloadSettings.STEP_APPEARANCE))
+        show(store)
+        compose.onNodeWithText("Dark").performScrollTo().performClick()
+        compose.onNode(clickLabel("Blue")).performScrollTo().performClick()
+        compose.onNodeWithTag(iconTileTag(AppIcon.Mono)).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(AppIcon.Mono.key, theme.value.appIcon)
+
+        compose.onNodeWithText("Skip").performClick()
+        compose.waitForIdle()
+        assertTrue(store.flow.value.onboarded)
+        // Skip = defaults: system theme, default accent, Light icon (so no launcher switch at the next stop);
+        // settings this screen doesn't offer are left alone.
+        assertEquals(ThemeSettings(highContrast = true), theme.value)
+        assertNull(appearance.iconNotice.value)
+    }
+
+    @Test
+    fun failedWritesFallThroughToHome() {
+        // DataStore broken: every write throws. The flow still moves on and reaches the shell, never crashes.
+        val store = FakeDownloadsStore()
+        show(store, update = { throw java.io.IOException("disk full") })
+        compose.onNodeWithText("Get Started").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Make it yours").assertExists()
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("SHELL").assertExists()
     }
 
     @Test

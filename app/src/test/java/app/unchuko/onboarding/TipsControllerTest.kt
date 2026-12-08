@@ -224,4 +224,42 @@ class TipsControllerTest {
         assertTrue(store.flow.value.tipsDone)
         assertEquals(1, requested.size)
     }
+
+    @Test
+    fun replayedTipsNeverAskPermissions() = runTest {
+        // Show tips again: the tips only, no reason line and no second permission prompt.
+        val store = FakeDownloadsStore(DownloadSettings(onboarded = true, tipsDone = true))
+        val tips = store.tips()
+        tips.replay()
+        val requested = mutableListOf<List<String>>()
+        compose.setContent {
+            UnchukoTheme(reducedMotion = true) {
+                OnboardingTips(tips, allowed = true, requestPermissions = { requested += it.toList() },
+                    permissions = onboardingPermissions(33)) { targets(ALL_TIP_TARGETS)() }
+            }
+        }
+        compose.waitForIdle()
+        repeat(3) {
+            compose.onNodeWithText("Next").performClick()
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("Themes, Wi-Fi only and more.").assertExists()
+        compose.onNodeWithText(PERMISSION_REASON, substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Done").performClick()
+        compose.waitForIdle()
+        assertTrue(store.flow.value.tipsDone)
+        assertTrue(requested.isEmpty())
+    }
+
+    @Test
+    fun failedWritesDontCrash() = runTest {
+        val broken = TipsController(MutableStateFlow(DownloadSettings(onboarded = true))) {
+            throw java.io.IOException("disk full")
+        }
+        val requested = mutableListOf<List<String>>()
+        // Finishing still asks the permissions; replay just does nothing.
+        broken.finish(onboardingPermissions(33)) { requested += it.toList() }
+        broken.replay()
+        assertEquals(1, requested.size)
+    }
 }
