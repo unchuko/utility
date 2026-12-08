@@ -243,6 +243,25 @@ class LibraryScreenSelectionTest {
     }
 
     @Test
+    fun selectionBarsIgnoreTapsWhileAnimatingOut() {
+        val vm = show()
+        compose.waitForIdle()
+        compose.runOnIdle { vm.startSelection(1L) }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { vm.clearSelection() }
+        compose.mainClock.advanceTimeBy(50)
+        // Mid-exit: "Select all" is still on screen but must not bring the ended selection back.
+        compose.onNode(hasText("Select all")).performSemanticsAction(SemanticsActions.OnClick)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+
+        assertEquals(false, vm.selectionMode.value)
+        assertEquals(emptySet<Long>(), vm.selected.value)
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertDoesNotExist()
+    }
+
+    @Test
     fun reducedMotionSelectionBarsAppearAndLeaveOnTheNextFrame() {
         val vm = show(reduced = true)
         compose.waitForIdle()

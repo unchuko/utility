@@ -256,6 +256,8 @@ fun LibraryScreen(
             }
         }
 
+        // The bars stay on screen while they animate out; by then the selection has ended, so taps do nothing.
+        fun whileSelecting(action: () -> Unit): () -> Unit = { if (vm.selectionMode.value) action() }
         AnimatedVisibility(
             visible = selectionMode,
             enter = containerEnter(expandFrom = Alignment.Top, reduced = reduced),
@@ -265,8 +267,8 @@ fun LibraryScreen(
             LibrarySelectionTopBar(
                 count = barState.count,
                 allSelected = barState.allSelected,
-                onSelectAll = vm::selectAll,
-                onClear = vm::clearSelection,
+                onSelectAll = whileSelecting(vm::selectAll),
+                onClear = whileSelecting(vm::clearSelection),
                 modifier = Modifier.pointerInput(Unit) {}, // keeps taps off the header bar underneath
             )
         }
@@ -279,12 +281,12 @@ fun LibraryScreen(
             // Exactly one selected: "More" opens the old long-press menu for it.
             val single = selected.singleOrNull()?.let { id -> state.items.firstOrNull { it.id == id } }
             LibrarySelectionActionBar(
-                onPlay = vm::playSelection,
-                onQueue = vm::addSelectionToQueue,
-                onHide = vm::hideSelection,
-                onDelete = { confirmBulkDelete = true },
+                onPlay = whileSelecting(vm::playSelection),
+                onQueue = whileSelecting(vm::addSelectionToQueue),
+                onHide = whileSelecting(vm::hideSelection),
+                onDelete = whileSelecting { confirmBulkDelete = true },
                 enabled = !busy,
-                onMore = single?.let { item -> { menuFor = item } },
+                onMore = single?.let { item -> whileSelecting { menuFor = item } },
                 modifier = Modifier.onSizeChanged { actionBarHeight = with(density) { it.height.toDp() } },
             )
         }
