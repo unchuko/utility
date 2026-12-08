@@ -28,11 +28,13 @@ class AppearanceViewModelTest {
     @After fun tearDown() = Dispatchers.resetMain()
 
     private val store = MutableStateFlow(ThemeSettings())
+    private var launcherIcon: AppIcon? = AppIcon.Light
     // Lazy: viewModelScope binds Dispatchers.Main on creation, which must be after setMain.
     private val vm by lazy {
         AppearanceViewModel(
             theme = store,
             update = { transform -> store.value = transform(store.value) },
+            enabledIcon = { launcherIcon },
         )
     }
 
@@ -92,6 +94,16 @@ class AppearanceViewModelTest {
         assertNull(vm.iconNotice.value)
         assertEquals(AppIcon.Light, AppIcon.fromKey("unknown"))
         assertEquals(AppIcon.Light, AppIcon.fromKey("default"))
+    }
+
+    @Test
+    fun noNoticeWhenPickingTheIconTheLauncherStillShows() = runTest(dispatcher) {
+        backgroundScope.launch { vm.state.collect {} }
+        vm.selectIcon(AppIcon.Sunset)
+        assertEquals("Your new icon will appear on your home screen after you leave the app.", vm.iconNotice.value)
+        vm.selectIcon(AppIcon.Light) // back to the still-enabled alias before leaving
+        assertEquals("light", store.value.appIcon)
+        assertNull(vm.iconNotice.value)
     }
 
     @Test

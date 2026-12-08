@@ -3,6 +3,7 @@ package app.unchuko.appearance
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.R
@@ -45,16 +46,29 @@ fun interface AppIconSwitcher {
 /** Old launcher aliases no AppIcon uses any more; still in the manifest (see the note there), always switched off. */
 val LEGACY_LAUNCHER_ALIASES = listOf("app.unchuko.LauncherLight")
 
-/** Enables [AppIcon.alias] first (so a launcher entry always exists), then disables the others and the legacy ones. */
+/**
+ * Enables [AppIcon.alias] first (so a launcher entry always exists), then disables the others and the legacy ones.
+ * API 33+: one setComponentEnabledSettings call (one PACKAGE_CHANGED broadcast), the target still first.
+ */
 class PackageManagerIconSwitcher(private val context: Context) : AppIconSwitcher {
     override fun apply(icon: AppIcon) {
         val pm = context.packageManager
-        fun set(alias: String, state: Int) = pm.setComponentEnabledSetting(
-            ComponentName(context.packageName, alias), state, PackageManager.DONT_KILL_APP,
-        )
-        set(icon.alias, PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
-        (AppIcon.entries.filter { it != icon }.map { it.alias } + LEGACY_LAUNCHER_ALIASES)
-            .forEach { set(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        val states = listOf(icon.alias to PackageManager.COMPONENT_ENABLED_STATE_ENABLED) +
+            (AppIcon.entries.filter { it != icon }.map { it.alias } + LEGACY_LAUNCHER_ALIASES)
+                .map { it to PackageManager.COMPONENT_ENABLED_STATE_DISABLED }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.setComponentEnabledSettings(
+                states.map { (alias, state) ->
+                    PackageManager.ComponentEnabledSetting(
+                        ComponentName(context.packageName, alias), state, PackageManager.DONT_KILL_APP,
+                    )
+                },
+            )
+        } else {
+            states.forEach { (alias, state) ->
+                pm.setComponentEnabledSetting(ComponentName(context.packageName, alias), state, PackageManager.DONT_KILL_APP)
+            }
+        }
     }
 }
 
@@ -112,6 +126,7 @@ fun Accent.displayName(): String = when (this) {
 class AppearanceViewModel(
     theme: Flow<ThemeSettings>,
     private val update: suspend ((ThemeSettings) -> ThemeSettings) -> Unit,
+    private val enabledIcon: () -> AppIcon? = { null },
 ) : ViewModel() {
     val state: StateFlow<ThemeSettings> = theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeSettings())
 
@@ -157,7 +172,8 @@ class AppearanceViewModel(
     fun selectIcon(icon: AppIcon) {
         if (AppIcon.fromKey(state.value.appIcon) == icon) return
         edit { it.copy(appIcon = icon.key) }
-        _iconNotice.value = ICON_NOTICE_MESSAGE
+        // Picking back the icon the launcher still shows changes nothing on the home screen.
+        _iconNotice.value = if (enabledIcon() == icon) null else ICON_NOTICE_MESSAGE
     }
 
     fun dismissIconNotice() {

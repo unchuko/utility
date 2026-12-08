@@ -94,6 +94,11 @@ class ManifestTest {
         set("app.unchuko.LauncherMono", PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
         assertEquals(null, enabledLauncherIcon(context))
         set("app.unchuko.LauncherMono", PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+        // No launcher entry at all is unknown too.
+        (AppIcon.entries.map { it.alias } + "app.unchuko.LauncherLight")
+            .forEach { set(it, PackageManager.COMPONENT_ENABLED_STATE_DISABLED) }
+        assertEquals(null, enabledLauncherIcon(context))
+        set("app.unchuko.LauncherLight", PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
 
         // Picking any icon switches the legacy alias off, leaving exactly the chosen one.
         PackageManagerIconSwitcher(context).apply(AppIcon.Mono)

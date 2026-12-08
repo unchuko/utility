@@ -239,7 +239,8 @@ val appModule = module {
     }
     viewModel {
         val store = get<SettingsStore>()
-        AppearanceViewModel(store.theme, { store.updateTheme(it) })
+        val context = androidContext()
+        AppearanceViewModel(store.theme, { store.updateTheme(it) }, { app.unchuko.appearance.enabledLauncherIcon(context) })
     }
     viewModel {
         val library = get<LibraryDao>()
