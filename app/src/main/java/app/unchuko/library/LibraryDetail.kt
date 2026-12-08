@@ -98,15 +98,15 @@ fun LibraryItemMenu(
                 modifier = Modifier.padding(start = 16.dp, bottom = 12.dp),
             )
             UGroup {
-                MenuRow("Play", UIcons.Play, colors.accent) { onDismiss(); onPlay() }
+                MenuRow("Play", UIcons.Play, colors.accent) { dismiss(onPlay) }
                 USeparator()
-                MenuRow("Play audio only", UIcons.Music, colors.accent) { onDismiss(); onPlayAudio() }
+                MenuRow("Play audio only", UIcons.Music, colors.accent) { dismiss(onPlayAudio) }
                 USeparator()
-                MenuRow("Hide", UIcons.EyeOff, colors.label2) { onDismiss(); onHide() }
+                MenuRow("Hide", UIcons.EyeOff, colors.label2) { dismiss(onHide) }
                 USeparator()
-                MenuRow("Delete", UIcons.Trash, colors.danger) { onDismiss(); onDelete() }
+                MenuRow("Delete", UIcons.Trash, colors.danger) { dismiss(onDelete) }
                 USeparator()
-                MenuRow("Share file", UIcons.Link, colors.success) { onDismiss(); onShare() }
+                MenuRow("Share file", UIcons.Link, colors.success) { dismiss(onShare) }
             }
         }
     }

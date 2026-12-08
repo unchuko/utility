@@ -59,13 +59,13 @@ fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onRemove: () -> U
             }
             Spacer(Modifier.height(Spacing.xxl))
             if (ErrorCopy.canRetry(row.errorKind)) {
-                UButton("Try again", onClick = onRetry, modifier = Modifier.fillMaxWidth())
+                UButton("Try again", onClick = { dismiss(onRetry) }, modifier = Modifier.fillMaxWidth())
             } else {
                 // Removed / private: retrying can't help, so offer clearing it instead.
-                UButton("Remove from Downloads", onClick = onRemove, style = UButtonStyle.Tinted, modifier = Modifier.fillMaxWidth())
+                UButton("Remove from Downloads", onClick = { dismiss(onRemove) }, style = UButtonStyle.Tinted, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(Spacing.sm))
-            UButton("Close", onClick = onClose, style = UButtonStyle.Plain, modifier = Modifier.fillMaxWidth())
+            UButton("Close", onClick = { dismiss() }, style = UButtonStyle.Plain, modifier = Modifier.fillMaxWidth())
         }
     }
 }

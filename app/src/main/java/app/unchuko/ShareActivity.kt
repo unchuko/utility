@@ -1,6 +1,7 @@
 package app.unchuko
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +21,8 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
  * Share target. Shows the format sheet over the app the link came from (translucent theme); closing the
- * sheet finishes the activity.
+ * sheet finishes the activity. The sheet slides itself away first (USheet dismiss), so the window closes with no
+ * animation of its own. Download enqueues before the sheet starts to slide.
  *
  * Not behind the app lock (Ruling: may queue downloads while locked): it shows only the shared link's formats
  * and never library content. Its window is FLAG_SECURE while the lock is on, like the main activity.
@@ -31,6 +33,7 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
         secureWindowWhileLockEnabled(settings.lock)
         val shared = sharedText(intent)
         if (shared == null) {
@@ -47,13 +50,23 @@ class ShareActivity : ComponentActivity() {
                 FormatSheet(
                     vm,
                     SheetActions(
-                        onClose = ::finish,
-                        onQueued = ::finish,
+                        onClose = ::close,
+                        onQueued = ::close,
                         onSignIn = { key -> openMain("${MainActivity.ROUTE_LOGIN_PREFIX}$key") },
                         onImportCookies = { openMain(MainActivity.ROUTE_IMPORT_COOKIES) },
                     ),
                 )
             }
+        }
+    }
+
+    /** The sheet has already slid down: finish without a second, window-level exit animation. */
+    private fun close() {
+        if (isFinishing) return
+        finish()
+        if (Build.VERSION.SDK_INT < 34) {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
         }
     }
 

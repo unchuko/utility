@@ -112,10 +112,7 @@ fun AppearanceScreen(onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel
     }
 
     if (customPicker) CustomAccentSheet(vm, theme.accent, onDismiss = { customPicker = false })
-    if (iconPicker) AppIconSheet(AppIcon.fromKey(theme.appIcon), onSelect = {
-        iconPicker = false
-        vm.selectIcon(it)
-    }, onDismiss = { iconPicker = false })
+    if (iconPicker) AppIconSheet(AppIcon.fromKey(theme.appIcon), onSelect = vm::selectIcon, onDismiss = { iconPicker = false })
 }
 
 /** The icon switch waits until the app is left; announced politely by TalkBack. */
@@ -287,14 +284,13 @@ private fun CustomAccentSheet(vm: AppearanceViewModel, current: Accent, onDismis
     val error by vm.hexError.collectAsStateWithLifecycle()
     val previewColor = parseHex(hex)?.let { Color(it) } ?: colors.fill
 
-    fun apply() {
-        if (vm.applyCustomHex(hex)) onDismiss()
-    }
-
     USheet(onDismiss = {
         vm.clearHexError()
         onDismiss()
     }) {
+        fun apply() {
+            if (vm.applyCustomHex(hex)) dismiss()
+        }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Custom color", style = UnchukoTheme.type.headline, color = colors.label)
             Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp))
@@ -341,7 +337,7 @@ private fun AppIconSheet(current: AppIcon, onSelect: (AppIcon) -> Unit, onDismis
             AppIcon.entries.forEachIndexed { i, icon ->
                 if (i > 0) USeparator()
                 Row(
-                    Modifier.fillMaxWidth().clickable { onSelect(icon) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clickable { onSelect(icon); dismiss() }.padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

@@ -103,8 +103,8 @@ fun DownloadSettingsScreen(onBack: () -> Unit) {
                                 }
                             },
                             onClick = {
-                                picker = false
                                 edit { it.copy(defaultSubtitleLang = code) }
+                                dismiss()
                             },
                         )
                     }

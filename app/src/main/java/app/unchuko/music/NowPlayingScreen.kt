@@ -270,8 +270,9 @@ private fun NowPlayingContent(
     if (menuOpen) {
         MoreMenu(
             current = sleep,
-            onPick = { controller.setSleepTimer(it); menuOpen = false },
-            onStop = { menuOpen = false; controller.stop(); onClose() },
+            onPick = { controller.setSleepTimer(it) },
+            onStop = { controller.stop() },
+            onStopped = onClose,
             onDismiss = { menuOpen = false },
         )
     }
@@ -398,7 +399,13 @@ private fun TransportIcon(icon: ImageVector, description: String, size: Dp, alph
 }
 
 @Composable
-private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop: () -> Unit, onDismiss: () -> Unit) {
+private fun MoreMenu(
+    current: SleepTimer?,
+    onPick: (SleepTimer?) -> Unit,
+    onStop: () -> Unit,
+    onStopped: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val colors = UnchukoTheme.colors
     USheet(onDismiss = onDismiss) {
         Text(
@@ -420,7 +427,7 @@ private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop
             options.forEachIndexed { index, (label, timer) ->
                 if (index > 0) Box(Modifier.fillMaxWidth().padding(start = 16.dp).height(0.5.dp).background(colors.separator))
                 Row(
-                    Modifier.fillMaxWidth().clickable { onPick(timer) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().clickable { onPick(timer); dismiss() }.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(label, style = UnchukoTheme.type.body, color = colors.label, modifier = Modifier.weight(1f))
@@ -431,7 +438,7 @@ private fun MoreMenu(current: SleepTimer?, onPick: (SleepTimer?) -> Unit, onStop
         Spacer(Modifier.height(16.dp))
         Box(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(Radius.md)).background(colors.surface)
-                .clickable(onClick = onStop).padding(horizontal = 16.dp, vertical = 12.dp),
+                .clickable { onStop(); dismiss(onStopped) }.padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text("Stop playback", style = UnchukoTheme.type.body, color = colors.danger, textAlign = TextAlign.Start)
         }

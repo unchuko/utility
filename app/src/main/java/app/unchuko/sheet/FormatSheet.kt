@@ -64,8 +64,9 @@ import kotlinx.coroutines.launch
 
 /** Callbacks out of the sheet. Every one of them ends the sheet. */
 class SheetActions(
+    /** The sheet is gone (slid away, swiped, scrim or back). */
     val onClose: () -> Unit,
-    /** Everything is queued; close the sheet. */
+    /** Everything is queued; called after the sheet has slid away (after [onClose]). */
     val onQueued: () -> Unit,
     /** "Sign in to {site}" (login screen, by site key). */
     val onSignIn: (siteKey: String) -> Unit,
@@ -80,12 +81,23 @@ private val SheetScrim = Color.Black.copy(alpha = 0.38f)
 fun FormatSheet(vm: FormatSheetViewModel, actions: SheetActions) {
     val state by vm.state.collectAsStateWithLifecycle()
     USheet(onDismiss = actions.onClose, scrimColor = SheetScrim, skipPartiallyExpanded = true) {
+        // Close and Download slide the sheet down first; sign-in hands over to the main app straight away.
+        val sliding = remember(actions) {
+            SheetActions(
+                onClose = { dismiss() },
+                onQueued = { dismiss(actions.onQueued) },
+                onSignIn = actions.onSignIn,
+                onImportCookies = actions.onImportCookies,
+            )
+        }
         val info = state.info
-        when {
-            state.error != null -> ErrorContent(state.error!!, state, vm, actions)
-            state.loading || info == null -> Loading()
-            info.isPlaylist -> PlaylistPicker(vm, state, info, actions)
-            else -> Formats(vm, state, info, actions)
+        Column {
+            when {
+                state.error != null -> ErrorContent(state.error!!, state, vm, sliding)
+                state.loading || info == null -> Loading()
+                info.isPlaylist -> PlaylistPicker(vm, state, info, sliding)
+                else -> Formats(vm, state, info, sliding)
+            }
         }
     }
 }
