@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UnchukoTheme
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** One tip: the element registered with [spotlightTarget] under [targetId], and the bubble [text]. */
@@ -186,6 +187,7 @@ private val BubbleGap = 12.dp
 private val EdgeMargin = 16.dp
 private val BubbleMaxWidth = 360.dp
 private const val ENTER_MILLIS = 200
+private const val MISSING_GRACE_MILLIS = 600L
 
 /** Enter duration: 0 (instant) when the system "Remove animations" setting is on. */
 internal fun spotlightAnimationMillis(context: Context): Int {
@@ -256,10 +258,14 @@ private fun SpotlightOverlay(
 
     val index = state.index
     val targetInRoot = registry.boundsOf(step.targetId)
+    // Whether this step's target has been laid out at least once (reset per step).
+    var seen by remember(index) { mutableStateOf(false) }
+    if (targetInRoot != null) seen = true
     LaunchedEffect(index, targetInRoot == null) {
         if (targetInRoot == null) {
-            // Give the target one frame to lay out before passing over it.
-            withFrameNanos { }
+            // Never laid out: give it one frame. Laid out before (layout change, keyboard, transition): a grace
+            // period, so a target that briefly loses its bounds isn't passed over.
+            if (seen) delay(MISSING_GRACE_MILLIS) else withFrameNanos { }
             if (registry.boundsOf(step.targetId) == null && state.index == index) state.passMissing()
         }
     }

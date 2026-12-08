@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -117,6 +118,40 @@ class SpotlightTest {
         compose.waitForIdle()
         assertEquals(true, finished)
         compose.onNodeWithTag("spotlight_bubble").assertDoesNotExist()
+    }
+
+    /** A target that was laid out and briefly loses its bounds keeps its step; one gone past the grace is passed. */
+    @Test
+    fun seenTargetGetsGraceBeforePassOver() {
+        val showA = mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            UnchukoTheme {
+                val s = rememberSpotlightState(listOf(first, second))
+                SpotlightHost(state = s, onFinished = { finished = it }) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (showA.value) Box(Modifier.offset(40.dp, 60.dp).size(100.dp, 40.dp).spotlightTarget("a"))
+                        Box(Modifier.offset(40.dp, 200.dp).size(100.dp, 40.dp).spotlightTarget("b"))
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText(first.text).assertIsDisplayed()
+
+        showA.value = false
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(200)
+        showA.value = true
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText(first.text).assertIsDisplayed()
+
+        showA.value = false
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText(second.text).assertIsDisplayed()
+        assertNull(finished)
     }
 
     @Test
