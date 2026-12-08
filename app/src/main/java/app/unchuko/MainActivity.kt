@@ -85,7 +85,13 @@ class MainActivity : FragmentActivity() {
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         // Only the onboarding fields, so other download-setting changes don't recompose the root.
         val downloadsState = settings.downloads
-            .map { DownloadSettings(onboarded = it.onboarded, onboardingStep = it.onboardingStep) }
+            .map {
+                DownloadSettings(
+                    onboarded = it.onboarded,
+                    onboardingStep = it.onboardingStep,
+                    appearanceOffered = it.appearanceOffered,
+                )
+            }
             .distinctUntilChanged()
             .stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         splash.setKeepOnScreenCondition { !shellReady(themeState.value, downloadsState.value?.onboarded) }
@@ -105,7 +111,11 @@ class MainActivity : FragmentActivity() {
                 val lockStatus by lock.status.collectAsStateWithLifecycle()
                 LockGate(lock) {
                     // Welcome → Make it yours → shell; a pending deep link waits until onboarding is done.
-                    OnboardingHost(loadedDownloads, update = { settings.updateDownloads(it) }) {
+                    OnboardingHost(
+                        loadedDownloads,
+                        update = { settings.updateDownloads(it) },
+                        launchedByLink = launchedByLink,
+                    ) {
                         CompositionLocalProvider(LocalResumeGeneration provides resumeGeneration) {
                             // A deep link (login / cookie import) waits behind the lock until it is unlocked.
                             UnchukoRoot(
@@ -206,15 +216,19 @@ fun shellReady(theme: ThemeSettings?, onboarded: Boolean?): Boolean = theme != n
 /**
  * Shows the first-run screen for [settings] (see [onboardingStage]) or [shell], moving between them with a
  * shared-axis X transition ([UMotion.OnboardingAxisMillis]; instant with "Remove animations").
- * Get Started → step appearance; Back on Make it yours → step welcome; Continue/Skip → onboarded.
+ * Get Started → step appearance; Back on Make it yours → step welcome; Continue/Skip → onboarded + offered.
+ * A user who onboarded before Make it yours existed gets it once (not on a [launchedByLink] launch): it opens on
+ * their current look, Skip keeps it, and Back acts as Skip (there is no Welcome behind it).
  */
 @Composable
 fun OnboardingHost(
     settings: DownloadSettings,
     update: suspend ((DownloadSettings) -> DownloadSettings) -> Unit,
-    makeItYours: @Composable (onDone: () -> Unit, onBack: () -> Unit) -> Unit = { onDone, onBack ->
-        MakeItYoursScreen(onDone = onDone, onBack = onBack)
-    },
+    launchedByLink: Boolean = false,
+    makeItYours: @Composable (onDone: () -> Unit, onBack: () -> Unit, keepCurrentOnSkip: Boolean) -> Unit =
+        { onDone, onBack, keepCurrentOnSkip ->
+            MakeItYoursScreen(onDone = onDone, onBack = onBack, keepCurrentOnSkip = keepCurrentOnSkip)
+        },
     shell: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -224,8 +238,9 @@ fun OnboardingHost(
     fun save(next: OnboardingStage, transform: (DownloadSettings) -> DownloadSettings) {
         scope.launch { fallback = if (writeOrIgnore { update(transform) }) null else next }
     }
+    val offered: () -> Unit = { save(OnboardingStage.Shell) { it.copy(appearanceOffered = true) } }
     AnimatedContent(
-        targetState = fallback ?: onboardingStage(settings),
+        targetState = fallback ?: onboardingStage(settings, launchedByLink),
         transitionSpec = {
             sharedAxisX(
                 forward = targetState.ordinal > initialState.ordinal,
@@ -240,9 +255,11 @@ fun OnboardingHost(
                 save(OnboardingStage.MakeItYours) { it.copy(onboardingStep = DownloadSettings.STEP_APPEARANCE) }
             })
             OnboardingStage.MakeItYours -> makeItYours(
-                { save(OnboardingStage.Shell) { it.copy(onboarded = true) } },
+                { save(OnboardingStage.Shell) { it.copy(onboarded = true, appearanceOffered = true) } },
                 { save(OnboardingStage.Welcome) { it.copy(onboardingStep = DownloadSettings.STEP_WELCOME) } },
+                false,
             )
+            OnboardingStage.MakeItYoursUpdate -> makeItYours(offered, offered, true)
             OnboardingStage.Shell -> shell()
         }
     }

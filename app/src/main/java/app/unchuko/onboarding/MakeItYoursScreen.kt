@@ -68,12 +68,18 @@ fun previewDescription(theme: ThemeSettings): String {
 }
 
 /**
- * Onboarding step 2: theme, accent and app icon with a live preview. Every tap is saved at once (as in Appearance;
- * the launcher icon itself switches after the app is left). Continue keeps the picks; Skip restores the defaults
- * (system theme, default accent, Light icon). Both finish ([onDone]). Back returns to Welcome ([onBack]).
+ * Onboarding step 2: theme, accent and app icon with a live preview, opening on the current settings. Every tap is
+ * saved at once (as in Appearance; the launcher icon itself switches after the app is left). Continue keeps the
+ * picks; Skip restores the defaults (system theme, default accent, Light icon), or with [keepCurrentOnSkip] (a user
+ * who updated) writes nothing. Both finish ([onDone]). Back calls [onBack].
  */
 @Composable
-fun MakeItYoursScreen(onDone: () -> Unit, onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel()) {
+fun MakeItYoursScreen(
+    onDone: () -> Unit,
+    onBack: () -> Unit,
+    vm: AppearanceViewModel = koinViewModel(),
+    keepCurrentOnSkip: Boolean = false,
+) {
     val theme by vm.state.collectAsStateWithLifecycle()
     val iconNotice by vm.iconNotice.collectAsStateWithLifecycle()
     var customPicker by rememberSaveable { mutableStateOf(false) }
@@ -119,7 +125,7 @@ fun MakeItYoursScreen(onDone: () -> Unit, onBack: () -> Unit, vm: AppearanceView
         UButton("Continue", onClick = onDone, style = UButtonStyle.Primary,
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         UButton("Skip", onClick = {
-            vm.restoreOnboardingDefaults()
+            if (!keepCurrentOnSkip) vm.restoreOnboardingDefaults()
             onDone()
         }, style = UButtonStyle.Plain,
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
