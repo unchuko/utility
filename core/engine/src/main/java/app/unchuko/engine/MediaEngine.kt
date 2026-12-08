@@ -1,6 +1,7 @@
 package app.unchuko.engine
 
 import android.content.Context
+import android.util.Log
 import app.unchuko.engine.model.MediaInfo
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -27,6 +28,11 @@ interface MediaEngine {
     fun ytDlpVersion(): String?
 }
 
+private const val TAG = "YtDlpEngine"
+
+/** Where youtubedl-android keeps yt-dlp (it runs `<this>/yt-dlp`). */
+internal fun ytDlpDir(context: Context) = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp")
+
 class EngineFailure(val kind: DownloadErrorKind, val raw: String) : Exception(raw)
 
 class YtDlpEngine(
@@ -37,6 +43,9 @@ class YtDlpEngine(
 
     override suspend fun init() = withContext(Dispatchers.IO) {
         YoutubeDL.getInstance().init(context)
+        // Before any yt-dlp run in this process, so old trees can go. Falls back to the zipapp on any failure.
+        val bytecode = YtDlpBytecode(ytDlpDir(context)).prepare(deleteOld = true)
+        if (bytecode !is YtDlpBytecode.Outcome.Launcher) Log.w(TAG, "yt-dlp runs from the zipapp: $bytecode")
         // aria2c is no longer bundled; drop what older versions unpacked (about 9 MB).
         File(context.noBackupFilesDir, "youtubedl-android/packages/aria2c").deleteRecursively()
         Unit

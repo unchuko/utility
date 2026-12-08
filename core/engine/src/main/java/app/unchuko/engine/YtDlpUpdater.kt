@@ -103,6 +103,11 @@ class YtDlpUpdater(
                     }
                 }
 
+                // The new zipapp is runnable now; switch to an extracted tree for cached bytecode (it falls back
+                // to the zipapp on failure). Old trees stay until the next engine init: a running download may
+                // still import from one.
+                YtDlpBytecode(installDir).prepare(deleteOld = false)
+
                 // Update preferences only after successful install
                 prefs.edit()
                     .putString("dlpVersion", release.version)
