@@ -156,6 +156,7 @@ fun AppShell(
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
     // Onboarding tips run only while the Home tab is showing (collected here, so AppShell doesn't recompose per page).
     val homeShown by rememberUpdatedState(onHomeShown)
+    val onTabs = dest.isTabs()
     LaunchedEffect(onTabs, pager) {
         snapshotFlow { onTabs && pager.settledPage == pageOf(Tab.Home) }.collect { homeShown(it) }
     }
