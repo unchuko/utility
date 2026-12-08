@@ -42,6 +42,13 @@ interface TaskDao {
     @Query("UPDATE download_tasks SET state = 'Queued', statusLine = '' WHERE id = :id AND state = 'Running'")
     suspend fun requeueIfRunning(id: Long): Int
 
+    /**
+     * The worker's start gate: a rule (While charging / Wi-Fi only) is unmet, so the row goes (back) to Queued
+     * with a "Waiting for …" line instead of running. Conditional so a pause/cancel/finish in between wins.
+     */
+    @Query("UPDATE download_tasks SET state = 'Queued', statusLine = :statusLine WHERE id = :id AND state IN ('Queued', 'Running')")
+    suspend fun deferIfActive(id: Long, statusLine: String): Int
+
     @Query("SELECT * FROM download_tasks WHERE id = :id")
     suspend fun byId(id: Long): DownloadTask?
 

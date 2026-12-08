@@ -34,6 +34,12 @@ class SettingsStore internal constructor(
     private val KEY_DOWNLOAD_ADVANCED = booleanPreferencesKey("download_advanced")
     private val KEY_DOWNLOAD_SUBTITLE_LANG = stringPreferencesKey("download_subtitle_lang")
     private val KEY_DOWNLOAD_ONBOARDED = booleanPreferencesKey("download_onboarded")
+    /**
+     * One-time reset of While charging: 1.1.0 force-disabled it, so an old stored `true` must not silently come
+     * back. Until this flag is written, the stored value reads as off; the first downloads-settings write sets
+     * the flag and stores the (then off, unless the user just turned it on) value, so users opt in again.
+     */
+    private val KEY_DOWNLOAD_CHARGING_RESET_DONE = booleanPreferencesKey("download_charging_reset_done")
 
     // Lock keys
     private val KEY_LOCK_ENABLED = booleanPreferencesKey("lock_enabled")
@@ -81,9 +87,7 @@ class SettingsStore internal constructor(
     val downloads: Flow<DownloadSettings> = dataStore.data.map { prefs ->
         DownloadSettings(
             wifiOnly = prefs[KEY_DOWNLOAD_WIFI_ONLY] ?: true,
-            // "While charging" is switched off for now (it didn't stop running downloads on unplug); the stored
-            // value is ignored so nothing waits on a charger.
-            whileChargingOnly = false,
+            whileChargingOnly = readWhileCharging(prefs),
             advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
             defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
             onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
@@ -123,13 +127,14 @@ class SettingsStore internal constructor(
         }
     }
 
+    private fun readWhileCharging(prefs: Preferences): Boolean =
+        prefs[KEY_DOWNLOAD_CHARGING_RESET_DONE] == true && prefs[KEY_DOWNLOAD_CHARGING_ONLY] == true
+
     suspend fun updateDownloads(transform: (DownloadSettings) -> DownloadSettings) {
         dataStore.edit { prefs ->
             val current = DownloadSettings(
                 wifiOnly = prefs[KEY_DOWNLOAD_WIFI_ONLY] ?: true,
-                // "While charging" is switched off for now (it didn't stop running downloads on unplug); the stored
-            // value is ignored so nothing waits on a charger.
-            whileChargingOnly = false,
+                whileChargingOnly = readWhileCharging(prefs),
                 advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
                 defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
                 onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
@@ -137,6 +142,7 @@ class SettingsStore internal constructor(
             val updated = transform(current)
             prefs[KEY_DOWNLOAD_WIFI_ONLY] = updated.wifiOnly
             prefs[KEY_DOWNLOAD_CHARGING_ONLY] = updated.whileChargingOnly
+            prefs[KEY_DOWNLOAD_CHARGING_RESET_DONE] = true
             prefs[KEY_DOWNLOAD_ADVANCED] = updated.advancedMode
             if (updated.defaultSubtitleLang != null) {
                 prefs[KEY_DOWNLOAD_SUBTITLE_LANG] = updated.defaultSubtitleLang

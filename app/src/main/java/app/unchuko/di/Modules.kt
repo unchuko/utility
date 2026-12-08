@@ -103,6 +103,16 @@ val appModule = module {
         )
     }
     single { app.unchuko.download.DeviceConditionsMonitor(androidContext()) }
+    single {
+        val queue = get<DownloadQueue>()
+        app.unchuko.download.ConstraintWatcher(
+            settings = get<SettingsStore>().downloads,
+            tasks = get<TaskDao>().observeAll(),
+            conditions = get<app.unchuko.download.DeviceConditionsMonitor>().conditions,
+            pauseRunning = { ids -> queue.requeueRunningForConstraints(ids) },
+            reconcile = { queue.reconcileQueued() },
+        )
+    }
 
     // Format sheet
     single { PresetResolver(get()) }
@@ -138,6 +148,12 @@ val appModule = module {
             cookiesTmpDir = DownloadPaths.cookiesTmp(androidContext()),
             subtitles = get(),
             onSystemStop = { taskId -> get<DownloadQueue>().reconcile(taskId) },
+            settings = { get<SettingsStore>().downloads.first() },
+            deviceNow = get<app.unchuko.download.DeviceConditionsMonitor>()::current,
+            onDeferred = { unmet ->
+                app.unchuko.download.RulesWakeup.arm(androidx.work.WorkManager.getInstance(androidContext()), unmet)
+            },
+            reconcileQueued = { get<DownloadQueue>().reconcileQueued() },
         )
     }
 

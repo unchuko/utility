@@ -58,6 +58,7 @@ class DownloadWorker(
     private suspend fun run(taskId: Long): Result {
         val task = deps.taskDao.byId(taskId) ?: return Result.success() // cancelled before we ran
         if (task.state == TaskState.Paused || task.state == TaskState.Done) return Result.success()
+        if (deferredByRules(taskId)) return Result.success()
 
         val stored = try {
             Json.decodeFromString(DownloadRequest.serializer(), task.requestJson)
@@ -89,6 +90,7 @@ class DownloadWorker(
     }
 
     private suspend fun runWithSlot(taskId: Long, stored: DownloadRequest, request: DownloadRequest): Result {
+        if (deferredByRules(taskId)) return Result.success() // unplugged while we waited for a slot
         // Conditional: a pause/cancel that landed since we read the row wins (0 rows → don't run).
         if (deps.taskDao.markRunningIfQueued(taskId) == 0) return Result.success()
         var running = deps.taskDao.byId(taskId) ?: return cleanupRemoved(taskId)
@@ -122,6 +124,28 @@ class DownloadWorker(
             },
             onFailure = { fail(taskId, it) },
         )
+    }
+
+    /**
+     * Start gate, before yt-dlp and inside the task lock: While charging (= plugged in, which WorkManager doesn't
+     * check) or Wi-Fi only is on and known unmet right now, so don't start. The row goes back to Queued "Waiting
+     * for …" and the work ends (success, no retry): ConstraintWatcher re-enqueues it on replug / back on Wi-Fi,
+     * or [RulesWakeup] does if the process is frozen or killed by then.
+     * This is what stops a forced requeue on unplug from turning into a start → stop loop. Unknown → run.
+     */
+    private suspend fun deferredByRules(taskId: Long): Boolean {
+        val now = deps.deviceNow()
+        val unmet = UnmetRules.of(deps.settings(), now)
+        val line = unmet.waitingLine ?: return false
+        deps.taskDao.deferIfActive(taskId, line)
+        Log.i(LOG_TAG, "task $taskId start deferred kind=${unmet.kind} ${now.describe()}")
+        try {
+            deps.onDeferred(unmet) // a wake-up for when the process is frozen or gone by the replug
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(LOG_TAG, "task $taskId: arming the rules wake-up failed", e)
+        }
+        return true
     }
 
     /** Runs the engine; the progress callback only stores the latest value, a ticker persists it. */

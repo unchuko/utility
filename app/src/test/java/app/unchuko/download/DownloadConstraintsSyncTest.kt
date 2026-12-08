@@ -17,7 +17,7 @@ class DownloadConstraintsSyncTest {
     private class Recorder {
         var reconciles = 0
         val reapplies = mutableListOf<Boolean>()
-        var conditions = DeviceConditions(unmetered = false, charging = false)
+        var conditions = DeviceConditions(unmetered = false, pluggedIn = false)
         var failReapply = false
     }
 
@@ -90,13 +90,14 @@ class DownloadConstraintsSyncTest {
         val off = ConstraintSettings(wifiOnly = false, whileCharging = false)
         val wifi = off.copy(wifiOnly = true)
         val charging = off.copy(whileCharging = true)
-        val onBattery = DeviceConditions(unmetered = true, charging = false)
-        val onMobile = DeviceConditions(unmetered = false, charging = true)
-        val unknown = DeviceConditions(unmetered = null, charging = null)
+        val onBattery = DeviceConditions(unmetered = true, pluggedIn = false)
+        val onMobile = DeviceConditions(unmetered = false, pluggedIn = true)
+        val unknown = DeviceConditions(unmetered = null, pluggedIn = null)
 
         assertTrue(mustRestartRunning(off, charging, onBattery))
         assertTrue(mustRestartRunning(off, wifi, onMobile))
-        assertTrue(mustRestartRunning(off, wifi, unknown)) // unknown counts as unmet
+        assertTrue(mustRestartRunning(off, wifi, unknown)) // unknown network counts as unmet
+        assertFalse(mustRestartRunning(off, charging, unknown)) // While charging: only a known unplug
         assertFalse(mustRestartRunning(off, charging, onMobile)) // stricter but met
         assertFalse(mustRestartRunning(off, wifi, onBattery))
         assertFalse(mustRestartRunning(charging, off, onBattery)) // relaxing

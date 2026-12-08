@@ -6,6 +6,7 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import app.unchuko.data.dao.LibraryDao
 import app.unchuko.data.dao.TaskDao
+import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.data.vault.CookieVault
 import app.unchuko.engine.MediaEngine
 import kotlinx.coroutines.sync.Mutex
@@ -36,6 +37,14 @@ class DownloadDeps(
      * request. The app re-enqueues it if the settings changed meanwhile ([DownloadQueue.reconcile]).
      */
     val onSystemStop: suspend (taskId: Long) -> Unit = {},
+    /** Current Wi-Fi only / While charging settings, for the start gate. */
+    val settings: suspend () -> DownloadSettings = { DownloadSettings() },
+    /** The device right now ([DeviceConditionsMonitor.current]), for the start gate; unknown never blocks. */
+    val deviceNow: () -> DeviceConditions = { DeviceConditions.Satisfied },
+    /** The start gate deferred a task for [UnmetRules]: arm [RulesWakeup] so a frozen/killed app retries. */
+    val onDeferred: suspend (UnmetRules) -> Unit = {},
+    /** [RulesWakeupWorker] once the rules are met again ([DownloadQueue.reconcileQueued]). */
+    val reconcileQueued: suspend () -> Unit = {},
 )
 
 const val MAX_CONCURRENT_DOWNLOADS = 2
@@ -80,6 +89,7 @@ class DownloadWorkerFactory(private val deps: () -> DownloadDeps) : WorkerFactor
         workerParameters: WorkerParameters,
     ): ListenableWorker? = when (workerClassName) {
         DownloadWorker::class.java.name -> DownloadWorker(appContext, workerParameters, deps())
+        RulesWakeupWorker::class.java.name -> RulesWakeupWorker(appContext, workerParameters, deps())
         else -> null
     }
 }

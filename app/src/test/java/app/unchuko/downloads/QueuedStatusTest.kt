@@ -21,9 +21,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class QueuedStatusTest {
-    private val onBattery = DeviceConditions(unmetered = true, charging = false)
-    private val onMobileData = DeviceConditions(unmetered = false, charging = true)
-    private val neither = DeviceConditions(unmetered = false, charging = false)
+    private val onBattery = DeviceConditions(unmetered = true, pluggedIn = false)
+    private val onMobileData = DeviceConditions(unmetered = false, pluggedIn = true)
+    private val neither = DeviceConditions(unmetered = false, pluggedIn = false)
     private val both = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
     private val none = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
 
@@ -52,8 +52,16 @@ class QueuedStatusTest {
 
     @Test
     fun unknownNetworkClaimsNothing() {
-        assertEquals("Waiting", queuedStatus("", both, DeviceConditions(unmetered = null, charging = true)))
-        assertEquals("Waiting for charging", queuedStatus("", both, DeviceConditions(unmetered = null, charging = false)))
+        assertEquals("Waiting", queuedStatus("", both, DeviceConditions(unmetered = null, pluggedIn = true)))
+        assertEquals("Waiting for charging", queuedStatus("", both, DeviceConditions(unmetered = null, pluggedIn = false)))
+        // Unknown battery state never claims "Waiting for charging".
+        assertEquals("Waiting", queuedStatus("", both, DeviceConditions(unmetered = true, pluggedIn = null)))
+    }
+
+    @Test
+    fun startGateLineIsDroppedOnceTheConditionIsMet() {
+        assertEquals("Waiting", queuedStatus("Waiting for charging", both, DeviceConditions.Satisfied))
+        assertEquals("Waiting for Wi-Fi", queuedStatus("Waiting for charging", both, onMobileData))
     }
 
     private val dispatcher = UnconfinedTestDispatcher()

@@ -7,6 +7,7 @@ import app.unchuko.data.entities.TaskState
 import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.design.components.ItemState
 import app.unchuko.download.DeviceConditions
+import app.unchuko.download.UnmetRules
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.UpdateOutcome
 import app.unchuko.player.HIDDEN_TITLE
@@ -70,20 +71,16 @@ data class DownloadsState(
 enum class BulkAction { PauseAll, ResumeAll }
 
 /**
- * Status of a Queued row. A setting whose condition isn't met right now (Wi-Fi only off Wi-Fi, while
- * charging on battery) is what holds the work back, so it wins over the stored line; otherwise the stored
- * line ("Waiting" for a slot, a retry note) or plain "Waiting". An unknown condition claims nothing.
+ * Status of a Queued row. A setting whose condition is known to be unmet right now (Wi-Fi only off Wi-Fi,
+ * While charging unplugged) is what holds the work back, so it wins over the stored line; otherwise the
+ * stored line ("Waiting" for a slot, a retry note) or plain "Waiting". An unknown condition claims nothing.
+ * A stored "Waiting for …" from the worker's start gate is dropped once the condition is met again.
  */
-fun queuedStatus(statusLine: String, settings: DownloadSettings, conditions: DeviceConditions): String {
-    val needsWifi = settings.wifiOnly && conditions.unmetered == false
-    val needsCharging = settings.whileChargingOnly && conditions.charging == false
-    return when {
-        needsWifi && needsCharging -> "Waiting for Wi-Fi and charging"
-        needsWifi -> "Waiting for Wi-Fi"
-        needsCharging -> "Waiting for charging"
-        else -> statusLine.ifBlank { "Waiting" }
-    }
-}
+fun queuedStatus(statusLine: String, settings: DownloadSettings, conditions: DeviceConditions): String =
+    UnmetRules.of(settings, conditions).waitingLine
+        ?: statusLine.takeUnless { it.startsWith(WAITING_FOR) }.orEmpty().ifBlank { "Waiting" }
+
+private const val WAITING_FOR = "Waiting for "
 
 /**
  * "Resume all" only in the all-paused state: something is Paused and nothing is Queued/Running.

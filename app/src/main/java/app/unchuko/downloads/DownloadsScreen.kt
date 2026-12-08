@@ -107,6 +107,7 @@ fun DownloadsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 UChip("Wi-Fi only", selected = state.wifiOnly, onClick = vm::toggleWifiOnly, kind = UChipKind.Toggle)
+                UChip("While charging", selected = state.whileCharging, onClick = vm::toggleWhileCharging, kind = UChipKind.Toggle)
                 // One toggle; same text-only chip, so the pinned row keeps its height.
                 val allPaused = state.bulkAction == BulkAction.ResumeAll
                 UChip(

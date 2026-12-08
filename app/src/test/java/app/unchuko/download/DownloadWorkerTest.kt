@@ -686,7 +686,7 @@ class DownloadWorkerTest {
         val wm = WorkManager.getInstance(context)
         val constraints = wm.getWorkInfosForUniqueWork("download-$olderPaused").get().single().constraints
         assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
-        assertTrue(constraints.requiresCharging())
+        assertFalse(constraints.requiresCharging()) // While charging is enforced by the app, not WorkManager
         assertTrue(wm.getWorkInfosForUniqueWork("download-$newerPaused").get().isNotEmpty())
         assertTrue(wm.getWorkInfosForUniqueWork("download-$failed").get().isEmpty())
     }
@@ -734,22 +734,25 @@ class DownloadWorkerTest {
     )
 
     @Test
-    fun reapplyChargingOnlyReplacesQueuedWork() = runTest {
+    fun reapplyWifiOnlyReplacesQueuedWorkButChargingIsNeverAWorkConstraint() = runTest {
         initTestWorkManager()
         settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
         val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
         val info = parserShapedInfo("https://youtube.com/watch?v=abc")
         val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
         val before = activeWork(taskId)
-        assertFalse(before.constraints.requiresCharging())
 
         settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
         queue.reapplyConstraints(restartRunning = false)
+        assertEquals(before.id, activeWork(taskId).id) // the start gate and the watcher enforce it
+        assertFalse(activeWork(taskId).constraints.requiresCharging())
 
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        queue.reapplyConstraints(restartRunning = false)
         val after = activeWork(taskId)
         assertTrue(after.id != before.id)
-        assertTrue(after.constraints.requiresCharging())
-        assertEquals(NetworkType.CONNECTED, after.constraints.requiredNetworkType)
+        assertFalse(after.constraints.requiresCharging())
+        assertEquals(NetworkType.UNMETERED, after.constraints.requiredNetworkType)
         assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
         assertTrue(engine.cancelledTaskKeys.isEmpty()) // no live process to kill for a Queued row
     }
@@ -772,7 +775,7 @@ class DownloadWorkerTest {
         assertTrue(partial.exists())
         assertTrue(engine.cancelledTaskKeys.isEmpty()) // the cancelled worker kills its own process
         val constraints = activeWork(taskId).constraints
-        assertTrue(constraints.requiresCharging())
+        assertFalse(constraints.requiresCharging())
         assertEquals(NetworkType.UNMETERED, constraints.requiredNetworkType)
         // The replacement may start: the conditional Queued → Running still matches.
         assertEquals(1, taskDao.markRunningIfQueued(taskId))
@@ -799,18 +802,18 @@ class DownloadWorkerTest {
     }
 
     @Test
-    fun reapplyAfterTogglingBackRemovesChargingConstraint() = runTest {
+    fun reapplyAfterTogglingBackRemovesWifiConstraint() = runTest {
         initTestWorkManager()
-        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
         val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
         val info = parserShapedInfo("https://youtube.com/watch?v=abc")
         val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
-        assertTrue(activeWork(taskId).constraints.requiresCharging())
+        assertEquals(NetworkType.UNMETERED, activeWork(taskId).constraints.requiredNetworkType)
 
-        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
         queue.reapplyConstraints(restartRunning = false)
 
-        assertFalse(activeWork(taskId).constraints.requiresCharging())
+        assertEquals(NetworkType.CONNECTED, activeWork(taskId).constraints.requiredNetworkType)
         assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
     }
 
@@ -888,9 +891,10 @@ class DownloadWorkerTest {
         engine: MediaEngine,
         publisher: Publisher = this.publisher,
         onSystemStop: suspend (Long) -> Unit = {},
+        device: () -> DeviceConditions = { DeviceConditions.Satisfied },
     ) = DownloadDeps(
         taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
-        foreground = {}, onSystemStop = onSystemStop,
+        foreground = {}, onSystemStop = onSystemStop, settings = { settingsFlow.value }, deviceNow = device,
     )
 
     @Test
@@ -930,6 +934,353 @@ class DownloadWorkerTest {
         assertTrue(stopped.isEmpty()) // reapply already enqueued the replacement
     }
 
+    private val pluggedIn = DeviceConditions(unmetered = true, pluggedIn = true)
+    private val unplugged = DeviceConditions(unmetered = true, pluggedIn = false)
+
+    @Test
+    fun unplugForceRequeuesRunningTaskKillsEngineAndReplacementWaitsAtTheGate() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine, stagingRoot) {
+            WorkManager.getInstance(context)
+        }
+        val info = parserShapedInfo("https://youtube.com/watch?v=abc")
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        val before = activeWork(taskId)
+        assertFalse(before.constraints.requiresCharging())
+        val partial = stagedFile(taskId, "Test Video [abc].mp4.part")
+        var device = pluggedIn
+        val blocking = BlockingEngine(engine)
+        val stopped = mutableListOf<Long>()
+        val workerDeps = depsWith(blocking, onSystemStop = { stopped += it }, device = { device })
+        val worker = launch { workerWith(taskId, workerDeps).doWork() } // started while plugged in
+        blocking.started.receive()
+        assertEquals(TaskState.Running, taskDao.byId(taskId)?.state)
+
+        device = unplugged
+        // The settings-change path leaves it alone: nothing about its work changed.
+        queue.reapplyConstraints(restartRunning = true)
+        assertEquals(before.id, activeWork(taskId).id)
+
+        assertEquals(listOf(taskId), queue.requeueRunningForConstraints(listOf(taskId))) // the watcher, 3 s on
+
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
+        val after = activeWork(taskId)
+        assertTrue(after.id != before.id) // REPLACE cancels the running worker
+        worker.cancel() // what that REPLACE does to the live worker
+        worker.join()
+        assertEquals(listOf("download", "cancel"), blocking.events.take(2)) // yt-dlp killed
+        assertNull(taskDao.byId(taskId)?.errorKind)
+        assertTrue(partial.exists()) // --continue on replug
+        assertTrue(stopped.isEmpty())
+
+        // The replacement runs at once (no charging constraint) and stops at the start gate: no loop.
+        assertEquals(ListenableWorker.Result.success(), workerWith(taskId, workerDeps).doWork())
+        assertEquals(1, blocking.events.count { it == "download" }) // no second yt-dlp call
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state)
+        assertEquals("Waiting for charging", task.statusLine)
+    }
+
+    @Test
+    fun startGateDefersWithoutCallingTheEngine() = runTest {
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        val worker = workerWith(taskId, depsWith(engine, device = { unplugged }))
+
+        assertEquals(ListenableWorker.Result.success(), worker.doWork()) // not retry: the watcher re-enqueues
+
+        assertTrue(engine.downloadCalls.isEmpty())
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state)
+        assertEquals("Waiting for charging", task.statusLine)
+        assertNull(task.errorKind)
+
+        // Off Wi-Fi too; a stale Running row (process died) is deferred the same way.
+        taskDao.markRunningIfQueued(taskId)
+        val offWifi = DeviceConditions(unmetered = false, pluggedIn = false)
+        assertEquals(ListenableWorker.Result.success(), workerWith(taskId, depsWith(engine, device = { offWifi })).doWork())
+        assertEquals("Waiting for Wi-Fi and charging", taskDao.byId(taskId)?.statusLine)
+        assertEquals(TaskState.Queued, taskDao.byId(taskId)?.state)
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun startGateLetsUnknownSettingOffAndPluggedInThrough() = runTest {
+        val unknown = DeviceConditions(unmetered = null, pluggedIn = null)
+        val cases = listOf(
+            DownloadSettings(wifiOnly = true, whileChargingOnly = true) to unknown,
+            DownloadSettings(wifiOnly = false, whileChargingOnly = false) to DeviceConditions(false, false),
+            // Plugged in at 80 % battery protection ("not charging") still counts as plugged in.
+            DownloadSettings(wifiOnly = true, whileChargingOnly = true) to pluggedIn,
+        )
+        cases.forEachIndexed { i, (settings, device) ->
+            settingsFlow.value = settings
+            val taskId = insertTask("https://youtube.com/watch?v=$i", "youtube.com")
+            engine.enqueueDownloadResult(Result.success(stagedFile(taskId, "Test Video [$i].mp4").absolutePath))
+            assertEquals(ListenableWorker.Result.success(), workerWith(taskId, depsWith(engine, device = { device })).doWork())
+            assertEquals(TaskState.Done, taskDao.byId(taskId)?.state)
+        }
+        assertEquals(cases.size, engine.downloadCalls.size)
+    }
+
+    @Test
+    fun replugReEnqueuesRowsTheGateDeferred() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://youtube.com/watch?v=abc")
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        val deferredWork = activeWork(taskId).id
+        // The gate deferred it: its work ended, the row is Queued "Waiting for charging".
+        assertEquals(1, taskDao.deferIfActive(taskId, "Waiting for charging"))
+        WorkManager.getInstance(context).cancelUniqueWork(DownloadWorker.uniqueName(taskId)).result.get()
+        assertTrue(
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork(DownloadWorker.uniqueName(taskId)).get()
+                .all { it.state.isFinished }
+        )
+
+        queue.reconcileQueued() // the watcher, 3 s after replug
+
+        val fresh = activeWork(taskId)
+        assertTrue(fresh.id != deferredWork)
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, fresh.state)
+        assertFalse(fresh.constraints.requiresCharging())
+        assertEquals(1, taskDao.markRunningIfQueued(taskId)) // the new run may start
+    }
+
+    @Test
+    fun downloadFinishingDuringAnUnplugPauseStaysDone() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine, stagingRoot) {
+            WorkManager.getInstance(context)
+        }
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        engine.enqueueDownloadResult(Result.success(stagedFile(taskId, "Test Video [abc].mp4").absolutePath))
+        var job: kotlinx.coroutines.Job? = null
+        // The unplug requeue lands while the finished file is being published.
+        val publisher = object : Publisher {
+            override suspend fun publish(file: File, kind: MediaKind, hidden: Boolean): String {
+                assertEquals(listOf(taskId), queue.requeueRunningForConstraints(listOf(taskId)))
+                assertNotNull(job).cancel()
+                kotlinx.coroutines.yield()
+                return "content://media/external/video/1"
+            }
+        }
+        job = launch { workerWith(taskId, depsWith(engine, publisher)).doWork() }
+        job.join()
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        assertNotNull(libraryDao.byId(assertNotNull(task.libraryItemId)))
+        // The replacement (unplugged) sees Done and exits without the gate rewriting the row.
+        assertEquals(
+            ListenableWorker.Result.success(),
+            workerWith(taskId, depsWith(engine, publisher, device = { unplugged })).doWork(),
+        )
+        assertEquals(TaskState.Done, taskDao.byId(taskId)?.state)
+        assertEquals(1, engine.downloadCalls.size)
+    }
+
+    private fun rulesWork(name: String) = WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get()
+
+    @Test
+    fun deferralArmsOneWakeupWithTheUnmetRuleAsHintAndABackstop() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        val wm = WorkManager.getInstance(context)
+        val workerDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            foreground = {}, settings = { settingsFlow.value }, deviceNow = { unplugged },
+            onDeferred = { RulesWakeup.arm(wm, it) },
+        )
+        val first = insertTask("https://youtube.com/watch?v=a", "youtube.com")
+        val second = insertTask("https://youtube.com/watch?v=b", "youtube.com")
+
+        workerWith(first, workerDeps).doWork()
+        workerWith(second, workerDeps).doWork() // KEEP: no second wake-up or backstop
+        workerWith(first, workerDeps).doWork()
+
+        val wakeup = rulesWork(RulesWakeup.WAKEUP).single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, wakeup.state)
+        assertTrue(wakeup.constraints.requiresCharging()) // a wake-up hint only; the gate decides
+        assertEquals(NetworkType.NOT_REQUIRED, wakeup.constraints.requiredNetworkType)
+        val backstop = rulesWork(RulesWakeup.BACKSTOP).single()
+        assertEquals(androidx.work.WorkInfo.State.ENQUEUED, backstop.state)
+        assertFalse(backstop.constraints.requiresCharging()) // fires even at an 80 % hold
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun wifiDeferralWakesOnUnmeteredNetwork() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = false)
+        val wm = WorkManager.getInstance(context)
+        val workerDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            foreground = {}, settings = { settingsFlow.value },
+            deviceNow = { DeviceConditions(unmetered = false, pluggedIn = false) },
+            onDeferred = { RulesWakeup.arm(wm, it) },
+        )
+        val taskId = insertTask("https://youtube.com/watch?v=a", "youtube.com")
+
+        workerWith(taskId, workerDeps).doWork()
+
+        assertEquals("Waiting for Wi-Fi", taskDao.byId(taskId)?.statusLine)
+        val wakeup = rulesWork(RulesWakeup.WAKEUP).single()
+        assertEquals(NetworkType.UNMETERED, wakeup.constraints.requiredNetworkType)
+        assertFalse(wakeup.constraints.requiresCharging())
+    }
+
+    @Test
+    fun wakeupAndBackstopBodiesReconcileQueuedRows() = runTest {
+        lateinit var queue: DownloadQueue
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            settings = { settingsFlow.value }, // deviceNow: plugged in and on Wi-Fi, so the rules are met
+            reconcileQueued = { queue.reconcileQueued() },
+        )
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder()
+                .setExecutor(SynchronousExecutor())
+                .setWorkerFactory(DownloadWorkerFactory { wakeDeps })
+                .build(),
+        )
+        val wm = WorkManager.getInstance(context)
+        val driver = assertNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        queue = DownloadQueue(context, taskDao, settingsFlow, engine) { wm }
+        // Deferred by the gate (or a pause → resume race): Queued, no work.
+        val deferred = addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+
+        for (name in listOf(RulesWakeup.WAKEUP, RulesWakeup.BACKSTOP)) {
+            wm.cancelUniqueWork(DownloadWorker.uniqueName(deferred)).result.get() // no work again
+            val id = rulesWork(name).single { !it.state.isFinished }.id
+            driver.setAllConstraintsMet(id)
+            driver.setInitialDelayMet(id)
+            // A CoroutineWorker runs on its own dispatcher even with the synchronous executor.
+            val deadline = System.currentTimeMillis() + 5_000
+            while (!wm.getWorkInfoById(id).get()!!.state.isFinished && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+
+            assertEquals(androidx.work.WorkInfo.State.SUCCEEDED, rulesWork(name).single { it.id == id }.state)
+            assertEquals(androidx.work.WorkInfo.State.ENQUEUED, activeWork(deferred).state) // fresh download work
+            if (name == RulesWakeup.WAKEUP) RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+        }
+        assertTrue(engine.downloadCalls.isEmpty()) // never yt-dlp from a wake-up
+    }
+
+    /** Test WorkManager whose factory builds workers from [wakeDeps]; returns its test driver. */
+    private fun initWakeupWorkManager(wakeDeps: () -> DownloadDeps): androidx.work.testing.TestDriver {
+        WorkManagerTestInitHelper.initializeTestWorkManager(
+            context,
+            Configuration.Builder()
+                .setExecutor(SynchronousExecutor())
+                .setWorkerFactory(DownloadWorkerFactory(wakeDeps))
+                .build(),
+        )
+        return assertNotNull(WorkManagerTestInitHelper.getTestDriver(context))
+    }
+
+    /** Lets [id] run now and waits for it: a CoroutineWorker runs on its own dispatcher. */
+    private fun runRulesWork(driver: androidx.work.testing.TestDriver, id: java.util.UUID) {
+        driver.setAllConstraintsMet(id)
+        driver.setInitialDelayMet(id)
+        val wm = WorkManager.getInstance(context)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!wm.getWorkInfoById(id).get()!!.state.isFinished && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(androidx.work.WorkInfo.State.SUCCEEDED, wm.getWorkInfoById(id).get()!!.state)
+    }
+
+    @Test
+    fun wakeupWithNothingQueuedReturnsWithoutReArming() = runTest {
+        var reconciles = 0
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            deviceNow = { unplugged }, settings = { settingsFlow.value },
+            onDeferred = { RulesWakeup.arm(WorkManager.getInstance(context), it) },
+            reconcileQueued = { reconciles++ },
+        )
+        val driver = initWakeupWorkManager { wakeDeps }
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        addTask(TaskState.Done, createdAt = 1)
+        RulesWakeup.arm(WorkManager.getInstance(context), UnmetRules(charging = true, wifi = false))
+
+        runRulesWork(driver, rulesWork(RulesWakeup.WAKEUP).single().id)
+
+        assertEquals(0, reconciles)
+        assertTrue(rulesWork(RulesWakeup.WAKEUP).all { it.state.isFinished }) // an idle wake-up just ends
+    }
+
+    @Test
+    fun wakeupWhileStillUnpluggedReArmsOneSuccessorInsteadOfReconciling() = runTest {
+        var reconciles = 0
+        lateinit var wm: WorkManager
+        val wakeDeps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            deviceNow = { unplugged }, settings = { settingsFlow.value },
+            // Several download workers deferring at the same moment while this wake-up is RUNNING.
+            onDeferred = { unmet ->
+                kotlinx.coroutines.coroutineScope {
+                    repeat(5) { launch(kotlinx.coroutines.Dispatchers.IO) { RulesWakeup.arm(wm, unmet) } }
+                }
+            },
+            reconcileQueued = { reconciles++ },
+        )
+        val driver = initWakeupWorkManager { wakeDeps }
+        wm = WorkManager.getInstance(context)
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = true)
+        addTask(TaskState.Queued, "Waiting for charging", createdAt = 1)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = false))
+        val first = rulesWork(RulesWakeup.WAKEUP).single().id
+
+        runRulesWork(driver, first) // stale "charging" hint fired, but the phone is still unplugged
+
+        assertEquals(0, reconciles) // no N download jobs that would only defer again
+        val pending = rulesWork(RulesWakeup.WAKEUP).filterNot { it.state.isFinished }
+        assertEquals(1, pending.size) // RUNNING → APPEND, serialized: exactly one successor
+        assertTrue(pending.single().id != first)
+        assertTrue(pending.single().constraints.requiresCharging())
+        assertEquals(1, rulesWork(RulesWakeup.BACKSTOP).count { !it.state.isFinished })
+        assertTrue(engine.downloadCalls.isEmpty())
+    }
+
+    @Test
+    fun rulesWakeupsAreNotCountedAsDownloads() = runTest {
+        initTestWorkManager()
+        val wm = WorkManager.getInstance(context)
+        RulesWakeup.arm(wm, UnmetRules(charging = true, wifi = true))
+
+        // YtDlpDailyCheck.downloadsRunning looks at this tag.
+        assertTrue(wm.getWorkInfosByTag(DownloadQueue.TAG).get().isEmpty())
+        assertEquals(2, wm.getWorkInfosByTag(RulesWakeup.TAG).get().size)
+    }
+
+    @Test
+    fun requeueRunningForConstraintsLeavesOtherStatesAlone() = runTest {
+        initTestWorkManager()
+        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        val queued = addTask(TaskState.Queued, createdAt = 1)
+        val paused = addTask(TaskState.Paused, "Paused", createdAt = 2)
+        val done = addTask(TaskState.Done, "Saved to Library", createdAt = 3)
+        val before = listOf(queued, paused, done).map { taskDao.byId(it) }
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+
+        assertEquals(emptyList(), queue.requeueRunningForConstraints(listOf(queued, paused, done, 999L)))
+
+        assertEquals(before, listOf(queued, paused, done).map { taskDao.byId(it) })
+        val wm = WorkManager.getInstance(context)
+        listOf(queued, paused, done).forEach {
+            assertTrue(wm.getWorkInfosForUniqueWork(DownloadWorker.uniqueName(it)).get().isEmpty())
+        }
+    }
+
     @Test
     fun relaxingLeavesRunningTaskAlone() = runTest {
         initTestWorkManager()
@@ -960,10 +1311,10 @@ class DownloadWorkerTest {
         assertEquals(NetworkType.UNMETERED, activeWork(orphan).constraints.requiredNetworkType)
 
         // Setting changed while the process was dead: the next start's reconcile applies it.
-        settingsFlow.value = DownloadSettings(wifiOnly = true, whileChargingOnly = true)
+        settingsFlow.value = DownloadSettings(wifiOnly = false, whileChargingOnly = false)
         queue.reconcileQueued()
         assertTrue(activeWork(matching).id != matchingId)
-        assertTrue(activeWork(matching).constraints.requiresCharging())
+        assertEquals(NetworkType.CONNECTED, activeWork(matching).constraints.requiredNetworkType)
     }
 
     @Test
