@@ -1,5 +1,6 @@
 package app.unchuko.home
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,6 +73,8 @@ fun HomeScreen(
     readClipboard: () -> String?,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    // Time to full display (am start / macrobenchmark): Home's first real content, once the library has answered.
+    ReportDrawnWhen { state.loaded }
     var pasteDialog by rememberSaveable { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
