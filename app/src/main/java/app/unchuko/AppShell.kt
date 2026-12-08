@@ -63,6 +63,7 @@ import app.unchuko.nav.PrivacySecurity
 import app.unchuko.nav.TAB_PAGE_COUNT
 import app.unchuko.nav.Tabs
 import app.unchuko.nav.backTargetPage
+import app.unchuko.nav.SWIPED_AWAY_POP_MS
 import app.unchuko.nav.navEnter
 import app.unchuko.nav.navExit
 import app.unchuko.nav.navPopEnter
@@ -86,7 +87,11 @@ import app.unchuko.settings.SettingsScreen
 import app.unchuko.settings.SmartPresetsScreen
 import app.unchuko.settings.YtDlpScreen
 import app.unchuko.settings.SignedInSitesScreen
+import app.unchuko.design.motion.UMotion
 import app.unchuko.ui.LocalBottomInset
+import app.unchuko.ui.TabChrome
+import app.unchuko.ui.frozenWhile
+import app.unchuko.ui.tabChrome
 import app.unchuko.ui.LocalSnackbar
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.filter
@@ -135,7 +140,8 @@ fun AppShell(
     val reduced = UnchukoTheme.reducedMotion
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
-    val onTabs = dest.isTabs()
+    // Tab bar + mini player come and go with the Tabs destination's own transition (F1).
+    val chrome = remember { TabChrome() }
     // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
 
@@ -157,7 +163,6 @@ fun AppShell(
     LaunchedEffect(appMessages) { appMessages.messages.collect { snackbar.showSnackbar(it) } }
 
     CompositionLocalProvider(
-        LocalBottomInset provides if (onTabs) overlayHeight else 0.dp,
         LocalSnackbar provides snackbar,
     ) {
         Box(Modifier.fillMaxSize().background(UnchukoTheme.colors.bg)) {
@@ -171,6 +176,13 @@ fun AppShell(
                 popExitTransition = { navPopExit(reduced, swipedAway) },
             ) {
                 composable<Tabs> {
+                    val leaving = chrome.tieTo(
+                        this,
+                        reduced,
+                        enterMillis = if (swipedAway) SWIPED_AWAY_POP_MS else UMotion.MediumMillis,
+                    )
+                    // Only the tab pages clear the chrome; a leaving Tabs screen keeps its inset so it doesn't jump.
+                    val bottomInset = frozenWhile(leaving, overlayHeight)
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
@@ -179,7 +191,7 @@ fun AppShell(
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                         val pageTab = tabAt(page)
                         val scrollToTop = remember(pageTab) { reselected.filter { it == pageTab }.map { } }
-                        CompositionLocalProvider(LocalScrollToTopRequests provides scrollToTop) {
+                        CompositionLocalProvider(LocalScrollToTopRequests provides scrollToTop, LocalBottomInset provides bottomInset) {
                             when (pageTab) {
                                 Tab.Home -> HomeScreen(
                                     vm = koinViewModel(),
@@ -306,8 +318,12 @@ fun AppShell(
 
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                 SnackbarHost(snackbar, Modifier.padding(horizontal = 16.dp))
-                if (onTabs) {
-                    Column(Modifier.onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }) {
+                if (chrome.composed) {
+                    Column(
+                        Modifier
+                            .onSizeChanged { overlayHeight = with(density) { it.height.toDp() } }
+                            .tabChrome(chrome),
+                    ) {
                         miniPlayer?.let { slot ->
                             val controller: PlayerController = koinInject()
                             slot {
