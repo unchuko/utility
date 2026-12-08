@@ -62,6 +62,21 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun whileChargingDefaultsOffAndPersists() = runTest {
+        assertEquals(false, store.downloads.first().whileChargingOnly)
+
+        store.updateDownloads { it.copy(whileChargingOnly = true) }
+        assertEquals(true, store.downloads.first().whileChargingOnly)
+        // Another download setting written later keeps it (the update re-reads the stored value).
+        store.updateDownloads { it.copy(advancedMode = true) }
+        assertEquals(true, store.downloads.first().whileChargingOnly)
+        assertEquals(true, SettingsStore(dataStore).downloads.first().whileChargingOnly)
+
+        store.updateDownloads { it.copy(whileChargingOnly = false) }
+        assertEquals(false, store.downloads.first().whileChargingOnly)
+    }
+
+    @Test
     fun customAccentPersists() = runTest {
         val customArgb = 0xFFFF6B5BL
         store.updateTheme { it.copy(accent = Accent.Custom(customArgb)) }

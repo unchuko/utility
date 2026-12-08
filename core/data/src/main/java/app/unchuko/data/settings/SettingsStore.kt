@@ -81,9 +81,7 @@ class SettingsStore internal constructor(
     val downloads: Flow<DownloadSettings> = dataStore.data.map { prefs ->
         DownloadSettings(
             wifiOnly = prefs[KEY_DOWNLOAD_WIFI_ONLY] ?: true,
-            // "While charging" is switched off for now (it didn't stop running downloads on unplug); the stored
-            // value is ignored so nothing waits on a charger.
-            whileChargingOnly = false,
+            whileChargingOnly = prefs[KEY_DOWNLOAD_CHARGING_ONLY] ?: false,
             advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
             defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
             onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
@@ -127,9 +125,7 @@ class SettingsStore internal constructor(
         dataStore.edit { prefs ->
             val current = DownloadSettings(
                 wifiOnly = prefs[KEY_DOWNLOAD_WIFI_ONLY] ?: true,
-                // "While charging" is switched off for now (it didn't stop running downloads on unplug); the stored
-            // value is ignored so nothing waits on a charger.
-            whileChargingOnly = false,
+                whileChargingOnly = prefs[KEY_DOWNLOAD_CHARGING_ONLY] ?: false,
                 advancedMode = prefs[KEY_DOWNLOAD_ADVANCED] ?: false,
                 defaultSubtitleLang = prefs[KEY_DOWNLOAD_SUBTITLE_LANG],
                 onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false
