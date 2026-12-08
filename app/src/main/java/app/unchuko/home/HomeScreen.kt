@@ -45,6 +45,8 @@ import app.unchuko.design.components.UButton
 import app.unchuko.design.components.UButtonStyle
 import app.unchuko.design.components.UClipboardBanner
 import app.unchuko.design.components.USearchField
+import app.unchuko.design.components.spotlightTarget
+import app.unchuko.onboarding.TIP_HOME_PASTE
 import app.unchuko.design.components.USearchTrailing
 import app.unchuko.engine.extractFirstUrl
 import app.unchuko.engine.siteDisplayName
@@ -117,6 +119,7 @@ fun HomeScreen(
             pinned = {
                 USearchField(
                     value = state.query,
+                    modifier = Modifier.spotlightTarget(TIP_HOME_PASTE),
                     onValueChange = { text -> vm.onQueryChange(text)?.let(open) },
                     trailing = USearchTrailing.Paste {
                         val text = readClipboard()

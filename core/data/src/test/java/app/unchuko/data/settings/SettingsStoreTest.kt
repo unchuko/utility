@@ -112,4 +112,30 @@ class SettingsStoreTest {
         store.updateLibraryViewModes { it.with(0, LibraryViewMode.List) }
         assertEquals(LibraryViewModes(LibraryViewMode.List, LibraryViewMode.Grid), store.libraryViewModes.first())
     }
+
+    @Test
+    fun onboardingProgressDefaultsAndPersists() = runTest {
+        val fresh = store.downloads.first()
+        assertEquals(false, fresh.tipsDone)
+        assertEquals(DownloadSettings.STEP_WELCOME, fresh.onboardingStep)
+
+        store.updateDownloads { it.copy(onboardingStep = DownloadSettings.STEP_APPEARANCE, tipsDone = true) }
+        // A new store on the same file (process restart) reads the saved progress.
+        val restarted = SettingsStore(dataStore).downloads.first()
+        assertEquals(DownloadSettings.STEP_APPEARANCE, restarted.onboardingStep)
+        assertEquals(true, restarted.tipsDone)
+        // Other download writes keep it.
+        store.updateDownloads { it.copy(advancedMode = true) }
+        assertEquals(DownloadSettings.STEP_APPEARANCE, store.downloads.first().onboardingStep)
+        assertEquals(true, store.downloads.first().tipsDone)
+    }
+
+    @Test
+    fun existingOnboardedUserHasTipsPending() = runTest {
+        // A 1.1.0 install only has download_onboarded; the new keys are absent.
+        dataStore.edit { it[booleanPreferencesKey("download_onboarded")] = true }
+        val s = store.downloads.first()
+        assertEquals(true, s.onboarded)
+        assertEquals(false, s.tipsDone)
+    }
 }

@@ -30,7 +30,9 @@ enum class Tab { Home, Library, Downloads, Settings }
 fun UTabBar(
     selected: Tab,
     onSelect: (Tab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Extra modifier per tab item (e.g. a spotlight target). */
+    itemModifier: (Tab) -> Modifier = { Modifier },
 ) {
     val colors = UnchukoTheme.colors
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -47,25 +49,29 @@ fun UTabBar(
             icon = UIcons.Home,
             label = "Home",
             isSelected = selected == Tab.Home,
-            onClick = { onSelect(Tab.Home) }
+            onClick = { onSelect(Tab.Home) },
+            modifier = itemModifier(Tab.Home)
         )
         TabItem(
             icon = UIcons.Library,
             label = "Library",
             isSelected = selected == Tab.Library,
-            onClick = { onSelect(Tab.Library) }
+            onClick = { onSelect(Tab.Library) },
+            modifier = itemModifier(Tab.Library)
         )
         TabItem(
             icon = UIcons.Download,
             label = "Downloads",
             isSelected = selected == Tab.Downloads,
-            onClick = { onSelect(Tab.Downloads) }
+            onClick = { onSelect(Tab.Downloads) },
+            modifier = itemModifier(Tab.Downloads)
         )
         TabItem(
             icon = UIcons.Settings,
             label = "Settings",
             isSelected = selected == Tab.Settings,
-            onClick = { onSelect(Tab.Settings) }
+            onClick = { onSelect(Tab.Settings) },
+            modifier = itemModifier(Tab.Settings)
         )
     }
 }
@@ -75,13 +81,14 @@ private fun TabItem(
     icon: ImageVector,
     label: String,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = UnchukoTheme.colors
     val tint = if (isSelected) colors.accent else colors.label2
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .semantics {

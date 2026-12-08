@@ -36,7 +36,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import app.unchuko.design.UnchukoTheme
+import app.unchuko.design.components.spotlightTarget
+import app.unchuko.onboarding.TIP_DOWNLOADS
+import app.unchuko.onboarding.TIP_LIBRARY
+import app.unchuko.onboarding.TIP_SETTINGS
 import app.unchuko.design.components.LocalScrollToTopRequests
 import app.unchuko.design.components.Tab
 import app.unchuko.design.components.UTabBar
@@ -113,6 +119,7 @@ fun AppShell(
     pendingRoute: Any? = null,
     onRouteConsumed: () -> Unit = {},
     miniPlayer: (@Composable (open: () -> Unit) -> Unit)? = null,
+    onHomeShown: (Boolean) -> Unit = {},
 ) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
@@ -147,6 +154,11 @@ fun AppShell(
     val chrome = remember { TabChrome() }
     // A minimized video pauses on leaving the app even where the mini player isn't shown (Ruling R9).
     PauseMinimizedVideoOnStop(playerOnTop = dest?.hasRoute<Player>() == true)
+    // Onboarding tips run only while the Home tab is showing (collected here, so AppShell doesn't recompose per page).
+    val homeShown by rememberUpdatedState(onHomeShown)
+    LaunchedEffect(onTabs, pager) {
+        snapshotFlow { onTabs && pager.settledPage == pageOf(Tab.Home) }.collect { homeShown(it) }
+    }
 
     LaunchedEffect(pendingRoute) {
         if (pendingRoute != null) {
@@ -298,7 +310,13 @@ fun AppShell(
                 }
                 composable<Appearance> { AppearanceScreen(onBack = { nav.popBackStack() }) }
                 composable<SignedInSites> { SignedInSitesScreen(onBack = { nav.popBackStack() }) }
-                composable<About> { AboutScreen(onBack = { nav.popBackStack() }) }
+                composable<About> {
+                    // "Show tips again": back to the Home tab, where the tips start.
+                    AboutScreen(onBack = { nav.popBackStack() }, onShowTips = {
+                        nav.popBackStack<Tabs>(inclusive = false)
+                        shellScope.launch { pager.scrollToPage(pageOf(Tab.Home)) }
+                    })
+                }
                 composable<DownloadOptions> { DownloadSettingsScreen(onBack = { nav.popBackStack() }) }
                 composable<SmartPresets> { SmartPresetsScreen(onBack = { nav.popBackStack() }) }
                 composable<YtDlp> { YtDlpScreen(onBack = { nav.popBackStack() }) }
@@ -359,7 +377,15 @@ fun AppShell(
 @Composable
 private fun PagerTabBar(pager: PagerState, onSelect: (Tab) -> Unit) {
     val selected by remember(pager) { derivedStateOf { tabAt(pager.targetPage) } }
-    UTabBar(selected = selected, onSelect = onSelect)
+    UTabBar(selected = selected, onSelect = onSelect, itemModifier = { Modifier.spotlightTarget(tipTargetOf(it)) })
+}
+
+/** Spotlight target id of a tab item (Home has none; its tip points at the paste field). */
+private fun tipTargetOf(tab: Tab): String = when (tab) {
+    Tab.Home -> "tab.home"
+    Tab.Library -> TIP_LIBRARY
+    Tab.Downloads -> TIP_DOWNLOADS
+    Tab.Settings -> TIP_SETTINGS
 }
 
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */

@@ -179,4 +179,14 @@ class AppearanceViewModel(
     fun dismissIconNotice() {
         _iconNotice.value = null
     }
+
+    /**
+     * Onboarding "Skip": back to the default theme mode, accent and icon (Light, so no launcher switch happens at
+     * the next stop). Settings the onboarding screen doesn't offer (high contrast, tint) are left alone.
+     */
+    fun restoreOnboardingDefaults() {
+        val defaults = ThemeSettings()
+        edit { it.copy(mode = defaults.mode, accent = defaults.accent, appIcon = defaults.appIcon) }
+        _iconNotice.value = null
+    }
 }

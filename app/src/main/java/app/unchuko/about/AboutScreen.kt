@@ -32,6 +32,7 @@ import app.unchuko.design.components.UGroup
 import app.unchuko.design.components.UListRow
 import app.unchuko.design.components.USeparator
 import app.unchuko.design.components.USheet
+import app.unchuko.onboarding.TipsController
 import app.unchuko.settings.SettingsSubScreen
 import app.unchuko.update.Release
 import app.unchuko.update.UpdateChecker
@@ -85,9 +86,10 @@ private sealed interface UpdateUi {
 
 /** Settings → About. */
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onShowTips: () -> Unit = {}) {
     val context = LocalContext.current
     val checker = koinInject<UpdateChecker>()
+    val tips = koinInject<TipsController>()
     val scope = rememberCoroutineScope()
     val colors = UnchukoTheme.colors
     var update by remember { mutableStateOf<UpdateUi>(UpdateUi.Idle) }
@@ -103,6 +105,14 @@ fun AboutScreen(onBack: () -> Unit) {
             UListRow("License", value = "GPL-3.0", onClick = { license = true })
             USeparator()
             UListRow("Source code", onClick = { openUrl(context, sourceCodeUrl()) })
+            USeparator()
+            // Replays the spotlight tips on Home.
+            UListRow("Show tips again", onClick = {
+                scope.launch {
+                    tips.replay()
+                    onShowTips()
+                }
+            })
         }
         UGroup(label = "SIGNING CERTIFICATE (SHA-256)",
             footer = "Compare this with the fingerprint published with each release.") {
