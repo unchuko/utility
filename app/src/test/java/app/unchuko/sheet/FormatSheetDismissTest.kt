@@ -65,4 +65,36 @@ class FormatSheetDismissTest {
         tapDownload()
         assertEquals(listOf("close:1", "queued:1"), events)
     }
+
+    @Test
+    fun closeDuringTheEnqueueEndsTheSheetOnceAndKeepsTheQueuedItems() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : app.unchuko.download.Enqueuer {
+            override suspend fun enqueue(info: app.unchuko.engine.model.MediaInfo, request: app.unchuko.engine.DownloadRequest): Long {
+                gate.await()
+                return queue.enqueue(info, request)
+            }
+        }
+        val vm = FormatSheetViewModel(
+            engine, PresetResolver(InMemoryPresetDao()) { 1L }, slow, freeSpace = { 41 * GIB }, io = UnconfinedTestDispatcher(),
+        )
+        vm.load("https://youtu.be/abc")
+        val actions = SheetActions(
+            onClose = { events += "close:${queue.calls.size}" },
+            onQueued = { events += "queued:${queue.calls.size}" },
+            onSignIn = {},
+            onImportCookies = {},
+        )
+        compose.setContent { UnchukoTheme { FormatSheet(vm, actions) } }
+        compose.waitForIdle()
+        tapDownload() // suspended in the enqueue
+        compose.onNode(androidx.compose.ui.test.hasContentDescription("Close") and hasClickAction())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        gate.complete(Unit)
+        compose.waitForIdle()
+
+        assertEquals(1, queue.calls.size) // still queued
+        assertEquals(listOf("close:0"), events) // ended once, by Close; onQueued is not called after that
+    }
 }

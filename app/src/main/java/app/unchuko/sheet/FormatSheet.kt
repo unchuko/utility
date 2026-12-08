@@ -72,7 +72,11 @@ import kotlinx.coroutines.launch
 class SheetActions(
     /** The sheet is gone (slid away, swiped, scrim or back). */
     val onClose: () -> Unit,
-    /** Everything is queued; called after the sheet has slid away (after [onClose]). */
+    /**
+     * Everything is queued; called after the sheet has slid away (after [onClose]). Not called when the sheet was
+     * already closing (Close, swipe or Back during the enqueue): [onClose] has then ended it, and the queued items
+     * stay queued. [onClose] is the one callback a host can rely on to end the sheet.
+     */
     val onQueued: () -> Unit,
     /** "Sign in to {site}" (login screen, by site key). */
     val onSignIn: (siteKey: String) -> Unit,
