@@ -11,7 +11,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +29,10 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import app.unchuko.design.motion.UMotion
 import app.unchuko.nav.Appearance
+import app.unchuko.nav.Player
+import app.unchuko.nav.SWIPED_AWAY_POP_MS
 import app.unchuko.nav.Tabs
 import app.unchuko.nav.navEnter
 import app.unchuko.nav.navExit
@@ -47,6 +57,8 @@ class TabChromeTest {
     private lateinit var nav: NavHostController
     private val chrome = TabChrome()
     private var overlay by mutableStateOf(80.dp)
+    private var swipedAway by mutableStateOf(false)
+    private var chromeTaps = 0
 
     private fun shell(reduced: Boolean = false) {
         compose.setContent {
@@ -57,11 +69,16 @@ class TabChromeTest {
                     startDestination = Tabs,
                     enterTransition = { navEnter(reduced) },
                     exitTransition = { navExit(reduced) },
-                    popEnterTransition = { navPopEnter(reduced, swipedAway = false) },
-                    popExitTransition = { navPopExit(reduced, swipedAway = false) },
+                    popEnterTransition = { navPopEnter(reduced, swipedAway) },
+                    popExitTransition = { navPopExit(reduced, swipedAway) },
                 ) {
                     composable<Tabs> {
-                        val leaving = chrome.tieTo(this, reduced)
+                        val leaving = chrome.tieTo(
+                            this,
+                            reduced,
+                            enterMillis = if (swipedAway) SWIPED_AWAY_POP_MS else UMotion.MediumMillis,
+                            onShown = { swipedAway = false },
+                        )
                         CompositionLocalProvider(LocalBottomInset provides frozenWhile(leaving, overlay)) {
                             Box(Modifier.fillMaxSize()) {
                                 Spacer(Modifier.width(10.dp).height(LocalBottomInset.current).testTag("inset"))
@@ -69,6 +86,15 @@ class TabChromeTest {
                         }
                     }
                     composable<Appearance> { Box(Modifier.fillMaxSize().testTag("appearance")) }
+                    composable<Player> { Box(Modifier.fillMaxSize().testTag("player")) }
+                }
+                if (chrome.composed) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(60.dp).testTag("chromeSlot")) {
+                        Box(
+                            Modifier.fillMaxSize().tabChrome(chrome).clickable { chromeTaps++ }
+                                .semantics { contentDescription = "Mini player" },
+                        )
+                    }
                 }
             }
         }
@@ -145,5 +171,47 @@ class TabChromeTest {
         assertEquals("composed=${chrome.composed}", 0f, chrome.fraction)
         repeat(3) { compose.mainClock.advanceTimeByFrame() }
         assertFalse(chrome.composed)
+    }
+
+    @Test
+    fun swipeAwayTimingIsForThatOnePopOnly() {
+        shell()
+        compose.runOnIdle { nav.navigate(Player(1)) }
+        compose.waitForIdle()
+        compose.runOnIdle { swipedAway = true; nav.popBackStack() }
+        compose.waitForIdle()
+        assertFalse("cleared once the tabs are back", swipedAway)
+        compose.runOnIdle { nav.navigate(Appearance) }
+        compose.waitForIdle()
+        go { nav.popBackStack() }
+        compose.mainClock.advanceTimeBy(SWIPED_AWAY_POP_MS.toLong())
+        assertTrue("a later pop still takes 250 ms, was ${chrome.fraction}", chrome.fraction < 1f)
+    }
+
+    @Test
+    fun fadingChromeTakesNoTapsOrFocus() {
+        shell()
+        compose.onNodeWithContentDescription("Mini player").performClick()
+        assertEquals(1, chromeTaps)
+        go { nav.navigate(Appearance) }
+        compose.mainClock.advanceTimeBy(40)
+        assertTrue(chrome.composed)
+        assertFalse(chrome.interactive)
+        compose.onNodeWithContentDescription("Mini player").assertDoesNotExist()
+        compose.onNodeWithTag("chromeSlot").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals("tap during the exit is swallowed", 1, chromeTaps)
+    }
+
+    @Test
+    fun chromeIsInteractiveAgainAfterThePop() {
+        shell()
+        compose.runOnIdle { nav.navigate(Appearance) }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.popBackStack() }
+        compose.waitForIdle()
+        assertTrue(chrome.interactive)
+        compose.onNodeWithContentDescription("Mini player").performClick()
+        assertEquals(1, chromeTaps)
     }
 }

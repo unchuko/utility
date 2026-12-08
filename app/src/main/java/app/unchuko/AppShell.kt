@@ -183,6 +183,8 @@ fun AppShell(
                         this,
                         reduced,
                         enterMillis = if (swipedAway) SWIPED_AWAY_POP_MS else UMotion.MediumMillis,
+                        // The swipe-away timing is for that one pop only; later pops back to the tabs take 250 ms.
+                        onShown = { swipedAway = false },
                     )
                     // Only the tab pages clear the chrome; a leaving Tabs screen keeps its inset so it doesn't jump.
                     val bottomInset = frozenWhile(leaving, overlayHeight)
