@@ -1,6 +1,6 @@
 # Unchuko R8 rules
 
-# youtubedl-android (yt-dlp wrapper, FFmpeg, aria2c)
+# youtubedl-android (yt-dlp wrapper, FFmpeg)
 -keep class com.yausername.** { *; }
 -keep class io.github.junkfood02.** { *; }
 -dontwarn com.yausername.**

@@ -2,7 +2,6 @@ package app.unchuko.engine
 
 import android.content.Context
 import app.unchuko.engine.model.MediaInfo
-import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -36,7 +35,9 @@ class YtDlpEngine(
     override suspend fun init() = withContext(Dispatchers.IO) {
         YoutubeDL.getInstance().init(context)
         FFmpeg.getInstance().init(context)
-        Aria2c.getInstance().init(context)
+        // aria2c is no longer bundled; drop what older versions unpacked (about 9 MB).
+        File(context.noBackupFilesDir, "youtubedl-android/packages/aria2c").deleteRecursively()
+        Unit
     }
 
     override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {
