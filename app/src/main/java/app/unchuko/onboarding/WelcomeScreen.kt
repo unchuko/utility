@@ -55,11 +55,17 @@ fun onboardingPermissions(sdk: Int = Build.VERSION.SDK_INT): Array<String> = bui
 }.toTypedArray()
 
 /** First-run screens before the shell; the tips run inside the shell. */
-enum class OnboardingStage { Welcome, MakeItYours, Shell }
+/** [MakeItYoursUpdate]: Make it yours offered once to a user who onboarded before it existed (no Welcome). */
+enum class OnboardingStage { Welcome, MakeItYours, MakeItYoursUpdate, Shell }
 
-/** Onboarded → shell; else the saved step (unknown values fall back to Welcome, never a blank screen). */
-fun onboardingStage(s: DownloadSettings): OnboardingStage = when {
-    s.onboarded -> OnboardingStage.Shell
+/**
+ * Not onboarded → the saved step (unknown values fall back to Welcome, never a blank screen). Onboarded but Make
+ * it yours never offered → [OnboardingStage.MakeItYoursUpdate], except on a share/deep-link launch
+ * ([launchedByLink]), which goes straight to the shell and leaves it for the next normal launch.
+ */
+fun onboardingStage(s: DownloadSettings, launchedByLink: Boolean = false): OnboardingStage = when {
+    s.onboarded && (s.appearanceOffered || launchedByLink) -> OnboardingStage.Shell
+    s.onboarded -> OnboardingStage.MakeItYoursUpdate
     s.onboardingStep == DownloadSettings.STEP_APPEARANCE -> OnboardingStage.MakeItYours
     else -> OnboardingStage.Welcome
 }

@@ -106,8 +106,8 @@ class TipsControllerTest {
 
     @Test
     fun existingUserSeesTipsOnceOnly() {
-        // A 1.1.0 user: onboarded, tips never seen.
-        val store = FakeDownloadsStore(DownloadSettings(onboarded = true))
+        // A 1.1.0 user: onboarded, tips never seen (Make it yours already offered, see OnboardingFlowTest).
+        val store = FakeDownloadsStore(DownloadSettings(onboarded = true, appearanceOffered = true))
         assertEquals(OnboardingStage.Shell, onboardingStage(store.flow.value))
         var running by mutableStateOf(true)
         compose.setContent {

@@ -10,6 +10,11 @@ data class DownloadSettings(
     val tipsDone: Boolean = false,
     /** Where a not-yet-onboarded user resumes: [STEP_WELCOME] or [STEP_APPEARANCE] (key `onboarding_step`). */
     val onboardingStep: String = STEP_WELCOME,
+    /**
+     * "Make it yours" was left with Continue or Skip (key `onboarding_appearance_offered`). False for users who
+     * onboarded before the screen existed, so they get it once.
+     */
+    val appearanceOffered: Boolean = false,
 ) {
     companion object {
         const val STEP_WELCOME = "welcome"

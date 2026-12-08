@@ -36,6 +36,7 @@ class SettingsStore internal constructor(
     private val KEY_DOWNLOAD_ONBOARDED = booleanPreferencesKey("download_onboarded")
     private val KEY_ONBOARDING_TIPS_DONE = booleanPreferencesKey("onboarding_tips_done")
     private val KEY_ONBOARDING_STEP = stringPreferencesKey("onboarding_step")
+    private val KEY_ONBOARDING_APPEARANCE_OFFERED = booleanPreferencesKey("onboarding_appearance_offered")
     /**
      * One-time reset of While charging: 1.1.0 force-disabled it, so an old stored `true` must not silently come
      * back. Until this flag is written, the stored value reads as off; the first downloads-settings write sets
@@ -95,6 +96,7 @@ class SettingsStore internal constructor(
             onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false,
             tipsDone = prefs[KEY_ONBOARDING_TIPS_DONE] ?: false,
             onboardingStep = prefs[KEY_ONBOARDING_STEP] ?: DownloadSettings.STEP_WELCOME,
+            appearanceOffered = prefs[KEY_ONBOARDING_APPEARANCE_OFFERED] ?: false,
         )
     }
 
@@ -144,6 +146,7 @@ class SettingsStore internal constructor(
                 onboarded = prefs[KEY_DOWNLOAD_ONBOARDED] ?: false,
                 tipsDone = prefs[KEY_ONBOARDING_TIPS_DONE] ?: false,
                 onboardingStep = prefs[KEY_ONBOARDING_STEP] ?: DownloadSettings.STEP_WELCOME,
+                appearanceOffered = prefs[KEY_ONBOARDING_APPEARANCE_OFFERED] ?: false,
             )
             val updated = transform(current)
             prefs[KEY_DOWNLOAD_WIFI_ONLY] = updated.wifiOnly
@@ -158,6 +161,7 @@ class SettingsStore internal constructor(
             prefs[KEY_DOWNLOAD_ONBOARDED] = updated.onboarded
             prefs[KEY_ONBOARDING_TIPS_DONE] = updated.tipsDone
             prefs[KEY_ONBOARDING_STEP] = updated.onboardingStep
+            prefs[KEY_ONBOARDING_APPEARANCE_OFFERED] = updated.appearanceOffered
         }
     }
 
