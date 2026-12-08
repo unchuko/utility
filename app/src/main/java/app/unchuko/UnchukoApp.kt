@@ -49,11 +49,14 @@ class UnchukoApp : Application(), Configuration.Provider {
             false
         }
         registerActivityLifecycleCallbacks(get<AppForeground>())
-        val engineInit = get<EngineInitializer>()
-        val dailyCheck = get<YtDlpDailyCheck>()
-        val scheduler = get<YtDlpCheckScheduler>()
-        val downloads = get<SettingsStore>().downloads
+        // Everything below is resolved off the main thread (Koin resolution is thread-safe; none of these
+        // constructors needs a Looper): the updater's OkHttpClient, SharedPreferences, DownloadQueue and the
+        // device-conditions monitor stay off every process's cold start.
         appScope.launch {
+            val engineInit = get<EngineInitializer>()
+            val dailyCheck = get<YtDlpDailyCheck>()
+            val scheduler = get<YtDlpCheckScheduler>()
+            val downloads = get<SettingsStore>().downloads
             // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
             runCatching { engineInit.ensure() }
             // First launch after an install / app update checks without the 24 h throttle; a skip or failure
@@ -66,14 +69,13 @@ class UnchukoApp : Application(), Configuration.Provider {
             }
         }
         // Wi-Fi only / while charging changed (Downloads chips or Settings): re-enqueue queued/running work.
-        val constraintsSync = get<DownloadConstraintsSync>()
-        appScope.launch { constraintsSync.run() }
+        appScope.launch { get<DownloadConstraintsSync>().run() }
         // ...and enforce them on running downloads (unplugged / off Wi-Fi), which not every device does itself.
-        val constraintWatcher = get<ConstraintWatcher>()
-        appScope.launch { constraintWatcher.run() }
+        appScope.launch { get<ConstraintWatcher>().run() }
         appScope.launch {
+            val scheduler = get<YtDlpCheckScheduler>()
             // Periodic ~24 h check; re-enqueued (UPDATE) when the Wi-Fi-only rule changes.
-            downloads.map { it.wifiOnly }.distinctUntilChanged().collect { wifiOnly ->
+            get<SettingsStore>().downloads.map { it.wifiOnly }.distinctUntilChanged().collect { wifiOnly ->
                 runCatching { scheduler.schedulePeriodic(wifiOnly) }
             }
         }
