@@ -66,7 +66,7 @@ import app.unchuko.design.unchukoColors
 import app.unchuko.settings.SettingsSubScreen
 import org.koin.androidx.compose.koinViewModel
 
-private val MODE_LABELS = listOf(
+internal val MODE_LABELS = listOf(
     ThemeMode.System to "System", ThemeMode.Light to "Light", ThemeMode.Dark to "Dark", ThemeMode.PureBlack to "Pure Black",
 )
 
@@ -120,7 +120,7 @@ fun AppearanceScreen(onBack: () -> Unit, vm: AppearanceViewModel = koinViewModel
 
 /** The icon switch waits until the app is left; announced politely by TalkBack. */
 @Composable
-private fun IconNotice(text: String, onDismiss: () -> Unit) {
+internal fun IconNotice(text: String, onDismiss: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
@@ -160,7 +160,7 @@ private fun previewColors(mode: ResolvedMode, theme: ThemeSettings): UnchukoColo
     unchukoColors(mode, theme.accent, theme.highContrast)
 
 @Composable
-private fun ThemeTile(mode: ThemeMode, label: String, theme: ThemeSettings, selected: Boolean, onClick: () -> Unit) {
+internal fun ThemeTile(mode: ThemeMode, label: String, theme: ThemeSettings, selected: Boolean, onClick: () -> Unit) {
     val colors = UnchukoTheme.colors
     val shape = RoundedCornerShape(12.dp)
     Column(
@@ -232,7 +232,7 @@ private val RAINBOW = Brush.sweepGradient(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AccentSwatches(current: Accent, onPreset: (AccentPreset) -> Unit, onCustom: () -> Unit) {
+internal fun AccentSwatches(current: Accent, onPreset: (AccentPreset) -> Unit, onCustom: () -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth().padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -279,7 +279,7 @@ private fun Swatch(
 }
 
 @Composable
-private fun CustomAccentSheet(vm: AppearanceViewModel, current: Accent, onDismiss: () -> Unit) {
+internal fun CustomAccentSheet(vm: AppearanceViewModel, current: Accent, onDismiss: () -> Unit) {
     val colors = UnchukoTheme.colors
     val start = (current as? Accent.Custom)?.argb ?: 0xFFFF6B5BL
     var hue by remember { mutableFloatStateOf(hueOf(start)) }
