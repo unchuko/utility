@@ -329,6 +329,21 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun playlistEntriesCarryTheirOwnUploaderElseThePlaylists() = runTest {
+        val url = "https://music.youtube.com/playlist?list=OLAK1"
+        val base = playlistInfo(url, 2)
+        val info = base.copy(
+            uploader = "Album Artist",
+            entries = listOf(base.entries[0].copy(uploader = "Featured Artist"), base.entries[1].copy(uploader = null)),
+        )
+        engine.setInfoFor(url, info)
+        val vm = vm()
+        vm.load(url)
+        vm.confirmPlaylist()
+        assertEquals(listOf("Featured Artist", "Album Artist"), queue.calls.map { it.first.uploader })
+    }
+
+    @Test
     fun playlistAudioPresetBecomesMp3() = runTest {
         presets.remember("youtube.com", Selection.Audio("251", "webm"), null)
         val url = "https://www.youtube.com/playlist?list=PL1"

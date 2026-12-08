@@ -449,6 +449,48 @@ class DownloadWorkerTest {
     }
 
     @Test
+    fun enqueueCarriesUploaderAndCompletionWritesIt() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://music.youtube.com/watch?v=x").copy(uploader = "Track Artist")
+
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.AudioMp3(320), outputDir = "/x"))
+        assertEquals("Track Artist", taskDao.byId(taskId)?.uploader)
+
+        val staged = stagedFile(taskId, "Test Video [x].mp3")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals("Track Artist", task.uploader)
+        assertEquals("Track Artist", libraryDao.byId(assertNotNull(task.libraryItemId))?.uploader)
+    }
+
+    @Test
+    fun blankUploaderIsStoredAsNull() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val info = parserShapedInfo("https://www.youtube.com/watch?v=x").copy(uploader = "  ")
+        val taskId = queue.enqueue(info, DownloadRequest(url = info.url, selection = Selection.Best, outputDir = "/x"))
+        assertNull(taskDao.byId(taskId)?.uploader)
+    }
+
+    @Test
+    fun taskQueuedWithoutUploaderStillCompletes() = runTest {
+        // Rows queued before DB v4 have no uploader.
+        val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
+        assertNull(taskDao.byId(taskId)?.uploader)
+        val staged = stagedFile(taskId, "Test Video [abc].mp4")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        assertNull(libraryDao.byId(assertNotNull(task.libraryItemId))?.uploader)
+    }
+
+    @Test
     fun unknownFailureStoresRedactedDetailAndLogsIt() = runTest {
         val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
         val stderr = (1..30).joinToString("\n") { "[debug] line $it" } +

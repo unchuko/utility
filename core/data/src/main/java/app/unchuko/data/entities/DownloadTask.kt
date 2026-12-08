@@ -22,4 +22,6 @@ data class DownloadTask(
     val isHidden: Boolean = false,
     /** Redacted yt-dlp/exception text for a Failed task (≤ ~2 KB); null otherwise. Shown under "Technical details". */
     val errorDetail: String? = null,
+    /** The item's own uploader/artist (a playlist entry's, else the playlist's); null if unknown or queued before v4. */
+    val uploader: String? = null,
 )
