@@ -151,7 +151,7 @@ class DownloadWorker(
     /** Runs the engine; the progress callback only stores the latest value, a ticker persists it. */
     private suspend fun download(task: DownloadTask, request: DownloadRequest): kotlin.Result<String> =
         coroutineScope {
-            deps.engineInit.ensure()
+            deps.engineInit.ensureDownload()
             val latest = MutableStateFlow<Progress?>(null)
             val ticker = launch {
                 latest.filterNotNull().collect { p ->

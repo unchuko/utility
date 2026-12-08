@@ -11,8 +11,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 sealed interface UpdateOutcome {
@@ -66,7 +64,7 @@ class YtDlpUpdater(
             installDir.mkdirs()
 
             // Download to temp file inside installDir
-            val tempFile = File(installDir, "yt-dlp.download.tmp")
+            val tempFile = File(installDir, YtDlpBytecode.DOWNLOAD_TMP)
             try {
                 // Download both the binary and the SHA sums
                 val ytDlpBytes = downloader.downloadBytes(release.ytDlpUrl)
@@ -86,21 +84,14 @@ class YtDlpUpdater(
                     return@withContext UpdateOutcome.Failed("Failed to set executable bit")
                 }
 
-                // Atomic move to final location
-                val binaryFile = File(installDir, "yt-dlp")
+                // Extract the new version beside the running one, then switch `yt-dlp` atomically to its launcher
+                // (or, if extraction fails, to the new zipapp). Old trees stay until the next engine init: a
+                // running download may still import from one.
                 try {
-                    Files.move(
-                        tempFile.toPath(),
-                        binaryFile.toPath(),
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING
-                    )
+                    YtDlpBytecode(installDir).install(tempFile)
                 } catch (e: Exception) {
-                    // Fallback to renameTo
-                    if (!tempFile.renameTo(binaryFile)) {
-                        tempFile.delete()
-                        return@withContext UpdateOutcome.Failed("Failed to install binary")
-                    }
+                    tempFile.delete()
+                    return@withContext UpdateOutcome.Failed("Failed to install binary")
                 }
 
                 // Update preferences only after successful install
@@ -225,4 +216,16 @@ fun verifySha256(file: File, sumsText: String, assetName: String): Boolean {
     }
 
     return false
+}
+
+/**
+ * Puts youtubedl-android's bundled yt-dlp back ([restore]) and forgets the installed version, so the version
+ * shown is not a newer one that is gone, and the next update check installs the newest again.
+ */
+internal fun restoreBundledYtDlp(context: Context, restore: () -> Unit) {
+    restore()
+    context.getSharedPreferences("youtubedl-android", Context.MODE_PRIVATE).edit()
+        .remove("dlpVersion")
+        .remove("dlpVersionName")
+        .apply()
 }

@@ -144,7 +144,7 @@ class YtDlpCheckScheduler(private val context: Context) {
 class YtDlpCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val koin = GlobalContext.get()
-        runCatching { koin.get<EngineInitializer>().ensure() }
+        runCatching { koin.get<EngineInitializer>().ensureFetch() }
         return when (val run = koin.get<YtDlpDailyCheck>().runIfDue(YtDlpSchedule.WORKER_MIN_GAP_MS)) {
             CheckRun.Busy, CheckRun.NoNetwork -> if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
             is CheckRun.Ran ->

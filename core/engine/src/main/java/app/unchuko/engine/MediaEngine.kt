@@ -1,8 +1,8 @@
 package app.unchuko.engine
 
 import android.content.Context
+import android.util.Log
 import app.unchuko.engine.model.MediaInfo
-import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -14,7 +14,10 @@ import java.io.File
 import java.util.Locale
 
 interface MediaEngine {
+    /** Python and yt-dlp: all [fetchInfo] needs. */
     suspend fun init()
+    /** FFmpeg (a large unpack on first run): needed by [download] for merging, converting and trimming. */
+    suspend fun initFfmpeg() {}
     suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo
     suspend fun download(
         taskKey: String,
@@ -24,6 +27,11 @@ interface MediaEngine {
     fun cancel(taskKey: String)
     fun ytDlpVersion(): String?
 }
+
+private const val TAG = "YtDlpEngine"
+
+/** Where youtubedl-android keeps yt-dlp (it runs `<this>/yt-dlp`). */
+internal fun ytDlpDir(context: Context) = File(context.noBackupFilesDir, "youtubedl-android/yt-dlp")
 
 class EngineFailure(val kind: DownloadErrorKind, val raw: String) : Exception(raw)
 
@@ -35,8 +43,20 @@ class YtDlpEngine(
 
     override suspend fun init() = withContext(Dispatchers.IO) {
         YoutubeDL.getInstance().init(context)
+        // Before any yt-dlp run in this process, so old trees can go. Falls back to the zipapp on any failure.
+        val dir = ytDlpDir(context)
+        val bytecode = YtDlpBytecode(dir, restoreBundled = {
+            restoreBundledYtDlp(context) { YoutubeDL.getInstance().init_ytdlp(context, dir) }
+        })
+            .prepare(deleteOld = true)
+        if (bytecode !is YtDlpBytecode.Outcome.Launcher) Log.w(TAG, "yt-dlp runs from the zipapp: $bytecode")
+        // aria2c is no longer bundled; drop what older versions unpacked (about 9 MB).
+        File(context.noBackupFilesDir, "youtubedl-android/packages/aria2c").deleteRecursively()
+        Unit
+    }
+
+    override suspend fun initFfmpeg() = withContext(Dispatchers.IO) {
         FFmpeg.getInstance().init(context)
-        Aria2c.getInstance().init(context)
     }
 
     override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo = withContext(Dispatchers.IO) {

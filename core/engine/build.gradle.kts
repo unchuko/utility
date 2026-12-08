@@ -36,7 +36,6 @@ dependencies {
     // YouTube DL Android
     implementation(libs.youtubedl.library)
     implementation(libs.youtubedl.ffmpeg)
-    implementation(libs.youtubedl.aria2c)
 
     // Media3
     implementation(libs.androidx.media3.exoplayer)

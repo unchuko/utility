@@ -65,17 +65,39 @@ object CookieTmp {
     }
 }
 
-/** Runs [MediaEngine.init] exactly once, shared by app start-up and the worker (whichever is first). */
+/**
+ * Initializes the engine in two parts, each exactly once, shared by app start-up, the share sheet, the updater
+ * and the worker (whichever is first). A fetch needs only Python and yt-dlp ([ensureFetch]); a download also
+ * needs FFmpeg ([ensureDownload]), so the first share after an install does not wait for the FFmpeg unpack.
+ * A part that fails is retried by the next caller.
+ */
 class EngineInitializer(private val engine: MediaEngine) {
-    private val mutex = Mutex()
-    @Volatile private var done = false
+    private val fetchPart = Once { engine.init() }
+    private val ffmpegPart = Once { engine.initFfmpeg() }
 
-    suspend fun ensure() {
-        if (done) return
-        mutex.withLock {
-            if (!done) {
-                engine.init()
-                done = true
+    /** Python and yt-dlp ready: enough for [MediaEngine.fetchInfo]. */
+    suspend fun ensureFetch() = fetchPart.run()
+
+    /** Everything a download needs: the fetch part, then FFmpeg. */
+    suspend fun ensureDownload() {
+        fetchPart.run()
+        ffmpegPart.run()
+    }
+
+    /** Full init (app start-up, in the background). */
+    suspend fun ensure() = ensureDownload()
+
+    private class Once(private val block: suspend () -> Unit) {
+        private val mutex = Mutex()
+        @Volatile private var done = false
+
+        suspend fun run() {
+            if (done) return
+            mutex.withLock {
+                if (!done) {
+                    block()
+                    done = true
+                }
             }
         }
     }
