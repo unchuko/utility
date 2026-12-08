@@ -26,4 +26,9 @@ class BulkActionTest {
     @Test fun onlyActiveShowsPauseAll() = assertEquals(BulkAction.PauseAll, of(Running, Queued))
 
     @Test fun failedAloneIsNotResumable() = assertEquals(BulkAction.PauseAll, of(Failed, Done))
+
+    @Test fun chipStateSaysWhetherAllArePaused() {
+        assertEquals("All downloads paused", bulkActionStateDescription(BulkAction.ResumeAll))
+        assertEquals(null, bulkActionStateDescription(BulkAction.PauseAll))
+    }
 }

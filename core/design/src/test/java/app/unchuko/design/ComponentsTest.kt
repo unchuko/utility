@@ -10,10 +10,33 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import app.unchuko.design.components.Tab
+import app.unchuko.design.components.UButton
+import app.unchuko.design.components.UChip
+import app.unchuko.design.components.UChipKind
+import app.unchuko.design.components.minimumTouchTarget
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import app.unchuko.design.components.UFormatRow
 import app.unchuko.design.components.UListRow
 import app.unchuko.design.components.UTabBar
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,5 +124,74 @@ class ComponentsTest {
                 "Downloads tab should have selected=true"
             }
         }
+    }
+
+    @Test
+    fun actionChipIsAButtonWithItsStateDescription() {
+        composeTestRule.setContent {
+            UnchukoTheme {
+                UChip(
+                    "Resume all", selected = false, onClick = {}, kind = UChipKind.Action,
+                    stateDescription = "All downloads paused",
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Resume all")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "All downloads paused"))
+    }
+
+    @Test
+    fun buttonIsAButtonWithItsClickLabel() {
+        composeTestRule.setContent {
+            UnchukoTheme { UButton("Copy", onClick = {}, onClickLabel = "Copy technical details") }
+        }
+        val node = composeTestRule.onNodeWithText("Copy")
+        node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        assertEquals("Copy technical details", node.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label)
+    }
+
+    @Test
+    fun choiceChipReadsAsSelectedOrNot() {
+        var selected by mutableStateOf(false)
+        composeTestRule.setContent {
+            UnchukoTheme { UChip("YouTube", selected = selected, onClick = { selected = true }) }
+        }
+        composeTestRule.onNodeWithText("YouTube")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertIsNotSelected()
+            .performClick()
+        composeTestRule.onNodeWithText("YouTube").assertIsSelected()
+    }
+
+    @Test
+    fun toggleChipReadsAsOnOrOff() {
+        var on by mutableStateOf(false)
+        composeTestRule.setContent {
+            UnchukoTheme { UChip("Wi-Fi only", selected = on, onClick = { on = !on }, kind = UChipKind.Toggle) }
+        }
+        composeTestRule.onNodeWithText("Wi-Fi only")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertIsOff()
+            .performClick()
+        composeTestRule.onNodeWithText("Wi-Fi only").assertIsOn()
+    }
+
+    @Test
+    fun minimumTouchTargetGrowsTheTargetButNotTheSlot() {
+        composeTestRule.setContent {
+            UnchukoTheme {
+                Box(Modifier.testTag("slot")) {
+                    Box(
+                        Modifier.minimumTouchTarget().clickable(role = Role.Button) {},
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size(20.dp)) }
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("slot").assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
+        composeTestRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertWidthIsEqualTo(48.dp)
+            .assertHeightIsEqualTo(48.dp)
     }
 }

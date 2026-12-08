@@ -3,6 +3,8 @@ package app.unchuko.design
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -89,5 +91,52 @@ class VideoItemSelectionTest {
         selectionMode = true
         rule.onNodeWithTag(SelectionTags.Indicator, useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("Clip").assertIsOn()
+    }
+
+    private fun labels(text: String): Pair<String?, String?> {
+        val config = rule.onNodeWithText(text).fetchSemanticsNode().config
+        return config.getOrNull(SemanticsActions.OnClick)?.label to config.getOrNull(SemanticsActions.OnLongClick)?.label
+    }
+
+    @Test
+    fun cardClickLabelFollowsSelectionState() {
+        var selectionMode by mutableStateOf(false)
+        var selected by mutableStateOf(false)
+        rule.setContent {
+            UnchukoTheme {
+                UVideoCard(
+                    title = "Clip", meta = "", duration = "1:00", source = "YouTube", thumbnail = null,
+                    onClick = {}, onLongClick = {}, selectionMode = selectionMode, selected = selected,
+                    onLongClickLabel = "Select", onClickLabel = "Play",
+                )
+            }
+        }
+        assertEquals("Play" to "Select", labels("Clip"))
+        selectionMode = true
+        assertEquals("Select" to "Select", labels("Clip"))
+        selected = true
+        assertEquals("Deselect" to "Deselect", labels("Clip"))
+        selectionMode = false
+        assertEquals("Play" to "Select", labels("Clip"))
+    }
+
+    @Test
+    fun rowClickLabelFollowsSelectionState() {
+        var selectionMode by mutableStateOf(false)
+        var selected by mutableStateOf(false)
+        rule.setContent {
+            UnchukoTheme {
+                UVideoRow(
+                    title = "Song", subtitle = "Artist", meta = "", source = "", thumbnail = null,
+                    onClick = {}, onLongClick = {}, selectionMode = selectionMode, selected = selected,
+                    onLongClickLabel = "Select", onClickLabel = "Play",
+                )
+            }
+        }
+        assertEquals("Play" to "Select", labels("Song"))
+        selectionMode = true
+        assertEquals("Select" to "Select", labels("Song"))
+        selected = true
+        assertEquals("Deselect" to "Deselect", labels("Song"))
     }
 }

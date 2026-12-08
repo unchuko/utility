@@ -61,7 +61,7 @@ fun UTechnicalDetails(detail: String, clipLabel: String, modifier: Modifier = Mo
                 Text(detail, style = UnchukoTheme.type.footnote.copy(fontFamily = FontFamily.Monospace), color = colors.label)
             }
             Spacer(Modifier.height(Spacing.sm))
-            UButton("Copy", onClick = { copy(context, clipLabel, detail) }, style = UButtonStyle.Tinted, modifier = Modifier.fillMaxWidth())
+            UButton("Copy", onClickLabel = "Copy technical details", onClick = { copy(context, clipLabel, detail) }, style = UButtonStyle.Tinted, modifier = Modifier.fillMaxWidth())
         }
     }
 }

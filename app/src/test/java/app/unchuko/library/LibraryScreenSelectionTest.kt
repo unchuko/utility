@@ -14,6 +14,18 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import app.unchuko.data.entities.LibraryItem
 import app.unchuko.data.entities.MediaKind
@@ -147,6 +159,70 @@ class LibraryScreenSelectionTest {
         compose.waitForIdle()
         assertEquals(LibraryViewMode.List, modes.value.videos)
         compose.onNodeWithText("Item 5").assertIsDisplayed()
+    }
+
+    private fun clickLabel(title: String): String? =
+        compose.onNodeWithText(title).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label
+
+    private fun longClickLabel(title: String): String? =
+        compose.onNodeWithText(title).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick)?.label
+
+    private fun assertClickLabelsFollowSelection() {
+        assertEquals("Play", clickLabel("Item 30"))
+        assertEquals("Select", longClickLabel("Item 30"))
+
+        longPress("Item 30")
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        assertEquals("Deselect", clickLabel("Item 30"))
+        assertEquals("Deselect", longClickLabel("Item 30"))
+        assertEquals("Select", clickLabel("Item 29"))
+        assertEquals("Select", longClickLabel("Item 29"))
+
+        compose.onNodeWithText("Item 29").performClick()
+        assertEquals("Deselect", clickLabel("Item 29"))
+
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertDoesNotExist()
+        assertEquals("Play", clickLabel("Item 30"))
+    }
+
+    @Test
+    fun gridClickLabelsSayPlayOutsideAndSelectOrDeselectInSelectionMode() {
+        show()
+        assertClickLabelsFollowSelection()
+    }
+
+    @Test
+    fun listClickLabelsSayPlayOutsideAndSelectOrDeselectInSelectionMode() {
+        modes.value = LibraryViewModes(videos = LibraryViewMode.List)
+        show()
+        assertClickLabelsFollowSelection()
+    }
+
+    @Test
+    fun gridListToggleIsAButtonWithA48dpTouchTarget() {
+        show()
+        compose.onNodeWithContentDescription("Show as list")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun selectionOverlayLeavesNoSecondHeadingUnderneath() {
+        show()
+        // Collapse the big title so the small bar title (a heading) is up.
+        repeat(2) { compose.onNodeWithTag(LIBRARY_ITEMS_TAG).performTouchInput { swipeUp() } }
+        compose.waitForIdle()
+        compose.onAllNodes(isHeading() and hasText("Library")).assertCountEquals(1)
+
+        scrollTo("Item 20") // a semantics scroll: the title stays collapsed
+        compose.onAllNodes(isHeading() and hasText("Library")).assertCountEquals(1)
+        longPress("Item 20")
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+
+        compose.onAllNodes(isHeading() and hasText("Library")).assertCountEquals(0)
+        compose.onAllNodes(isHeading()).assertCountEquals(1) // "1 selected"
     }
 
     private fun scrollTo(title: String) {

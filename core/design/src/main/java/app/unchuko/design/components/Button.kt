@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UnchukoTheme
@@ -24,7 +25,9 @@ fun UButton(
     onClick: () -> Unit,
     style: UButtonStyle = UButtonStyle.Primary,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** TalkBack label for what the tap does, when [text] alone doesn't say it (e.g. what "Copy" copies). */
+    onClickLabel: String? = null,
 ) {
     val colors = UnchukoTheme.colors
     val (bg, fg) = when (style) {
@@ -37,7 +40,7 @@ fun UButton(
         modifier = modifier
             .clip(RoundedCornerShape(Radius.md))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
             .alpha(if (enabled) 1f else 0.4f)
             .padding(horizontal = 24.dp, vertical = 15.dp),
         contentAlignment = Alignment.Center

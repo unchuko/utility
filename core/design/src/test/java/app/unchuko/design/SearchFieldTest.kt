@@ -58,8 +58,8 @@ class SearchFieldTest {
 
         compose.onNodeWithContentDescription("Clear search")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(44.dp)
-            .assertHeightIsAtLeast(44.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
             .performClick()
 
         compose.waitForIdle()

@@ -18,10 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.unchuko.design.Radius
 import app.unchuko.design.UIcons
@@ -37,7 +34,7 @@ sealed interface USearchTrailing {
 }
 
 private val TrailingIconSize = 20.dp
-private val ClearTouchTarget = 44.dp
+private val ClearTouchTarget = 48.dp
 
 @Composable
 fun USearchField(
@@ -51,7 +48,7 @@ fun USearchField(
     val colors = UnchukoTheme.colors
     val shape = RoundedCornerShape(Radius.md)
 
-    // background(shape) instead of clip(): the clear button's 44dp touch area may
+    // background(shape) instead of clip(): the clear button's 48dp touch area may
     // overhang the field vertically and must not be clipped out of hit testing.
     Row(
         modifier = modifier
@@ -93,17 +90,16 @@ fun USearchField(
                 tint = colors.accent,
                 modifier = Modifier
                     .size(TrailingIconSize)
-                    .clickable(onClick = trailing.onClick)
+                    .clickable(role = Role.Button, onClick = trailing.onClick)
             )
             USearchTrailing.Clear -> if (value.isNotEmpty()) {
-                // Keeps the 44dp touch area from reaching over the end of the text.
-                Spacer(Modifier.width(6.dp))
+                // The 48dp touch area reaches 14dp past each side of the 20dp icon; this gap keeps it off the text.
+                Spacer(Modifier.width(14.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .reportedSize(TrailingIconSize)
-                        .size(ClearTouchTarget)
-                        .clickable(role = Role.Button) { onValueChange("") }
+                        .minimumTouchTarget(ClearTouchTarget)
+                        .clickable(role = Role.Button, onClickLabel = "Clear") { onValueChange("") }
                 ) {
                     Icon(
                         imageVector = UIcons.CloseCircle,
@@ -114,18 +110,5 @@ fun USearchField(
                 }
             }
         }
-    }
-}
-
-/**
- * Lays the content out at its own (larger) size but reports [size] to the parent, so a
- * 44dp touch target sits centred over a 20dp slot without growing the field's height
- * or width when it appears.
- */
-private fun Modifier.reportedSize(size: Dp): Modifier = layout { measurable, _ ->
-    val placeable = measurable.measure(Constraints())
-    val reported = size.roundToPx()
-    layout(reported, reported) {
-        placeable.place((reported - placeable.width) / 2, (reported - placeable.height) / 2)
     }
 }

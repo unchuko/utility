@@ -136,6 +136,8 @@ fun LibraryScreen(
         CollapsingLargeTitleScaffold(
             title = "Library",
             scrollState = stateFor(mode ?: LibraryViewMode.Grid, grid, list),
+            // The selection top bar covers the header's bar: TalkBack must not reach the title underneath too.
+            topBarCovered = selectionMode,
             trailing = {
                 when {
                     selectionMode -> Unit // covered by the selection top bar
@@ -185,6 +187,7 @@ fun LibraryScreen(
                                 selectionMode = selectionMode,
                                 selected = item.id in selected,
                                 onLongClickLabel = "Select",
+                                onClickLabel = "Play",
                             )
                         }
                     }
@@ -206,6 +209,7 @@ fun LibraryScreen(
                             selectionMode = selectionMode,
                             selected = item.id in selected,
                             onLongClickLabel = "Select",
+                            onClickLabel = "Play",
                         )
                     }
                 }
