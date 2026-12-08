@@ -137,5 +137,17 @@ class SettingsStoreTest {
         val s = store.downloads.first()
         assertEquals(true, s.onboarded)
         assertEquals(false, s.tipsDone)
+        // ...and Make it yours still to be offered once.
+        assertEquals(false, s.appearanceOffered)
+    }
+
+    @Test
+    fun appearanceOfferedPersists() = runTest {
+        assertEquals(false, store.downloads.first().appearanceOffered)
+        store.updateDownloads { it.copy(appearanceOffered = true) }
+        assertEquals(true, SettingsStore(dataStore).downloads.first().appearanceOffered)
+        // Other download writes keep it.
+        store.updateDownloads { it.copy(wifiOnly = false) }
+        assertEquals(true, store.downloads.first().appearanceOffered)
     }
 }
