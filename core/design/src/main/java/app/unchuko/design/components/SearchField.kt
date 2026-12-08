@@ -93,8 +93,8 @@ fun USearchField(
                     .clickable(role = Role.Button, onClick = trailing.onClick)
             )
             USearchTrailing.Clear -> if (value.isNotEmpty()) {
-                // Keeps the 48dp touch area from reaching over the end of the text.
-                Spacer(Modifier.width(6.dp))
+                // The 48dp touch area reaches 14dp past each side of the 20dp icon; this gap keeps it off the text.
+                Spacer(Modifier.width(14.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
