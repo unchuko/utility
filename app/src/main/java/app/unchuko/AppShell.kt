@@ -68,6 +68,7 @@ import app.unchuko.nav.navEnter
 import app.unchuko.nav.navExit
 import app.unchuko.nav.navPopEnter
 import app.unchuko.nav.navPopExit
+import app.unchuko.nav.showTabPage
 import app.unchuko.nav.pageOf
 import app.unchuko.nav.tabAt
 import app.unchuko.nav.tabForRoute
@@ -123,6 +124,7 @@ fun AppShell(
     // The four tabs are pages of one pager inside the single Tabs destination; hoisted so the tab bar
     // (outside the NavHost) binds to it, and saveable so the selected tab survives recreation.
     val pager = rememberPagerState { TAB_PAGE_COUNT }
+    val reduced = UnchukoTheme.reducedMotion
     // Re-tapping the selected tab scrolls that tab's list to the top (its CollapsingLargeTitleScaffold listens).
     val reselected = remember { MutableSharedFlow<Tab>(extraBufferCapacity = 1) }
     fun selectTab(tab: Tab) {
@@ -130,14 +132,14 @@ fun AppShell(
         if (pager.currentPage == page && pager.targetPage == page) {
             reselected.tryEmit(tab)
         } else {
-            shellScope.launch { pager.animateScrollToPage(page) }
+            // More than one page away: jump to the neighbour, animate only the last page (F6).
+            shellScope.launch { pager.showTabPage(page, reduced) }
         }
     }
 
     // A swipe down threw the video screen off the bottom (minimized): that pop back to the tabs crossfades
     // quickly, as nothing of the player is left to fade. ⌄ / Back drop it as a modal (NavMotion.kt). Set on each Player pop.
     var swipedAway by remember { mutableStateOf(false) }
-    val reduced = UnchukoTheme.reducedMotion
     val entry by nav.currentBackStackEntryAsState()
     val dest = entry?.destination
     // Tab bar + mini player come and go with the Tabs destination's own transition (F1).
@@ -186,7 +188,7 @@ fun AppShell(
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
-                        backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.animateScrollToPage(it) } }
+                        backTargetPage(pager.currentPage)?.let { pagerScope.launch { pager.showTabPage(it, reduced) } }
                     }
                     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
                         val pageTab = tabAt(page)
