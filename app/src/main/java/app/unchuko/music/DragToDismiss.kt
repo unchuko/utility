@@ -3,6 +3,10 @@ package app.unchuko.music
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -78,5 +82,21 @@ fun Modifier.dragToDismiss(
         drag = (drag + dy).coerceAtLeast(0f)
         val shown = drag
         scope.launch { offset.snapTo(shown) }
+    }
+}
+
+/** [action], but only its first call does anything (a close that pops the back stack must pop once). */
+@Composable
+fun rememberOnce(action: () -> Unit): () -> Unit {
+    val current by rememberUpdatedState(action)
+    return remember {
+        var done = false
+        val once: () -> Unit = {
+            if (!done) {
+                done = true
+                current()
+            }
+        }
+        once
     }
 }

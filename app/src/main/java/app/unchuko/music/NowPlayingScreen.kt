@@ -94,6 +94,9 @@ private enum class Panel { Artwork, Lyrics, Queue }
 /** Figma `07 Now Playing · Tint from artwork`. */
 @Composable
 fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
+    // Every way out (Back, grabber, swipe throw, Stop playback, playback ending) pops the back stack: once only,
+    // or a second pop would take the screen underneath with it.
+    val close = rememberOnce(onClose)
     val controller: PlayerController = koinInject()
     val settings: SettingsStore = koinInject()
     val now by controller.nowPlaying.collectAsStateWithLifecycle()
@@ -101,7 +104,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
     val sleep by controller.sleepTimer.collectAsStateWithLifecycle()
     val theme by settings.theme.collectAsStateWithLifecycle(ThemeSettings())
 
-    BackHandler(onBack = onClose)
+    BackHandler(onBack = close)
     WhiteStatusBarIcons()
 
     val playing = now
@@ -109,7 +112,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
     var seenPlaying by remember { mutableStateOf(false) }
     if (playing != null) seenPlaying = true
     if (playing == null) {
-        if (seenPlaying) LaunchedEffect(Unit) { onClose() }
+        if (seenPlaying) LaunchedEffect(Unit) { close() }
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(ArtworkTint.FALLBACK)))
         return
     }
@@ -121,7 +124,7 @@ fun NowPlayingScreen(onClose: () -> Unit, onShowVideo: (itemId: Long) -> Unit) {
         tint = tint,
         sleep = sleep,
         controller = controller,
-        onClose = onClose,
+        onClose = close,
         onShowVideo = onShowVideo,
     )
 }
