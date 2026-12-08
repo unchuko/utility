@@ -87,7 +87,8 @@ suspend fun Animatable<Float, AnimationVector1D>.throwOff(t: SwipeThrow) {
 /**
  * Vertical swipes anywhere on this element. Watches in the Initial pass and only claims the gesture (consuming it,
  * so taps, the scrubber and buttons below cancel) once it is past touch slop, more vertical than horizontal, and
- * [canClaim] allows that direction for the down position. Until then children get every event. [offset] follows the
+ * [canClaim] allows that direction for the down position; a second finger before that gives the gesture up (two
+ * fingers are the picture's pinch). Until then children get every event. [offset] follows the
  * finger (fully downward, damped upward); on release [onRelease] gets (signed drag, velocity, height) and returns
  * how to leave if the release made the screen leave (minimized), or null, and [offset] animates back to 0. A
  * downward leave first throws [offset] off the bottom ([swipeThrow]), then runs the returned action.
@@ -108,7 +109,10 @@ fun Modifier.verticalSwipes(
         var drag = 0f
         var released = false
         while (true) {
-            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            // A second finger before the swipe is claimed: a pinch (the picture's zoom), never a swipe.
+            if (downward == null && event.changes.count { it.pressed } > 1) break
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (!change.pressed) {
                 released = true
                 break

@@ -213,6 +213,46 @@ internal fun SeekHints(hint: Int) {
     }
 }
 
+/** "2x ▸▸" near the top centre while a touch-and-hold plays fast. */
+@Composable
+internal fun SpeedBoostPill(visible: Boolean, reduced: Boolean) {
+    Box(
+        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        OverlayFade(visible, reduced) { OverlayPill("2x ▸▸") }
+    }
+}
+
+/** "Zoomed to fill" / "Original", centred, briefly after a pinch. */
+@Composable
+internal fun ZoomLabel(visible: Boolean, text: String, reduced: Boolean) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        OverlayFade(visible, reduced) { OverlayPill(text) }
+    }
+}
+
+/** [Fade], or no animation at all under reduced motion. */
+@Composable
+private fun OverlayFade(visible: Boolean, reduced: Boolean, content: @Composable () -> Unit) {
+    if (reduced) {
+        if (visible) content()
+    } else {
+        Fade(visible = visible, content = content)
+    }
+}
+
+@Composable
+private fun OverlayPill(text: String) {
+    Text(
+        text,
+        style = UnchukoTheme.type.footnote.copy(fontWeight = FontWeight.SemiBold),
+        color = Color.White,
+        modifier = Modifier.clip(RoundedCornerShape(Radius.full)).background(OverlayDim)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
 @Composable
 internal fun VideoInfo(
     item: LibraryItem,
