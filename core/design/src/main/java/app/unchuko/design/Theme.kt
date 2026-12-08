@@ -8,6 +8,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.unchuko.design.motion.LocalReducedMotion
+import app.unchuko.design.motion.rememberReducedMotion
 
 /**
  * Spacing tokens on an 8-pt grid.
@@ -55,6 +57,7 @@ private val LocalArtworkTint = staticCompositionLocalOf<List<Color>?> {
  * @param accent Accent color (preset or custom)
  * @param highContrast Whether to use high contrast colors
  * @param artworkTint Optional artwork tint colors for player screens
+ * @param reducedMotion Provided as LocalReducedMotion; defaults to the live "Remove animations" setting
  * @param content Composable content
  */
 @Composable
@@ -63,6 +66,7 @@ fun UnchukoTheme(
     accent: Accent = Accent.Preset(AccentPreset.Iris),
     highContrast: Boolean = false,
     artworkTint: List<Color>? = null,
+    reducedMotion: Boolean = rememberReducedMotion(),
     content: @Composable () -> Unit
 ) {
     val resolvedMode = when (mode) {
@@ -78,7 +82,8 @@ fun UnchukoTheme(
     CompositionLocalProvider(
         LocalUnchukoColors provides colors,
         LocalUnchukoType provides type,
-        LocalArtworkTint provides artworkTint
+        LocalArtworkTint provides artworkTint,
+        LocalReducedMotion provides reducedMotion
     ) {
         content()
     }
@@ -108,4 +113,11 @@ object UnchukoTheme {
     val artworkTint: List<Color>?
         @Composable
         get() = LocalArtworkTint.current
+
+    /**
+     * True when the system "Remove animations" setting is on: show end states on frame 1.
+     */
+    val reducedMotion: Boolean
+        @Composable
+        get() = LocalReducedMotion.current
 }
