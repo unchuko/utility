@@ -46,6 +46,7 @@ import app.unchuko.home.HomeScreen
 import app.unchuko.login.ImportCookiesScreen
 import app.unchuko.login.LoginScreen
 import app.unchuko.library.LibraryScreen
+import app.unchuko.library.PrewarmLibrary
 import app.unchuko.music.NowPlayingScreen
 import app.unchuko.music.showVideoRoute
 import app.unchuko.player.PlayerController
@@ -185,6 +186,8 @@ fun AppShell(
                     )
                     // Only the tab pages clear the chrome; a leaving Tabs screen keeps its inset so it doesn't jump.
                     val bottomInset = frozenWhile(leaving, overlayHeight)
+                    // Library's data stays loaded behind the other tabs (F14; beyondViewportPageCount stays 0).
+                    PrewarmLibrary()
                     val pagerScope = rememberCoroutineScope()
                     // Back from a non-Home tab returns to Home, as with the old per-tab back stack.
                     BackHandler(enabled = backTargetPage(pager.currentPage) != null) {
