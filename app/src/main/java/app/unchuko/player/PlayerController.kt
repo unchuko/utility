@@ -114,6 +114,8 @@ class PlayerController(
     private var videoSurface: SurfaceView? = null
     /** What a touch-and-hold changed, to put back on release; null when not holding. */
     private var boost: SpeedBoost? = null
+    /** Between [startSpeedBoost] and [endSpeedBoost], whether or not the player has been reached yet. */
+    private var boostWanted = false
 
     private data class SpeedBoost(val previousSpeed: Float, val pauseAfter: Boolean)
 
@@ -254,18 +256,26 @@ class PlayerController(
      * Touch-and-hold: plays at [speed] until [endSpeedBoost], which puts back the speed set before (whatever it
      * was) and, if playback was paused, pauses again. A second start while boosted is ignored.
      */
-    fun startSpeedBoost(speed: Float = HOLD_SPEED) = withController { c ->
-        if (boost != null) return@withController
-        boost = SpeedBoost(previousSpeed = c.playbackParameters.speed, pauseAfter = !c.playWhenReady)
-        c.setPlaybackSpeed(speed)
-        if (!c.playWhenReady) c.play()
+    fun startSpeedBoost(speed: Float = HOLD_SPEED) {
+        if (boostWanted) return
+        boostWanted = true
+        withController { c ->
+            // Released (or dropped) before the player was reached: nothing to apply.
+            if (!boostWanted || boost != null) return@withController
+            boost = SpeedBoost(previousSpeed = c.playbackParameters.speed, pauseAfter = !c.playWhenReady)
+            c.setPlaybackSpeed(speed)
+            if (!c.playWhenReady) c.play()
+        }
     }
 
-    fun endSpeedBoost() = withController { c ->
-        val b = boost ?: return@withController
+    fun endSpeedBoost() {
+        boostWanted = false
+        val b = boost ?: return
         boost = null
-        c.setPlaybackSpeed(b.previousSpeed)
-        if (b.pauseAfter) c.pause()
+        withController { c ->
+            c.setPlaybackSpeed(b.previousSpeed)
+            if (b.pauseAfter) c.pause()
+        }
     }
 
     /** Off → each subtitle language in turn → off. */
@@ -345,6 +355,8 @@ class PlayerController(
             if (connected == null) {
                 pending.clear()
                 awaitingPlayback = false
+                // A dropped hold must not block the next one.
+                boostWanted = false
                 // Couldn't reach the service: drop the provisional state so the UI doesn't wait forever.
                 _queue.value = emptyList()
                 _nowPlaying.value = null

@@ -348,4 +348,32 @@ class PlayerControllerVideoTest {
         }
         assertNull(controller.video.value.playbackError)
     }
+
+
+    @Test
+    fun aHoldReleasedBeforeTheConnectionArrivesLeavesTheSpeedAlone() {
+        var deliver: ((PlayerConnection?) -> Unit)? = null
+        val late = PlayerController(FakeLibraryDao(), { deliver = it }, scope)
+        late.startSpeedBoost()
+        late.endSpeedBoost()
+        deliver!!(FakeConnection(fake))
+        idle()
+        assertEquals(1f, fake.params.speed)
+    }
+
+    @Test
+    fun aFailedConnectionDoesNotBlockLaterHolds() {
+        var connects = 0
+        val flaky = PlayerController(FakeLibraryDao(), { onResult ->
+            connects++
+            onResult(if (connects == 1) null else FakeConnection(fake))
+        }, scope)
+        flaky.startSpeedBoost() // dropped: the service couldn't be reached
+        flaky.startSpeedBoost() // the gesture never released: the next hold must still apply
+        idle()
+        assertEquals(2f, fake.params.speed)
+        flaky.endSpeedBoost()
+        idle()
+        assertEquals(1f, fake.params.speed)
+    }
 }
