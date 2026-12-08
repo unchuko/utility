@@ -1,5 +1,6 @@
 package app.unchuko.library
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,9 @@ import app.unchuko.design.components.CollapsingLargeTitleScaffold
 import app.unchuko.design.motion.UMotion
 import app.unchuko.design.motion.containerEnter
 import app.unchuko.design.motion.containerExit
+import app.unchuko.design.motion.fadeThrough
+import app.unchuko.design.motion.gridItemMotion
+import app.unchuko.design.motion.listItemMotion
 import app.unchuko.design.motion.orSnap
 import app.unchuko.design.components.UChip
 import app.unchuko.design.components.USearchField
@@ -183,13 +187,25 @@ fun LibraryScreen(
                 )
             },
         ) {
-            when (mode) {
+            // Grid ↔ list and Videos ↔ Music fade through. Each shown view keeps its own items and scroll state, so
+            // the one fading out never shows the other segment's items (or clamps its position to them).
+            AnimatedContent(
+                targetState = LibraryContent(shownView, state.items),
+                contentKey = { it.view },
+                transitionSpec = { fadeThrough(reduced) },
+                label = "libraryView",
+            ) { content ->
+            val view = content.view
+            val items = content.items
+            val viewGrid = grids[(view?.segment ?: segment).coerceIn(0, 1)]
+            val viewList = lists[(view?.segment ?: segment).coerceIn(0, 1)]
+            when (view?.mode) {
                 LibraryViewMode.Grid -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     val gap = 14.dp
                     val cell = (maxWidth - 32.dp - gap) / 2
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
-                        state = grid,
+                        state = viewGrid,
                         modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottom),
                         horizontalArrangement = Arrangement.spacedBy(gap),
@@ -198,10 +214,11 @@ fun LibraryScreen(
                         item(span = { GridItemSpan(maxLineSpan) }, key = HEADER_KEY, contentType = HEADER_KEY) {
                             LibraryHeader(state, vm)
                         }
-                        gridItems(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                        gridItems(items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
                             LibraryCard(
                                 item = item,
                                 width = cell,
+                                modifier = gridItemMotion(reduced),
                                 onClick = { onItemClick(item) },
                                 onLongClick = { onItemLongClick(item) },
                                 selectionMode = selectionMode,
@@ -213,7 +230,7 @@ fun LibraryScreen(
                     }
                 }
                 LibraryViewMode.List -> LazyColumn(
-                    state = list,
+                    state = viewList,
                     modifier = Modifier.fillMaxSize().testTag(LIBRARY_ITEMS_TAG),
                     contentPadding = PaddingValues(top = 8.dp, bottom = bottom),
                 ) {
@@ -221,9 +238,10 @@ fun LibraryScreen(
                         // Same width as in the grid (so the same height), and the grid's 14dp gap with the rows' 8dp.
                         LibraryHeader(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp))
                     }
-                    items(state.items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
+                    items(items, key = { it.id }, contentType = { ITEM_TYPE }) { item ->
                         LibraryRow(
                             item = item,
+                            modifier = listItemMotion(reduced),
                             onClick = { onItemClick(item) },
                             onLongClick = { onItemLongClick(item) },
                             selectionMode = selectionMode,
@@ -234,6 +252,7 @@ fun LibraryScreen(
                     }
                 }
                 null -> Unit // the setting loads in a moment; no default-layout flash
+            }
             }
         }
 
@@ -320,6 +339,9 @@ internal const val LIBRARY_ITEMS_TAG = "library_items"
 
 /** A segment shown in a grid/list mode. */
 private data class ShownView(val segment: Int, val mode: LibraryViewMode)
+
+/** What one fade-through page of the library shows: the view and that view's items. */
+private data class LibraryContent(val view: ShownView?, val items: List<LibraryItem>)
 
 /** The view the screen last showed (plain holder: written only in a SideEffect, after a composition applied). */
 private class ShownMode(var view: ShownView? = null)

@@ -255,6 +255,29 @@ class LibraryScreenSelectionTest {
         compose.onNodeWithTag(LibrarySelectionTags.TopBar).assertDoesNotExist()
     }
 
+    private fun toggleViewMidway(reduced: Boolean) {
+        val vm = show(reduced)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { vm.toggleViewMode(0) }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+    }
+
+    @Test
+    fun gridAndListFadeThrough() {
+        toggleViewMidway(reduced = false)
+        // Mid fade-through both views are composed; then only the new one is left.
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(2)
+        compose.mainClock.advanceTimeBy(600)
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(1)
+    }
+
+    @Test
+    fun reducedMotionSwapsGridAndListAtOnce() {
+        toggleViewMidway(reduced = true)
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, LIBRARY_ITEMS_TAG)).assertCountEquals(1)
+    }
+
     private fun scrollTo(title: String) {
         compose.onNodeWithTag(LIBRARY_ITEMS_TAG).performScrollToNode(hasText(title))
         compose.onNodeWithText(title).assertIsDisplayed()
