@@ -254,7 +254,13 @@ private fun EmptyState(onPaste: () -> Unit) {
             color = UnchukoTheme.colors.label2,
             textAlign = TextAlign.Center,
         )
-        UButton(text = "Paste a link", onClick = onPaste, style = UButtonStyle.Tinted)
+        UButton(
+            text = "Paste a link",
+            onClick = onPaste,
+            style = UButtonStyle.Tinted,
+            leadingIcon = UIcons.Clipboard,
+            pill = true,
+        )
     }
 }
 
