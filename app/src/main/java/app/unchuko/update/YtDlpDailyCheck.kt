@@ -164,13 +164,15 @@ class YtDlpColdStartCheck(
 /**
  * Calls [onFirst] when the process creates its first activity (Main or Share: the app was opened). Registered in
  * Application.onCreate, so "first" means first in this process; resumes and later activities do nothing, and a
- * process started only for background work (WorkManager, media service, boot) never creates one.
+ * process started only for background work (WorkManager, media service, boot) never creates one. A first activity
+ * restored from saved state (the system killed the app in the background, the user came back) is the app loading
+ * from where it was, not a fresh open: no call, and none later in that process.
  */
 class FirstActivityTrigger(private val onFirst: () -> Unit) : Application.ActivityLifecycleCallbacks {
     private val fired = AtomicBoolean(false)
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-        if (fired.compareAndSet(false, true)) onFirst()
+        if (fired.compareAndSet(false, true) && savedInstanceState == null) onFirst()
     }
     override fun onActivityStarted(activity: Activity) {}
     override fun onActivityResumed(activity: Activity) {}

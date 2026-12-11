@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.Service
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.test.core.app.ApplicationProvider
@@ -53,6 +54,25 @@ class YtDlpColdStartTriggerTest {
         first.pause().stop()
         first.restart().start().resume() // warm resume
         Robolectric.buildActivity(ComponentActivity::class.java).create().start().resume() // e.g. share after main
+        assertEquals(1, checks)
+    }
+
+    @Test
+    fun restoredActivityInFreshProcessDoesNotCheck() {
+        // Android killed the app in the background; the user returns and the activity is restored from saved state.
+        processStart()
+        Robolectric.buildActivity(Activity::class.java).create(Bundle()).start().resume()
+        // ...and opening another screen in that process is not a fresh open either.
+        Robolectric.buildActivity(ComponentActivity::class.java).create().start().resume()
+        assertEquals(0, checks)
+    }
+
+    @Test
+    fun rotationDoesNotCheckAgain() {
+        processStart()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume()
+        activity.recreate() // configuration change: destroyed and created again with saved state
+        activity.recreate()
         assertEquals(1, checks)
     }
 
