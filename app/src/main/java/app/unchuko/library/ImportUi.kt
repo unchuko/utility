@@ -18,6 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -80,7 +83,9 @@ fun ImportBanner(kind: MediaKind) {
                 TextButton(onClick = { launch(next) }) { Text(hint, color = colors.accent) }
             }
             if (finished) {
-                TextButton(onClick = importer::dismiss) { Text("✕", color = colors.label2) }
+                TextButton(onClick = importer::dismiss, modifier = Modifier.semantics { contentDescription = "Dismiss" }) {
+                    Text("✕", color = colors.label2, modifier = Modifier.clearAndSetSemantics { })
+                }
             }
         }
         return
