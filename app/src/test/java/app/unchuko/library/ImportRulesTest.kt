@@ -153,6 +153,15 @@ class ImportRulesTest {
         assertEquals("Also import Music/Unchuko", ImportRules.otherFolderHint("primary:Movies/Unchuko"))
         assertEquals("Also import Movies/Unchuko", ImportRules.otherFolderHint("primary:Music/Unchuko/"))
         assertNull(ImportRules.otherFolderHint("primary:Download"))
+        assertEquals(MediaKind.Audio, ImportRules.otherFolderKind("primary:Movies/Unchuko"))
+        assertEquals(MediaKind.Video, ImportRules.otherFolderKind("primary:Music/Unchuko/"))
+        assertNull(ImportRules.otherFolderKind("primary:Download"))
+    }
+
+    @Test
+    fun summaryLeavesOutTheHint() {
+        assertEquals("Imported 2 items", ImportState.Finished(2, 0, 0, "Also import Music/Unchuko").summary)
+        assertNull(ImportState.Idle.summary)
     }
 
     @Test

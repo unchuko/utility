@@ -227,6 +227,16 @@ object ImportRules {
         }
     }
 
+    /** The kind whose folder [otherFolderHint] suggests: Music/Unchuko (audio) after Movies/Unchuko, and back. */
+    fun otherFolderKind(treeDocId: String): MediaKind? {
+        val path = treeDocId.substringAfter(':').trimEnd('/')
+        return when {
+            path.equals("Movies/Unchuko", ignoreCase = true) -> MediaKind.Audio
+            path.equals("Music/Unchuko", ignoreCase = true) -> MediaKind.Video
+            else -> null
+        }
+    }
+
     private val langPattern = Regex("^[A-Za-z0-9_-]{1,32}$")
 
     /** "Clip [id].en.vtt" next to "Clip [id].mp4" -> "en"; null when it isn't that media's subtitle. */
@@ -250,12 +260,18 @@ sealed interface ImportState {
         val hint: String? = null,
         /** Earlier imports filled in with a site / thumbnail they were missing. */
         val updated: Int = 0,
+        /** The folder [hint] suggests, so the hint can open the picker there; null without a hint. */
+        val next: MediaKind? = null,
     ) : ImportState
     /** The folder couldn't be opened or listed (e.g. the grant was refused). */
     data object Failed : ImportState
 
     /** "Checked 12 of 40 · Imported 3" while running; final summary after. */
     val label: String?
+        get() = if (this is Finished && hint != null) "$summary. $hint" else summary
+
+    /** [label] without the "Also import …" hint (shown as its own action). */
+    val summary: String?
         get() = when (this) {
             Idle -> null
             is Scanning -> "Looking for files… $found found"
@@ -274,7 +290,6 @@ sealed interface ImportState {
                 }
                 if (alreadyThere > 0) append(" · $alreadyThere already in Library")
                 if (failed > 0) append(" · $failed couldn't be read")
-                if (hint != null) append(". $hint")
             }
             Failed -> "Couldn't read this folder"
 
@@ -294,18 +309,29 @@ class LibraryImporter(
     private val _state = MutableStateFlow<ImportState>(ImportState.Idle)
     val state: StateFlow<ImportState> = _state.asStateFlow()
 
-    val libraryEmpty: Flow<Boolean> = dao.observeVisible(null, null, null).map { it.isEmpty() }
+    /** True while the Library has no visible items of [kind] (the Videos or Music segment is empty). */
+    fun libraryEmpty(kind: MediaKind): Flow<Boolean> = dao.observeVisible(kind, null, null).map { it.isEmpty() }
 
     private val prefs get() = context.getSharedPreferences("unchuko_prefs", Context.MODE_PRIVATE)
-    var bannerDismissed: Boolean
-        get() = prefs.getBoolean(PREF_BANNER, false)
-        set(v) { prefs.edit().putBoolean(PREF_BANNER, v).apply() }
+    private val _dismissedBanners =
+        MutableStateFlow<Set<MediaKind>>(MediaKind.entries.filter { prefs.getBoolean(prefKey(it), false) }.toSet())
 
-    fun start(tree: Uri) {
+    /** The segments whose import banner was dismissed ("Not now") or used to start an import. */
+    val dismissedBanners: StateFlow<Set<MediaKind>> = _dismissedBanners.asStateFlow()
+
+    fun bannerDismissed(kind: MediaKind): Boolean = kind in _dismissedBanners.value
+
+    fun dismissBanner(kind: MediaKind) {
+        prefs.edit().putBoolean(prefKey(kind), true).apply()
+        _dismissedBanners.value = _dismissedBanners.value + kind
+    }
+
+    /** Imports [tree], picked from the picker opened at [kind]'s folder; that segment's banner is then done. */
+    fun start(tree: Uri, kind: MediaKind = MediaKind.Video) {
         val s = _state.value
         if (s is ImportState.Scanning || s is ImportState.Importing) return
         _state.value = ImportState.Scanning(0)
-        bannerDismissed = true
+        dismissBanner(kind)
         scope.launch {
             _state.value = try {
                 run(tree)
@@ -321,6 +347,11 @@ class LibraryImporter(
     fun dismiss() {
         val s = _state.value
         if (s is ImportState.Finished || s is ImportState.Failed) _state.value = ImportState.Idle
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun showState(s: ImportState) {
+        _state.value = s
     }
 
     private suspend fun run(tree: Uri): ImportState.Finished {
@@ -355,7 +386,7 @@ class LibraryImporter(
             tally.add(importOne(f, sidecars, images, subtitles, index, writer, tagReader))
             _state.value = tally.progress(i + 1, media.size)
         }
-        return tally.finished(ImportRules.otherFolderHint(treeDocId))
+        return tally.finished(ImportRules.otherFolderHint(treeDocId), ImportRules.otherFolderKind(treeDocId))
     }
 
     private suspend fun importOne(
@@ -536,12 +567,23 @@ class LibraryImporter(
     }
 
     companion object {
-        private const val PREF_BANNER = "import_banner_dismissed"
+        /**
+         * Before 1.1.2 one flag covered every segment; it is kept as the Videos flag, so whoever dismissed or used
+         * the banner then still never sees the Videos one again but gets the Music one once.
+         */
+        private const val PREF_BANNER_VIDEO = "import_banner_dismissed"
+        private const val PREF_BANNER_AUDIO = "import_banner_dismissed_music"
         private const val MAX_SIDECAR_BYTES = 4 shl 20
 
-        /** Picker starts in Movies/Unchuko (Music/Unchuko is a second pick). */
-        fun initialUri(): Uri = DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", "primary:Movies/Unchuko",
+        private fun prefKey(kind: MediaKind) = when (kind) {
+            MediaKind.Video -> PREF_BANNER_VIDEO
+            MediaKind.Audio -> PREF_BANNER_AUDIO
+        }
+
+        /** Picker starts in Movies/Unchuko for videos, Music/Unchuko for music. */
+        fun initialUri(kind: MediaKind = MediaKind.Video): Uri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            if (kind == MediaKind.Audio) "primary:Music/Unchuko" else "primary:Movies/Unchuko",
         )
     }
 }
