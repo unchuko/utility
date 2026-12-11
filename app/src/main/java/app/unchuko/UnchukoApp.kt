@@ -22,7 +22,9 @@ import app.unchuko.download.DownloadWorkerFactory
 import app.unchuko.download.EngineInitializer
 import app.unchuko.login.wipeLeftoverLoginCookies
 import app.unchuko.update.AppForeground
+import app.unchuko.update.FirstActivityTrigger
 import app.unchuko.update.YtDlpCheckScheduler
+import app.unchuko.update.YtDlpColdStartCheck
 import app.unchuko.update.YtDlpDailyCheck
 import app.unchuko.data.settings.SettingsStore
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -73,22 +75,20 @@ class UnchukoApp : Application(), Configuration.Provider {
         // Everything below is resolved off the main thread (Koin resolution is thread-safe; none of these
         // constructors needs a Looper): the updater's OkHttpClient, SharedPreferences, DownloadQueue and the
         // device-conditions monitor stay off every process's cold start.
-        appScope.launch {
-            val engineInit = get<EngineInitializer>()
-            val dailyCheck = get<YtDlpDailyCheck>()
-            val scheduler = get<YtDlpCheckScheduler>()
-            val downloads = get<SettingsStore>().downloads
-            // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
-            runCatching { engineInit.ensure() }
-            // First launch after an install / app update checks without the 24 h throttle; a skip or failure
-            // is retried by one-time work instead of waiting for the next cold start.
-            runCatching {
-                val run = dailyCheck.runIfDue()
-                YtDlpCheckScheduler.retryDelayAfterLaunch(run)?.let { delay ->
-                    scheduler.retrySoon(downloads.first().wifiOnly, delay)
-                }
-            }
-        }
+        // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
+        appScope.launch { runCatching { get<EngineInitializer>().ensure() } }
+        // A fresh app open (first Main / Share activity of this process, incl. the first launch / onboarding)
+        // checks yt-dlp with no 24 h throttle, as soon as Python / yt-dlp are ready (not after the FFmpeg unpack).
+        // A skip (no network / download running) or failure is retried by one-time work. Never on a warm resume,
+        // never in a background-only process (WorkManager, media service): the daily worker covers those.
+        val ytDlpColdStart = YtDlpColdStartCheck(
+            ensureFetch = { get<EngineInitializer>().ensureFetch() },
+            check = { get<YtDlpDailyCheck>().runOnColdStart() },
+            retry = { delay ->
+                get<YtDlpCheckScheduler>().retrySoon(get<SettingsStore>().downloads.first().wifiOnly, delay)
+            },
+        )
+        registerActivityLifecycleCallbacks(FirstActivityTrigger { ytDlpColdStart.start(appScope) })
         // Wi-Fi only / while charging changed (Downloads chips or Settings): re-enqueue queued/running work.
         appScope.launch { get<DownloadConstraintsSync>().run() }
         // ...and enforce them on running downloads (unplugged / off Wi-Fi), which not every device does itself.

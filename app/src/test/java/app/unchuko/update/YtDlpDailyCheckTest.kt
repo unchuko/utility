@@ -99,6 +99,67 @@ class YtDlpDailyCheckTest {
     }
 
     @Test
+    fun coldStartChecksEvenWithin24h() = runTest {
+        currentTime = 1000L
+        checker().runOnColdStart()
+        currentTime += 10 * 60_000L // reopened 10 min later, same app version
+        assertTrue(checker().runOnColdStart() is CheckRun.Ran)
+        assertEquals(2, updateCalls)
+    }
+
+    @Test
+    fun coldStartSkipsWithinSafetyFloor() = runTest {
+        currentTime = 1000L
+        checker().runOnColdStart()
+        currentTime += YtDlpSchedule.COLD_START_FLOOR_MS - 1 // crash / restart loop
+        assertEquals(CheckRun.NotDue, checker().runOnColdStart())
+        currentTime += 1
+        assertTrue(checker().runOnColdStart() is CheckRun.Ran)
+        assertEquals(2, updateCalls)
+    }
+
+    @Test
+    fun failedCheckDoesNotBlockNextColdStart() = runTest {
+        currentTime = 1000L
+        outcome = UpdateOutcome.Failed("timeout")
+        checker().runOnColdStart()
+        currentTime += 5 * 60_000L // well inside the worker's 1 h failure gap
+        outcome = UpdateOutcome.UpToDate
+        assertEquals(CheckRun.Ran(UpdateOutcome.UpToDate), checker().runOnColdStart())
+        // The worker keeps its 1 h failure gap.
+        outcome = UpdateOutcome.Failed("timeout")
+        currentTime += YtDlpSchedule.COLD_START_FLOOR_MS
+        checker().runOnColdStart()
+        currentTime += 5 * 60_000L
+        assertEquals(CheckRun.NotDue, checker().runIfDue(YtDlpSchedule.WORKER_MIN_GAP_MS))
+    }
+
+    @Test
+    fun busyDefersAsBefore() = runTest {
+        downloadsRunning = true
+        val run = checker().runOnColdStart()
+        assertEquals(CheckRun.Busy, run)
+        assertEquals(0, updateCalls)
+        assertNull(recorded)
+        assertNull(prefs.storage["ytdlp_last_check_ms"])
+        assertEquals(15L, YtDlpCheckScheduler.retryDelayAfterLaunch(run))
+    }
+
+    @Test
+    fun everyCompletedCheckIsRecorded() = runTest {
+        val outcomes = listOf(UpdateOutcome.UpToDate, UpdateOutcome.Updated("2026.12.01"), UpdateOutcome.Failed("x"))
+        currentTime = 1000L
+        for (o in outcomes) {
+            outcome = o
+            recorded = null
+            currentTime += YtDlpSchedule.COLD_START_FLOOR_MS
+            assertEquals(CheckRun.Ran(o), checker().runOnColdStart())
+            assertEquals(o, recorded)
+            assertEquals(currentTime, recordedAt)
+        }
+    }
+
+    @Test
     fun concurrentChecksFetchOnce() = runTest {
         val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         val c = YtDlpDailyCheck(prefs, { updateCalls++; gate.await(); UpdateOutcome.Updated("2026.11.23") },
