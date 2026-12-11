@@ -67,6 +67,7 @@ import app.unchuko.design.Radius
 import app.unchuko.design.UIcons
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UButton
+import app.unchuko.design.components.UButtonStyle
 import app.unchuko.design.components.USheet
 import app.unchuko.design.motion.fadeThrough
 import app.unchuko.engine.siteDisplayName
@@ -264,10 +265,7 @@ private fun NowPlayingContent(
                 }
             }
 
-            if (showVideoAvailable(item)) {
-                Spacer(Modifier.height(20.dp))
-                UButton(text = "Show video", onClick = { onShowVideo(item.id) })
-            }
+            ShowVideoButton(item, backdrop = tint.getOrElse(1) { ArtworkTint.FALLBACK[1] }, onShowVideo = onShowVideo)
 
             Spacer(Modifier.height(28.dp))
 
@@ -514,6 +512,24 @@ private fun formatMs(ms: Long): String {
     return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, sec) else String.format(Locale.US, "%d:%02d", m, sec)
 }
 
+
+/**
+ * "Show video" (video items only): a frosted-glass pill over the cover gradient. [backdrop] is the gradient's mid
+ * stop, the lightest colour this low on the screen (below it fades to FLOOR), so the smoke keeps white text at 4.5:1.
+ */
+@Composable
+internal fun ShowVideoButton(item: LibraryItem, backdrop: Color, onShowVideo: (Long) -> Unit) {
+    if (!showVideoAvailable(item)) return
+    Spacer(Modifier.height(20.dp))
+    UButton(
+        text = "Show video",
+        onClick = { onShowVideo(item.id) },
+        style = UButtonStyle.Glass,
+        leadingIcon = UIcons.Film,
+        pill = true,
+        backdrop = backdrop,
+    )
+}
 
 /** Now Playing offers "Show video" for videos (hidden ones too: their Now Playing was opened from Hidden items). */
 internal fun showVideoAvailable(item: LibraryItem): Boolean = item.kind == MediaKind.Video
