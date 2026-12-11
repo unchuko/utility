@@ -3,6 +3,7 @@ package app.unchuko
 import android.content.Context
 import android.content.Intent
 import app.unchuko.engine.extractFirstUrl
+import app.unchuko.nav.sanitizeResumeUrl
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -102,8 +103,12 @@ class ShareActivity : ComponentActivity() {
 internal fun finishesOnSheetClose(isFinishing: Boolean, isChangingConfigurations: Boolean): Boolean =
     !isFinishing && !isChangingConfigurations
 
-/** MainActivity on the Login route for [siteKey], carrying the shared link to resume once signed in. */
+/**
+ * MainActivity on the Login route for [siteKey], carrying the shared link to resume once signed in. The link gets the
+ * same check as the receiving side ([sanitizeResumeUrl]): one that fails it (e.g. over [app.unchuko.nav.MAX_RESUME_URL])
+ * is left out, so sign-in still opens and simply doesn't resume.
+ */
 internal fun signInIntent(context: Context, siteKey: String, sharedText: String): Intent =
     Intent(context, MainActivity::class.java)
         .putExtra(MainActivity.EXTRA_ROUTE, "${MainActivity.ROUTE_LOGIN_PREFIX}$siteKey")
-        .apply { extractFirstUrl(sharedText)?.let { putExtra(MainActivity.EXTRA_RESUME_URL, it) } }
+        .apply { extractFirstUrl(sharedText)?.let(::sanitizeResumeUrl)?.let { putExtra(MainActivity.EXTRA_RESUME_URL, it) } }

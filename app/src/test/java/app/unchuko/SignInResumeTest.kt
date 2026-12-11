@@ -151,6 +151,18 @@ class SignInResumeTest {
     }
 
     @Test
+    fun overLongLinkSignsInWithoutResumeLikeRoutes() {
+        val long = "https://www.facebook.com/x/" + "a".repeat(app.unchuko.nav.MAX_RESUME_URL)
+        val toMain = signInIntent(context, "facebook.com", "see $long")
+        assertFalse(toMain.hasExtra(MainActivity.EXTRA_RESUME_URL))
+        assertEquals(Login("facebook.com"), parseExternalRoute(toMain.getStringExtra(MainActivity.EXTRA_ROUTE), long))
+        // At the limit it still resumes.
+        val atLimit = "https://www.facebook.com/" + "a".repeat(app.unchuko.nav.MAX_RESUME_URL - 25)
+        assertEquals(app.unchuko.nav.MAX_RESUME_URL, atLimit.length)
+        assertEquals(atLimit, signInIntent(context, "facebook.com", atLimit).getStringExtra(MainActivity.EXTRA_RESUME_URL))
+    }
+
+    @Test
     fun urlSurvivesRecreation() {
         // The link is a Login route arg: it is in the saved back stack, so rotation / process death keep it.
         val tester = StateRestorationTester(compose)

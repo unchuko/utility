@@ -6,7 +6,7 @@ import app.unchuko.engine.DownloadErrorKind
 object ErrorCopy {
     /** Format sheet body when the re-fetch right after a sign-in still needs sign-in. */
     const val STILL_NEEDS_SIGN_IN =
-        "Still needs sign-in — this account may not have access. Try another account, or import a cookies file."
+        "Still needs sign-in. Make sure you finished signing in, or this account may not have access."
 
     fun statusLine(kind: DownloadErrorKind, site: String): String = when (kind) {
         DownloadErrorKind.NeedsLogin -> "$site needs sign-in — tap to fix"
