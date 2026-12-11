@@ -613,6 +613,58 @@ class DownloadWorkerTest {
     }
 
     @Test
+    fun downloadsNeedsLoginRetriesAfterSignIn() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val taskId = insertTask("https://www.facebook.com/x/videos/1", "facebook.com")
+        taskDao.update(
+            assertNotNull(taskDao.byId(taskId)).copy(state = TaskState.Failed, errorKind = DownloadErrorKind.NeedsLogin.name)
+        )
+        // Downloads row → Login(site, retryTaskId) → "Done" saved the cookies.
+        val retried = mutableListOf<Long>()
+        val followUp = app.unchuko.login.SignInFollowUp(
+            app.unchuko.nav.Login("facebook.com", retryTaskId = taskId),
+            openSheet = { error("no sheet from a Downloads sign-in") },
+            retryDownload = { retried += it },
+        )
+
+        followUp.onSignedIn()
+        retried.forEach { queue.retry(it) }
+
+        assertEquals(listOf(taskId), retried)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Queued, task.state)
+        assertNull(task.errorKind)
+        assertEquals(1, WorkManager.getInstance(context).getWorkInfosForUniqueWork(DownloadWorker.uniqueName(taskId)).get().size)
+    }
+
+    @Test
+    fun noDuplicateEnqueueWhenSignInCompletesTwice() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        val taskId = insertTask("https://www.facebook.com/x/videos/1", "facebook.com")
+        taskDao.update(
+            assertNotNull(taskDao.byId(taskId)).copy(state = TaskState.Failed, errorKind = DownloadErrorKind.NeedsLogin.name)
+        )
+        val retried = mutableListOf<Long>()
+        val followUp = app.unchuko.login.SignInFollowUp(
+            app.unchuko.nav.Login("facebook.com", retryTaskId = taskId),
+            openSheet = {},
+            retryDownload = { retried += it },
+        )
+
+        followUp.onSignedIn()
+        followUp.onSignedIn() // a second "Done" (or callback) is ignored
+        retried.forEach { queue.retry(it) }
+        queue.retry(taskId) // and a stray extra retry only requeues a Failed task: no-op now
+
+        assertEquals(listOf(taskId), retried)
+        assertEquals(TaskState.Queued, assertNotNull(taskDao.byId(taskId)).state)
+        assertEquals(1, WorkManager.getInstance(context).getWorkInfosForUniqueWork(DownloadWorker.uniqueName(taskId)).get().size)
+        assertEquals(1, taskDao.observeAll().first().size)
+    }
+
+    @Test
     fun markRunningClearsDetail() = runTest {
         val taskId = insertTask("https://youtube.com/watch?v=abc", "youtube.com")
         taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(errorDetail = "stale"))

@@ -66,7 +66,7 @@ class DownloadsScreenTest {
             actions = NoopActions,
         )
         compose.setContent {
-            UnchukoTheme { DownloadsScreen(vm, onOpenLogin = {}, onPlay = { played += it }) }
+            UnchukoTheme { DownloadsScreen(vm, onOpenLogin = { _, _ -> }, onPlay = { played += it }) }
         }
         compose.waitForIdle()
     }

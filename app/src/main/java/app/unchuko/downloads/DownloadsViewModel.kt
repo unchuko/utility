@@ -99,8 +99,8 @@ fun bulkActionStateDescription(action: BulkAction): String? = when (action) {
 }
 
 sealed interface DownloadsEvent {
-    /** NeedsLogin fix: open the login screen for this site key. */
-    data class OpenLogin(val siteKey: String) : DownloadsEvent
+    /** NeedsLogin fix: open the login screen for this site key; once signed in, task [taskId] is retried. */
+    data class OpenLogin(val siteKey: String, val taskId: Long) : DownloadsEvent
     data class OpenPlayer(val itemId: Long) : DownloadsEvent
     data class Message(val text: String) : DownloadsEvent
 }
@@ -203,7 +203,7 @@ class DownloadsViewModel(
 
     private suspend fun fix(row: DownloadRow) {
         when (row.errorKind) {
-            DownloadErrorKind.NeedsLogin -> _events.send(DownloadsEvent.OpenLogin(row.loginSite))
+            DownloadErrorKind.NeedsLogin -> _events.send(DownloadsEvent.OpenLogin(row.loginSite, row.id))
             DownloadErrorKind.ExtractorOutdated -> {
                 if (row.id in updating.value) return
                 updating.value += row.id

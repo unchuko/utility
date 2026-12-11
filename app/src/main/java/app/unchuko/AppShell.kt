@@ -51,6 +51,7 @@ import app.unchuko.home.AndroidClipboardSource
 import app.unchuko.home.HomeScreen
 import app.unchuko.login.ImportCookiesScreen
 import app.unchuko.login.LoginScreen
+import app.unchuko.login.SignInFollowUp
 import app.unchuko.library.LibraryScreen
 import app.unchuko.library.PrewarmLibrary
 import app.unchuko.music.NowPlayingScreen
@@ -234,7 +235,7 @@ fun AppShell(
                                 Tab.Downloads -> {
                                     DownloadsScreen(
                                         vm = koinViewModel(),
-                                        onOpenLogin = { nav.navigate(Login(it)) },
+                                        onOpenLogin = { site, taskId -> nav.navigate(Login(site, retryTaskId = taskId)) },
                                         onPlay = { nav.navigate(Player(it)) },
                                     )
                                 }
@@ -333,7 +334,33 @@ fun AppShell(
                         },
                     )
                 }
-                composable<Login> { LoginScreen(domain = it.toRoute<Login>().domain, onClose = { nav.popBackStack() }) }
+                composable<Login> { backStackEntry ->
+                    val route = backStackEntry.toRoute<Login>()
+                    val queue: app.unchuko.download.DownloadQueue = koinInject()
+                    val followUp = remember(backStackEntry) {
+                        SignInFollowUp(
+                            route,
+                            openSheet = { url ->
+                                // Ruling R18: our own ShareActivity must not trip "Immediately" auto-lock.
+                                lock.expectExternalActivity()
+                                openFormatSheet(context, url, afterSignIn = true)
+                            },
+                            retryDownload = { id -> shellScope.launch { queue.retry(id) } },
+                        )
+                    }
+                    // Pops this entry only (a late callback must not pop whatever is on top by then).
+                    fun popThis() {
+                        if (nav.currentBackStackEntry?.id == backStackEntry.id) nav.popBackStack()
+                    }
+                    LoginScreen(
+                        domain = route.domain,
+                        onClose = ::popThis,
+                        onSignedIn = {
+                            popThis()
+                            followUp.onSignedIn()
+                        },
+                    )
+                }
                 composable<ImportCookies> {
                     ImportCookiesScreen(onDone = { message ->
                         nav.popBackStack()
@@ -392,12 +419,17 @@ private fun tipTargetOf(tab: Tab): String = when (tab) {
 /** True for the tab host (tab bar + mini player shown); false for non-tab screens. */
 private fun NavDestination?.isTabs(): Boolean = this?.hasRoute<Tabs>() == true
 
-/** Format sheet for a URL (Ruling R18): ShareActivity with ACTION_SEND text/plain. */
-fun openFormatSheet(context: Context, url: String) {
-    context.startActivity(
-        Intent(context, ShareActivity::class.java)
-            .setAction(Intent.ACTION_SEND)
-            .setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, url)
-    )
+/**
+ * Format sheet for a URL (Ruling R18): ShareActivity with ACTION_SEND text/plain. [afterSignIn]: it follows a
+ * sign-in for this link (ShareActivity.EXTRA_AFTER_SIGN_IN).
+ */
+fun openFormatSheet(context: Context, url: String, afterSignIn: Boolean = false) {
+    context.startActivity(formatSheetIntent(context, url, afterSignIn))
 }
+
+internal fun formatSheetIntent(context: Context, url: String, afterSignIn: Boolean = false): Intent =
+    Intent(context, ShareActivity::class.java)
+        .setAction(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, url)
+        .apply { if (afterSignIn) putExtra(ShareActivity.EXTRA_AFTER_SIGN_IN, true) }

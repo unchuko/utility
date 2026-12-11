@@ -79,9 +79,11 @@ import java.security.ProviderException
  * encrypted [CookieVault]; then the WebView's own (unencrypted) cookies, web storage, cache, history and HTTP-auth
  * store are wiped. They are wiped on leaving the screen too, whether or not anything was saved.
  * The WebView is only created while the app is unlocked.
+ * [onSignedIn] replaces [onClose] only after the cookies were saved to the vault; Back / Close / a failed save
+ * still go through [onClose] (or stay on the screen).
  */
 @Composable
-fun LoginScreen(domain: String, onClose: () -> Unit) {
+fun LoginScreen(domain: String, onClose: () -> Unit, onSignedIn: () -> Unit = onClose) {
     // Defence in depth: the route is reachable from an exported activity's extra; re-check here.
     val site = remember(domain) { loginSiteFor(domain) }
     if (site == null) {
@@ -160,7 +162,7 @@ fun LoginScreen(domain: String, onClose: () -> Unit) {
                             saving = false
                         }
                         if (saved) {
-                            onClose()
+                            onSignedIn()
                         } else {
                             snackbar.showSnackbar("Couldn't save sign-in")
                         }

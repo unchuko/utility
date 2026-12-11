@@ -76,7 +76,7 @@ class QueueDownloadActions(
 @Composable
 fun DownloadsScreen(
     vm: DownloadsViewModel,
-    onOpenLogin: (siteKey: String) -> Unit,
+    onOpenLogin: (siteKey: String, taskId: Long) -> Unit,
     onPlay: (itemId: Long) -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -88,7 +88,7 @@ fun DownloadsScreen(
         vm.refreshStorage()
         vm.events.collect { e ->
             when (e) {
-                is DownloadsEvent.OpenLogin -> onOpenLogin(e.siteKey)
+                is DownloadsEvent.OpenLogin -> onOpenLogin(e.siteKey, e.taskId)
                 is DownloadsEvent.OpenPlayer -> onPlay(e.itemId)
                 is DownloadsEvent.Message -> snackbar.showSnackbar(e.text)
             }

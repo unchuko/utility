@@ -64,6 +64,8 @@ class MainActivity : FragmentActivity() {
         const val EXTRA_ROUTE = "route"
         const val ROUTE_LOGIN_PREFIX = "login:"
         const val ROUTE_IMPORT_COOKIES = "import-cookies"
+        /** With a login route: the shared link to reopen in the format sheet once signed in. */
+        const val EXTRA_RESUME_URL = "resume_url"
         private const val STATE_LAUNCHED_BY_LINK = "launched_by_link"
     }
 
@@ -97,7 +99,7 @@ class MainActivity : FragmentActivity() {
         splash.setKeepOnScreenCondition { !shellReady(themeState.value, downloadsState.value?.onboarded) }
         syncSplashIcon()
         // On recreation the route was already opened; the restored back stack has it.
-        if (savedInstanceState == null) pendingRoute = parseExternalRoute(intent?.getStringExtra(EXTRA_ROUTE))
+        if (savedInstanceState == null) pendingRoute = externalRoute(intent)
         // A deep-link launch doesn't start the tips (they wait for a normal launch).
         launchedByLink = savedInstanceState?.getBoolean(STATE_LAUNCHED_BY_LINK) ?: (pendingRoute != null)
         setContent {
@@ -206,8 +208,11 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        parseExternalRoute(intent.getStringExtra(EXTRA_ROUTE))?.let { pendingRoute = it }
+        externalRoute(intent)?.let { pendingRoute = it }
     }
+
+    private fun externalRoute(intent: Intent?): Any? =
+        parseExternalRoute(intent?.getStringExtra(EXTRA_ROUTE), intent?.getStringExtra(EXTRA_RESUME_URL))
 }
 
 /** The UI (and splash dismissal) waits for both the saved theme and the onboarding flag. */

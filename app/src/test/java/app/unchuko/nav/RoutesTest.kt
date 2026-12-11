@@ -24,4 +24,20 @@ class RoutesTest {
         assertEquals(Login("vimeo.com"), parseExternalRoute("  login:vimeo.com"))
         assertEquals(ImportCookies, parseExternalRoute(" import-cookies "))
     }
+
+    @Test
+    fun parseExternalRouteCarriesOnlyASingleHttpResumeUrl() {
+        val url = "https://www.facebook.com/x/videos/1"
+        assertEquals(Login("facebook.com", resumeUrl = url), parseExternalRoute("login:facebook.com", url))
+        assertEquals(Login("facebook.com", resumeUrl = url), parseExternalRoute("login:facebook.com", "  $url\n"))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", null))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", "javascript:alert(1)"))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", "file:///sdcard/x"))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", "watch $url"))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", "$url $url"))
+        assertEquals(Login("facebook.com"), parseExternalRoute("login:facebook.com", "https://x.com/" + "a".repeat(MAX_RESUME_URL)))
+        // Only login routes take one; an unknown domain is still rejected.
+        assertEquals(ImportCookies, parseExternalRoute("import-cookies", url))
+        assertNull(parseExternalRoute("login:evil.example", url))
+    }
 }
