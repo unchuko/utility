@@ -128,12 +128,22 @@ fun SettingsScreen(nav: SettingsNav) {
                 UListRow("Smart presets", value = presetCount.toString(), icon = UIcons.Sparkles,
                     tileColor = Color(0xFFFF9500), onClick = nav.smartPresets)
             }
+            // After one folder, "Also import …" is its own row that opens the picker at the other folder.
+            val finished = importState as? app.unchuko.library.ImportState.Finished
+            val next = finished?.next
+            val hint = finished?.hint?.takeIf { next != null }
             UGroup(
-                footer = importState.label
+                footer = (if (hint != null) importState.summary else importState.label)
                     ?: "Pick Movies/Unchuko or Music/Unchuko to bring back downloads from before a reinstall.",
             ) {
+                // Opens at Movies/Unchuko; any folder can be picked from there.
                 UListRow("Import existing downloads", icon = UIcons.Download, tileColor = Color(0xFF34C759),
-                    onClick = if (importBusy) null else importLauncher)
+                    onClick = if (importBusy) null else { { importLauncher(app.unchuko.data.entities.MediaKind.Video) } })
+                if (hint != null && next != null) {
+                    USeparator()
+                    UListRow(hint, icon = UIcons.Download, tileColor = Color(0xFF34C759),
+                        onClick = { importLauncher(next) })
+                }
             }
             UGroup {
                 UListRow("Privacy & Security", value = if (lock.isActive) "On" else "Off", icon = UIcons.Lock,

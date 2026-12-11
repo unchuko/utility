@@ -408,7 +408,7 @@ private fun LibraryHeader(state: LibraryState, vm: LibraryViewModel, modifier: M
             }
         }
         Text(state.countLine, style = UnchukoTheme.type.footnote, color = UnchukoTheme.colors.label2)
-        ImportBanner()
+        ImportBanner(if (state.segment == 1) MediaKind.Audio else MediaKind.Video)
     }
 }
 

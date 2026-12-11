@@ -138,5 +138,6 @@ class ImportTally {
 
     fun progress(done: Int, total: Int) = ImportState.Importing(done, total, imported, updated)
 
-    fun finished(hint: String?) = ImportState.Finished(imported, already, failed, hint, updated)
+    fun finished(hint: String?, next: app.unchuko.data.entities.MediaKind? = null) =
+        ImportState.Finished(imported, already, failed, hint, updated, next)
 }

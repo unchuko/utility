@@ -140,5 +140,7 @@ class ImportWriterTest {
             ImportOutcome.Failed).forEach(t::add)
         assertEquals("Checked 5 of 9 · Imported 1 · Updated 2", t.progress(5, 9).label)
         assertEquals(ImportState.Finished(1, 1, 1, "hint", updated = 2), t.finished("hint"))
+        assertEquals(ImportState.Finished(1, 1, 1, "hint", updated = 2, next = app.unchuko.data.entities.MediaKind.Audio),
+            t.finished("hint", app.unchuko.data.entities.MediaKind.Audio))
     }
 }
