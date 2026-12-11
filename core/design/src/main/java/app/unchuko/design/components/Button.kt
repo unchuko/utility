@@ -91,10 +91,12 @@ object UButtonDefaults {
 
     fun shape(pill: Boolean): Shape = RoundedCornerShape(cornerRadius(pill))
 
-    /** Scale to draw at; [reduced] (LocalReducedMotion) keeps it at 1 so nothing moves. */
-    fun pressScale(pressed: Boolean, reduced: Boolean): Float = if (pressed && !reduced) PressedScale else 1f
+    /** Scale to draw at. Only pills opt in; [reduced] (LocalReducedMotion) keeps it at 1 so nothing moves. */
+    fun pressScale(pressed: Boolean, reduced: Boolean, pill: Boolean): Float =
+        if (pill && pressed && !reduced) PressedScale else 1f
 
-    fun pressAlpha(pressed: Boolean): Float = if (pressed) PressedAlpha else 1f
+    /** Alpha to draw at while pressed. Only pills opt in. */
+    fun pressAlpha(pressed: Boolean, pill: Boolean): Float = if (pill && pressed) PressedAlpha else 1f
 
     /** The glass's resting colour over [backdrop]: smoke at [scrimAlpha], then the white sheen. */
     fun glassComposite(backdrop: Color, scrimAlpha: Float): Color =
@@ -161,12 +163,12 @@ fun UButton(
     val pressed by interaction.collectIsPressedAsState()
     val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(
-        targetValue = UButtonDefaults.pressScale(pressed, reduced),
+        targetValue = UButtonDefaults.pressScale(pressed, reduced, pill),
         animationSpec = UMotion.standardTween<Float>(UMotion.MicroMillis).orSnap(reduced),
         label = "UButtonScale",
     )
     val pressAlpha by animateFloatAsState(
-        targetValue = UButtonDefaults.pressAlpha(pressed),
+        targetValue = UButtonDefaults.pressAlpha(pressed, pill),
         animationSpec = UMotion.standardTween<Float>(UMotion.MicroMillis).orSnap(reduced),
         label = "UButtonAlpha",
     )
@@ -179,12 +181,20 @@ fun UButton(
 
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = pressAlpha
-            }
-            .then(if (pill) Modifier.heightIn(min = MinTouchTarget) else Modifier)
+            // Press feedback is opt-in (pills only); other buttons keep their exact old modifier chain.
+            .then(
+                if (pill) {
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            alpha = pressAlpha
+                        }
+                        .heightIn(min = MinTouchTarget)
+                } else {
+                    Modifier
+                }
+            )
             .clip(shape)
             .background(bg)
             .then(

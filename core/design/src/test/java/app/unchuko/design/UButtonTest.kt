@@ -141,10 +141,22 @@ class UButtonTest {
     }
 
     @Test
-    fun reducedMotionKeepsTheButtonStillWhenPressed() {
-        assertEquals(1f, UButtonDefaults.pressScale(pressed = true, reduced = true))
-        assertEquals(UButtonDefaults.PressedScale, UButtonDefaults.pressScale(pressed = true, reduced = false))
-        assertEquals(1f, UButtonDefaults.pressScale(pressed = false, reduced = false))
+    fun nonPillButtonHasNoPressScale() {
+        assertEquals(1f, UButtonDefaults.pressScale(pressed = true, reduced = false, pill = false))
+        assertEquals(1f, UButtonDefaults.pressAlpha(pressed = true, pill = false))
+    }
+
+    @Test
+    fun pillButtonScalesOnPress() {
+        assertEquals(UButtonDefaults.PressedScale, UButtonDefaults.pressScale(pressed = true, reduced = false, pill = true))
+        assertEquals(UButtonDefaults.PressedAlpha, UButtonDefaults.pressAlpha(pressed = true, pill = true))
+        assertEquals(1f, UButtonDefaults.pressScale(pressed = false, reduced = false, pill = true))
+        assertEquals(1f, UButtonDefaults.pressAlpha(pressed = false, pill = true))
+    }
+
+    @Test
+    fun reducedMotionKeepsThePillStillWhenPressed() {
+        assertEquals(1f, UButtonDefaults.pressScale(pressed = true, reduced = true, pill = true))
     }
 
     @Test
