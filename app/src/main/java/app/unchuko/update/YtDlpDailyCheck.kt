@@ -1,6 +1,9 @@
 package app.unchuko.update
 
+import android.app.Activity
+import android.app.Application
 import android.content.SharedPreferences
+import android.os.Bundle
 import androidx.work.Constraints
 import androidx.work.NetworkType
 import java.util.concurrent.atomic.AtomicBoolean
@@ -123,13 +126,12 @@ class YtDlpDailyCheck(
 }
 
 /**
- * The cold-start work: full engine init (incl. the FFmpeg unpack) and the yt-dlp check run side by side, the
- * check waiting only for the Python / yt-dlp part it needs. Started once, from Application.onCreate: a warm
- * resume of the same process never re-checks (the daily worker covers long sessions).
+ * The yt-dlp check of a fresh app open: waits only for the Python / yt-dlp part of engine init, not the FFmpeg
+ * unpack the process start runs beside it. Started once per process, by [FirstActivityTrigger]: a warm resume or
+ * a later activity never re-checks, and a background-only process start never checks (the daily worker does).
  */
 class YtDlpColdStartCheck(
     private val ensureFetch: suspend () -> Unit,
-    private val ensureFull: suspend () -> Unit,
     private val check: suspend () -> CheckRun,
     /** The check was skipped (no network / downloads running) or failed: try again in that many minutes. */
     private val retry: suspend (delayMinutes: Long) -> Unit,
@@ -139,8 +141,6 @@ class YtDlpColdStartCheck(
     /** Launches the work in [scope] (a background dispatcher); false when it already started in this process. */
     fun start(scope: CoroutineScope): Boolean {
         if (!started.compareAndSet(false, true)) return false
-        // Failure here is retried by the worker (EngineInitializer.ensure) before its first download.
-        scope.launch { quietly { ensureFull() } }
         scope.launch {
             // A failed prep does not skip the check (as in YtDlpCheckWorker): the next init retries it.
             quietly { ensureFetch() }
@@ -159,4 +159,23 @@ class YtDlpColdStartCheck(
         } catch (_: Exception) {
         }
     }
+}
+
+/**
+ * Calls [onFirst] when the process creates its first activity (Main or Share: the app was opened). Registered in
+ * Application.onCreate, so "first" means first in this process; resumes and later activities do nothing, and a
+ * process started only for background work (WorkManager, media service, boot) never creates one.
+ */
+class FirstActivityTrigger(private val onFirst: () -> Unit) : Application.ActivityLifecycleCallbacks {
+    private val fired = AtomicBoolean(false)
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+        if (fired.compareAndSet(false, true)) onFirst()
+    }
+    override fun onActivityStarted(activity: Activity) {}
+    override fun onActivityResumed(activity: Activity) {}
+    override fun onActivityPaused(activity: Activity) {}
+    override fun onActivityStopped(activity: Activity) {}
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+    override fun onActivityDestroyed(activity: Activity) {}
 }

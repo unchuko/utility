@@ -6,6 +6,7 @@ import app.unchuko.engine.MediaEngine
 import app.unchuko.engine.UpdateOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -30,10 +31,12 @@ class YtDlpColdStartCheckTest {
         var checkedAfterFetchPrep = false
         val cold = YtDlpColdStartCheck(
             ensureFetch = init::ensureFetch,
-            ensureFull = init::ensure,
             check = { checkedAfterFetchPrep = engine.fetchReady; CheckRun.Ran(UpdateOutcome.UpToDate) },
             retry = {},
         )
+        // Process start runs the full engine init (it blocks in the FFmpeg part)...
+        backgroundScope.launch { init.ensure() }
+        // ...then the first activity starts the check.
         cold.start(backgroundScope)
         // FFmpeg is still unpacking, yet the check already ran (after Python/yt-dlp prep).
         assertFalse(engine.ffmpegGate.isCompleted)
@@ -46,7 +49,6 @@ class YtDlpColdStartCheckTest {
         var checks = 0
         val cold = YtDlpColdStartCheck(
             ensureFetch = {},
-            ensureFull = {},
             check = { checks++; CheckRun.Ran(UpdateOutcome.UpToDate) },
             retry = {},
         )
@@ -60,7 +62,7 @@ class YtDlpColdStartCheckTest {
     fun busyOrFailedSchedulesTheRetry() = runTest(UnconfinedTestDispatcher()) {
         val delays = mutableListOf<Long>()
         for (run in listOf(CheckRun.Busy, CheckRun.Ran(UpdateOutcome.Failed("x")), CheckRun.Ran(UpdateOutcome.UpToDate))) {
-            YtDlpColdStartCheck(ensureFetch = {}, ensureFull = {}, check = { run }, retry = { delays += it })
+            YtDlpColdStartCheck(ensureFetch = {}, check = { run }, retry = { delays += it })
                 .start(backgroundScope)
         }
         assertEquals(listOf(15L, 60L), delays)
@@ -71,7 +73,6 @@ class YtDlpColdStartCheckTest {
         var checks = 0
         YtDlpColdStartCheck(
             ensureFetch = { error("unpack failed") },
-            ensureFull = { error("unpack failed") },
             check = { checks++; CheckRun.Ran(UpdateOutcome.UpToDate) },
             retry = {},
         ).start(backgroundScope)
