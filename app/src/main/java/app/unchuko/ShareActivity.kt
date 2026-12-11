@@ -1,6 +1,8 @@
 package app.unchuko
 
+import android.content.Context
 import android.content.Intent
+import app.unchuko.engine.extractFirstUrl
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,7 +42,9 @@ class ShareActivity : ComponentActivity() {
             finish()
             return
         }
-        vm.load(shared)
+        // The intent (and so the link and the after-sign-in flag) is kept across rotation and process death;
+        // load() with the same text is a no-op on the retained ViewModel, so a rotation never re-fetches.
+        vm.load(shared, afterSignIn = intent.getBooleanExtra(EXTRA_AFTER_SIGN_IN, false))
         val themeState = settings.theme.stateIn(lifecycleScope, SharingStarted.Eagerly, null)
         setContent {
             // The sheet waits for the saved theme (null until loaded) so it never flashes the default one.
@@ -52,8 +56,11 @@ class ShareActivity : ComponentActivity() {
                     SheetActions(
                         onClose = ::close,
                         onQueued = ::close,
-                        onSignIn = { key -> openMain("${MainActivity.ROUTE_LOGIN_PREFIX}$key") },
-                        onImportCookies = { openMain(MainActivity.ROUTE_IMPORT_COOKIES) },
+                        // Sign-in carries the link, so a successful sign-in reopens this sheet for it (re-fetched).
+                        onSignIn = { key -> openMain(signInIntent(this@ShareActivity, key, shared)) },
+                        onImportCookies = {
+                            openMain(Intent(this@ShareActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_ROUTE, MainActivity.ROUTE_IMPORT_COOKIES))
+                        },
                     ),
                 )
             }
@@ -70,13 +77,14 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
-    private fun openMain(route: String) {
-        startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_ROUTE, route)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        )
+    private fun openMain(intent: Intent) {
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
+    }
+
+    companion object {
+        /** Set when the sheet is reopened right after a sign-in (a NeedsLogin then says so, see FormatSheetViewModel). */
+        const val EXTRA_AFTER_SIGN_IN = "after_sign_in"
     }
 
     private fun sharedText(intent: Intent?): String? = when (intent?.action) {
@@ -93,3 +101,9 @@ class ShareActivity : ComponentActivity() {
  */
 internal fun finishesOnSheetClose(isFinishing: Boolean, isChangingConfigurations: Boolean): Boolean =
     !isFinishing && !isChangingConfigurations
+
+/** MainActivity on the Login route for [siteKey], carrying the shared link to resume once signed in. */
+internal fun signInIntent(context: Context, siteKey: String, sharedText: String): Intent =
+    Intent(context, MainActivity::class.java)
+        .putExtra(MainActivity.EXTRA_ROUTE, "${MainActivity.ROUTE_LOGIN_PREFIX}$siteKey")
+        .apply { extractFirstUrl(sharedText)?.let { putExtra(MainActivity.EXTRA_RESUME_URL, it) } }

@@ -232,6 +232,67 @@ class FormatSheetViewModelTest {
     }
 
     @Test
+    fun stillNeedsLoginAfterSignInShowsHintNoLoop() = runTest {
+        var fetches = 0
+        val failing = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo {
+                fetches++
+                throw EngineFailure(DownloadErrorKind.NeedsLogin, "login required")
+            }
+        }
+        // A plain share: the normal sign-in body.
+        val first = vm(eng = failing)
+        first.load("https://www.facebook.com/x/videos/1")
+        assertEquals(DownloadErrorKind.NeedsLogin, first.state.value.error)
+        assertNull(first.state.value.errorBody)
+
+        // Reopened after signing in, still NeedsLogin: same sign-in state with the "may not have access" line.
+        val after = vm(eng = failing)
+        after.load("https://www.facebook.com/x/videos/1", afterSignIn = true)
+        val s = after.state.value
+        assertEquals(DownloadErrorKind.NeedsLogin, s.error)
+        assertEquals(ErrorCopy.STILL_NEEDS_SIGN_IN, s.errorBody)
+        assertEquals("facebook.com", s.siteKey)
+        // One fetch each; nothing re-fetches or redirects on its own.
+        assertEquals(2, fetches)
+        after.load("https://www.facebook.com/x/videos/1", afterSignIn = true)
+        assertEquals(2, fetches)
+        // "Try again" keeps the hint for this sheet.
+        after.retry()
+        assertEquals(ErrorCopy.STILL_NEEDS_SIGN_IN, after.state.value.errorBody)
+    }
+
+    @Test
+    fun otherFailureAfterSignInKeepsItsOwnCopy() = runTest {
+        val failing = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo =
+                throw EngineFailure(DownloadErrorKind.Network, "timed out")
+        }
+        val vm = vm(eng = failing)
+        vm.load("https://www.facebook.com/x/videos/1", afterSignIn = true)
+        assertEquals(DownloadErrorKind.Network, vm.state.value.error)
+        assertNull(vm.state.value.errorBody)
+    }
+
+    @Test
+    fun urlSurvivesRecreationWithoutDoubleFetch() = runTest {
+        // Rotation keeps the ViewModel; the recreated ShareActivity calls load() again with the same intent text.
+        var fetches = 0
+        val counting = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo {
+                fetches++
+                return sampleInfo(url)
+            }
+        }
+        val vm = vm(eng = counting)
+        vm.load("https://youtu.be/abc", afterSignIn = true)
+        vm.load("https://youtu.be/abc", afterSignIn = true)
+        assertEquals(1, fetches)
+        assertEquals("https://youtu.be/abc", vm.state.value.info?.url)
+        assertTrue(queue.calls.isEmpty())
+    }
+
+    @Test
     fun fetchFailureStoresRedactedDetailAndClearsItOnRetry() = runTest {
         var fail = true
         val flaky = object : MediaEngine by engine {

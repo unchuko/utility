@@ -342,6 +342,6 @@ class DownloadsViewModelTest {
 
         vm.onRowAction(row)
 
-        assertEquals(listOf<DownloadsEvent>(DownloadsEvent.OpenLogin("youtube.com")), events)
+        assertEquals(listOf<DownloadsEvent>(DownloadsEvent.OpenLogin("youtube.com", 1L)), events)
     }
 }

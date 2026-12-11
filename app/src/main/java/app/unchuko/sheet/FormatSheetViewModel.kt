@@ -68,10 +68,19 @@ class FormatSheetViewModel(
     private var url: String? = null
     private var fetchJob: Job? = null
 
-    /** Pulls the first URL out of [sharedText] and fetches its formats. Repeated calls with the same text are no-ops. */
-    fun load(sharedText: String) {
+    /** True when this sheet was reopened right after signing in for its link ([load]). */
+    private var afterSignIn = false
+
+    /**
+     * Pulls the first URL out of [sharedText] and fetches its formats. Repeated calls with the same text are no-ops.
+     * [afterSignIn]: the sheet follows a sign-in for this link, so a NeedsLogin failure says the sign-in didn't
+     * give access ([ErrorCopy.STILL_NEEDS_SIGN_IN]) instead of asking again as if nothing happened. Nothing here
+     * opens sign-in by itself: that stays the user's tap, so there is no redirect loop.
+     */
+    fun load(sharedText: String, afterSignIn: Boolean = false) {
         if (sharedText == loadedText) return
         loadedText = sharedText
+        this.afterSignIn = afterSignIn
         startFetch()
     }
 
@@ -121,7 +130,8 @@ class FormatSheetViewModel(
             throw e
         } catch (e: EngineFailure) {
             val detail = logFetchFailure(key, e.kind, e)
-            _state.update { it.copy(loading = false, error = e.kind, errorDetail = detail) }
+            val body = if (afterSignIn && e.kind == DownloadErrorKind.NeedsLogin) ErrorCopy.STILL_NEEDS_SIGN_IN else null
+            _state.update { it.copy(loading = false, error = e.kind, errorBody = body, errorDetail = detail) }
             return
         } catch (e: Exception) {
             val detail = logFetchFailure(key, DownloadErrorKind.Unknown, e)

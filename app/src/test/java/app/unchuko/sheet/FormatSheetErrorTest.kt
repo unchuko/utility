@@ -47,6 +47,26 @@ class FormatSheetErrorTest {
     }
 
     @Test
+    fun stillNeedsSignInLineKeepsSignInButtonWithoutRedirecting() {
+        val signIns = mutableListOf<String>()
+        compose.setContent {
+            UnchukoTheme {
+                val state = SheetState(
+                    loading = false, error = DownloadErrorKind.NeedsLogin, siteKey = "facebook.com", siteName = "Facebook",
+                    errorBody = app.unchuko.download.ErrorCopy.STILL_NEEDS_SIGN_IN,
+                )
+                ErrorContent(state.error!!, state, vm, SheetActions(onClose = {}, onQueued = {}, onSignIn = { signIns += it }, onImportCookies = {}))
+            }
+        }
+        compose.onNodeWithText(app.unchuko.download.ErrorCopy.STILL_NEEDS_SIGN_IN).assertIsDisplayed()
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), signIns) // never opens sign-in by itself
+        compose.onNodeWithText("Sign in to Facebook").assertIsDisplayed().performClick()
+        assertEquals(listOf("facebook.com"), signIns)
+        compose.onNodeWithText("Not now").assertIsDisplayed()
+    }
+
+    @Test
     fun noDetailNoSection() {
         show(SheetState(loading = false, error = DownloadErrorKind.Unsupported))
         compose.onNodeWithText("Technical details").assertDoesNotExist()
