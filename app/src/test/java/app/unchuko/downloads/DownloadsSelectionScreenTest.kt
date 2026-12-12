@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -77,7 +78,8 @@ class DownloadsSelectionScreenTest {
         )
     )
     private val played = mutableListOf<Long>()
-    private val composed = mutableListOf<Long>()
+    private val composed = mutableListOf<String>()
+    private fun composedRows() = composed.filter { it.startsWith("row ") }
     private var isCurrentTab by mutableStateOf(true)
 
     private fun show(): DownloadsViewModel {
@@ -92,7 +94,7 @@ class DownloadsSelectionScreenTest {
         )
         compose.setContent {
             UnchukoTheme {
-                CompositionLocalProvider(LocalDownloadRowComposed provides { composed += it }) {
+                CompositionLocalProvider(LocalDownloadsComposed provides { composed += it }) {
                     DownloadsScreen(vm, onOpenLogin = { _, _ -> }, onPlay = { played += it }, isCurrentTab = isCurrentTab)
                 }
             }
@@ -154,10 +156,10 @@ class DownloadsSelectionScreenTest {
         composed.clear()
 
         tap("Video 4")
-        assertEquals(listOf(4L), composed)
+        assertEquals(listOf("row 4"), composedRows())
         composed.clear()
         tap("Video 3")
-        assertEquals(listOf(3L), composed)
+        assertEquals(listOf("row 3"), composedRows())
     }
 
     @Test
@@ -165,10 +167,41 @@ class DownloadsSelectionScreenTest {
         val vm = show()
         longPress("Video 1")
         val summary = vm.selectionSummary.value
+        composed.clear()
         tasks.value = tasks.value.map { if (it.id == 1L) it.copy(progress = 0.4f, statusLine = "40%") else it }
         compose.waitForIdle()
         compose.onNodeWithText("40%").assertIsDisplayed()
         assertEquals(true, summary === vm.selectionSummary.value)
+        // Only the ticking row redraws: the selection bars don't recompose.
+        assertEquals(listOf("row 1"), composed)
+    }
+
+    @Test
+    fun aRunningRowHasNoTapAndASelectedRowOneAction() {
+        show()
+        val running = compose.onNodeWithText("Video 1")
+        running.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        assertEquals("Select", running.fetchSemanticsNode().config[SemanticsActions.OnLongClick].label)
+
+        longPress("Video 1")
+        compose.onNodeWithText("1 selected").assertIsDisplayed()
+        val selected = compose.onNodeWithText("Video 1")
+        selected.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+        assertEquals("Deselect", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+    }
+
+    @Test
+    fun deleteFilesTooActsOnTheRowsTheDialogCounted() {
+        show()
+        longPress("Video 1")
+        tap("Video 3")
+        tap("Delete files")
+        compose.onNodeWithText("1 in progress will be cancelled. 1 file stays in Library.").assertIsDisplayed()
+        // Video 1 finishes while the dialog is up: the dialog said it would be cancelled, not that its file goes.
+        tasks.value = tasks.value.map { if (it.id == 1L) it.copy(state = TaskState.Done, libraryItemId = 10) else it }
+        compose.waitForIdle()
+        tapInDialog("Delete files too")
+        assertEquals(listOf("cancel 1", "delete 30", "cancel 3"), calls)
     }
 
     @Test

@@ -256,4 +256,49 @@ class DownloadsSelectionViewModelTest {
         assertEquals(3L, vm.detailsId.value)
         assertFalse(vm.selectionMode.value)
     }
+
+    @Test
+    fun aCancelConfirmedAfterTheDownloadFinishedLeavesItAlone() = runTest {
+        val vm = vm()
+        vm.startSelection(1)
+        vm.toggleSelection(2)
+        val snapshot = vm.snapshotSelection()!!
+        assertEquals(2, snapshot.summary.active)
+        tasks.value = tasks.value.map { if (it.id == 1L) it.copy(state = TaskState.Done, libraryItemId = 10) else it }
+
+        vm.cancel(snapshot)
+        assertEquals(listOf("cancel 2"), actions.calls)
+        assertEquals(listOf("Cancelled 1 · 1 already finished"), messages())
+    }
+
+    @Test
+    fun deleteFilesTooOnlyDeletesTheFilesTheDialogCounted() = runTest {
+        val vm = vm()
+        vm.startSelection(1)
+        vm.toggleSelection(5)
+        val snapshot = vm.snapshotSelection()!!
+        assertEquals(1, snapshot.summary.files)
+        // 1 finishes while the dialog is up; 5 is deleted elsewhere.
+        tasks.value = tasks.value
+            .map { if (it.id == 1L) it.copy(state = TaskState.Done, libraryItemId = 10) else it }
+            .filter { it.id != 5L }
+
+        vm.remove(snapshot, deleteFiles = true)
+        assertEquals(emptyList<Long>(), deleted) // 1's file was never said to go; 5 is gone already
+        assertEquals(listOf("cancel 1"), actions.calls)
+    }
+
+    @Test
+    fun aRowThatLeftTheListCannotBeSelected() = runTest {
+        val vm = vm()
+        vm.startSelection(99)
+        assertFalse(vm.selectionMode.value)
+    }
+
+    @Test
+    fun messagesForAlreadyFinished() {
+        assertNull(alreadyFinishedMessage(2, 0))
+        assertEquals("Already finished", alreadyFinishedMessage(0, 1))
+        assertEquals("2 already finished", alreadyFinishedMessage(0, 2))
+    }
 }

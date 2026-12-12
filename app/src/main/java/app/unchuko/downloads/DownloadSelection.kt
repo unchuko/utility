@@ -93,3 +93,19 @@ fun bulkRemoveBody(active: Int, files: Int): String? = listOfNotNull(
 
 /** Title of the bulk cancel confirmation: "Cancel 3 downloads?". */
 fun bulkCancelTitle(count: Int): String = if (count == 1) "Cancel 1 download?" else "Cancel $count downloads?"
+
+/** The selected rows as a confirmation showed them; confirming acts on these (see [DownloadsViewModel.remove]). */
+data class DownloadSelectionSnapshot(val rows: List<DownloadRow>) {
+    val summary: DownloadSelectionSummary get() = DownloadSelectionSummary.of(rows, rows.mapTo(HashSet()) { it.id })
+}
+
+/**
+ * After a cancel: null when everything asked was cancelled; otherwise how many had finished meanwhile
+ * ("Already finished", "2 already finished", "Cancelled 1 · 1 already finished").
+ */
+fun alreadyFinishedMessage(cancelled: Int, finished: Int): String? = when {
+    finished == 0 -> null
+    cancelled == 0 && finished == 1 -> "Already finished"
+    cancelled == 0 -> "$finished already finished"
+    else -> "Cancelled $cancelled · $finished already finished"
+}

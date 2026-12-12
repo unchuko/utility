@@ -217,10 +217,10 @@ const val DOWNLOADS_SELECTION_ACTION_BAR_TAG = "downloads_selection_action_bar"
 private val SECTION_GAP = 20.dp
 
 /**
- * Test hook: called with a row's id each time that row composes, to check that toggling one row's selection
- * recomposes only that row. Null (no cost beyond the read) outside tests.
+ * Test hook: called each time a row ("row 3") or the selection bars ("bars") compose, to check that toggling one
+ * row recomposes only that row and that progress ticks don't recompose the bars. Null (only the read) outside tests.
  */
-internal val LocalDownloadRowComposed = staticCompositionLocalOf<((Long) -> Unit)?> { null }
+internal val LocalDownloadsComposed = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
 private data class DownloadSection(val key: String, val label: String, val rows: List<DownloadRow>)
 
@@ -240,7 +240,8 @@ private fun SectionLabel(label: String, modifier: Modifier = Modifier) {
  * with a separator above every row but the first (the same look as [UGroup] with [USeparator]s).
  *
  * Long-press selects the row; while selecting, a tap toggles it. Otherwise a failed row's tap is its fix (or its
- * details), a finished row's tap plays it, and a running row's body does nothing (only its own button pauses).
+ * details), a finished row's tap plays it, and a running row's body has no tap (only its own button pauses).
+ * While selecting the long press is off, so TalkBack offers the row one action: Select/Deselect.
  * The row reads only its own `id in selected` (a derived state), so toggling another row doesn't recompose it.
  */
 @Composable
@@ -254,7 +255,7 @@ private fun DownloadGroupRow(
     modifier: Modifier = Modifier,
 ) {
     val selected by remember(row.id, isSelected) { derivedStateOf { isSelected(row.id) } }
-    LocalDownloadRowComposed.current?.let { probe -> SideEffect { probe(row.id) } }
+    LocalDownloadsComposed.current?.let { probe -> SideEffect { probe("row ${row.id}") } }
     val top = if (first) Radius.md else 0.dp
     val bottom = if (last) Radius.md else 0.dp
     val playable = row.state == ItemState.Done && row.libraryItemId != null
@@ -279,7 +280,7 @@ private fun DownloadGroupRow(
                 row.state == ItemState.Failed || playable -> { { vm.onRowAction(row) } }
                 else -> null
             },
-            onLongClick = if (selectionMode) toggle else { { vm.startSelection(row.id) } },
+            onLongClick = if (selectionMode) null else { { vm.startSelection(row.id) } },
             onClickLabel = if (playable) "Play" else null,
             onLongClickLabel = "Select",
             selectionMode = selectionMode,
@@ -301,6 +302,7 @@ private fun BoxScope.DownloadSelectionBars(
 ) {
     val summary by vm.selectionSummary.collectAsStateWithLifecycle()
     val busy by vm.selectionBusy.collectAsStateWithLifecycle()
+    LocalDownloadsComposed.current?.let { probe -> SideEffect { probe("bars") } }
     var dialog by remember { mutableStateOf<SelectionDialog?>(null) }
     // A selection that ended while a confirmation was up (pruned away) must not bring it back next time.
     LaunchedEffect(selectionMode) { if (!selectionMode) dialog = null }
@@ -312,11 +314,11 @@ private fun BoxScope.DownloadSelectionBars(
 
     // The bars stay on screen while they animate out; by then the selection has ended, so taps do nothing.
     fun whileSelecting(action: () -> Unit): () -> Unit = { if (vm.selectionMode.value) action() }
-    fun confirm(bulk: SelectionDialog) {
-        val current = vm.selectionSummary.value ?: return
+    // The dialog keeps the selection as it opened: confirming acts on what it said, not on what changed since.
+    fun confirm(bulk: (DownloadSelectionSnapshot) -> SelectionDialog) {
+        val snapshot = vm.snapshotSelection() ?: return
         // One row: the same dialog the row's own remove always showed (its title, its choices).
-        dialog = current.singleId?.let { id -> vm.state.value.rows.firstOrNull { it.id == id } }
-            ?.let { SelectionDialog.Single(it) } ?: bulk
+        dialog = snapshot.rows.singleOrNull()?.let { SelectionDialog.Single(snapshot) } ?: bulk(snapshot)
     }
 
     AnimatedVisibility(
@@ -344,10 +346,9 @@ private fun BoxScope.DownloadSelectionBars(
             enabled = !busy,
             onAction = { action ->
                 if (vm.selectionMode.value) when (action) {
-                    DownloadSelectionAction.CancelDownload ->
-                        confirm(SelectionDialog.BulkCancel(vm.selectionSummary.value?.active ?: 0))
+                    DownloadSelectionAction.CancelDownload -> confirm(SelectionDialog::BulkCancel)
                     DownloadSelectionAction.RemoveFromList, DownloadSelectionAction.DeleteFiles ->
-                        vm.selectionSummary.value?.let { confirm(SelectionDialog.BulkRemove(it)) }
+                        confirm(SelectionDialog::BulkRemove)
                     DownloadSelectionAction.Retry -> vm.retrySelection()
                     DownloadSelectionAction.Details -> vm.showSelectionDetails()
                 }
@@ -359,35 +360,35 @@ private fun BoxScope.DownloadSelectionBars(
     when (val d = dialog) {
         null -> Unit
         is SelectionDialog.Single -> RemoveConfirmDialog(
-            row = d.row,
+            row = d.snapshot.rows.single(),
             onCancel = { dialog = null },
             onRemoveFromList = {
                 dialog = null
-                if (d.row.isActive) vm.cancelSelection() else vm.removeSelection(deleteFiles = false)
+                if (d.snapshot.rows.single().isActive) vm.cancel(d.snapshot) else vm.remove(d.snapshot, deleteFiles = false)
             },
             onDeleteFileToo = {
                 dialog = null
-                vm.removeSelection(deleteFiles = true)
+                vm.remove(d.snapshot, deleteFiles = true)
             },
         )
         is SelectionDialog.BulkRemove -> BulkRemoveConfirmDialog(
-            summary = d.summary,
+            summary = d.snapshot.summary,
             onCancel = { dialog = null },
             onRemoveFromList = {
                 dialog = null
-                vm.removeSelection(deleteFiles = false)
+                vm.remove(d.snapshot, deleteFiles = false)
             },
             onDeleteFilesToo = {
                 dialog = null
-                vm.removeSelection(deleteFiles = true)
+                vm.remove(d.snapshot, deleteFiles = true)
             },
         )
         is SelectionDialog.BulkCancel -> BulkCancelConfirmDialog(
-            count = d.count,
+            count = d.snapshot.summary.active,
             onCancel = { dialog = null },
             onConfirm = {
                 dialog = null
-                vm.cancelSelection()
+                vm.cancel(d.snapshot)
             },
         )
     }
@@ -397,10 +398,13 @@ private class SummaryMemory {
     var last: DownloadSelectionSummary? = null
 }
 
+/** An open confirmation, holding the selection as it was when it opened. */
 private sealed interface SelectionDialog {
-    data class Single(val row: DownloadRow) : SelectionDialog
-    data class BulkRemove(val summary: DownloadSelectionSummary) : SelectionDialog
-    data class BulkCancel(val count: Int) : SelectionDialog
+    val snapshot: DownloadSelectionSnapshot
+
+    data class Single(override val snapshot: DownloadSelectionSnapshot) : SelectionDialog
+    data class BulkRemove(override val snapshot: DownloadSelectionSnapshot) : SelectionDialog
+    data class BulkCancel(override val snapshot: DownloadSelectionSnapshot) : SelectionDialog
 }
 
 /** The selection's bottom bar: the actions that apply to what's selected, same glass as the Library's. */
