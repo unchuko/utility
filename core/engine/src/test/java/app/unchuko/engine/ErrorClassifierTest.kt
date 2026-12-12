@@ -161,4 +161,56 @@ class ErrorClassifierTest {
         assertEquals(DownloadErrorKind.ExtractorOutdated,
             ErrorClassifier.classify("ERROR: unable to download video data: HTTP Error 403: Forbidden"))
     }
+
+    // Real yt-dlp 2025.11.12 text (yt_dlp/extractor/youtube/_video.py), printed on ordinary YouTube videos.
+    private val tvDrmWarning = "WARNING: [youtube] abc123: Some tv client https formats have been skipped as they are " +
+        "DRM protected. The current session may have an experiment that applies DRM to all videos on the tv client. " +
+        "See  https://github.com/yt-dlp/yt-dlp/issues/12563  for more details."
+
+    @Test
+    fun drmWarningDoesNotHideTheRealError() {
+        assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(
+            "$tvDrmWarning\nERROR: [youtube] abc123: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies", fetch = true))
+        assertEquals(DownloadErrorKind.ExtractorOutdated, ErrorClassifier.classify(
+            "$tvDrmWarning\nERROR: unable to download video data: HTTP Error 403: Forbidden"))
+        assertEquals(DownloadErrorKind.Network, ErrorClassifier.classify(
+            "$tvDrmWarning\nERROR: [youtube] abc123: Unable to download webpage: The read operation timed out", fetch = true))
+        assertEquals(DownloadErrorKind.Unknown, ErrorClassifier.classify(tvDrmWarning, fetch = true))
+    }
+
+    @Test
+    fun drmOnlyFromTheErrorLine() {
+        assertEquals(DownloadErrorKind.Unknown,
+            ErrorClassifier.classify("WARNING: [x] 1: This video is DRM protected\nERROR: something odd"))
+        // KnownDRMIE's message continues on a second line; the ERROR line alone decides.
+        assertEquals(DownloadErrorKind.DrmProtected, ErrorClassifier.classify(
+            "WARNING: x\nERROR: [DRM] The requested site is known to use DRM protection. It will NOT be supported.\n" +
+                "       Please DO NOT open an issue, unless you have evidence that the video is not DRM protected"))
+    }
+
+    @Test
+    fun pageGoneOnlyFromTheFinalErrorLine() {
+        // A fragment / subtitle / thumbnail 404 warning, then a timeout: still Network (auto-retried).
+        assertEquals(DownloadErrorKind.Network, ErrorClassifier.classify(
+            "WARNING: [youtube] Got error: HTTP Error 404: Not Found. Retrying fragment 3 (1/10)...\n" +
+                "ERROR: [youtube] x: Unable to download webpage: <urlopen error timed out>"))
+        assertEquals(DownloadErrorKind.Network, ErrorClassifier.classify(
+            "WARNING: Unable to download webpage: HTTP Error 404: Not Found\nERROR: [generic] Unable to download webpage: timed out"))
+    }
+
+    @Test
+    fun apiAndOutdated4xxAreNotUnavailable() {
+        // A JSON/API 404 can be a site change: not final.
+        assertNotEquals(DownloadErrorKind.Unavailable, ErrorClassifier.classify(
+            "ERROR: [jiosaavn] x: Unable to download JSON metadata: HTTP Error 404: Not Found", fetch = true))
+        assertEquals(DownloadErrorKind.ExtractorOutdated, ErrorClassifier.classify(
+            "ERROR: [site] x: Unable to download webpage: HTTP Error 404: Not Found; please report this issue on  https://github.com/yt-dlp/yt-dlp/issues?q= ",
+            fetch = true))
+        // 400 keeps its old kind (Network via "unable to download webpage").
+        assertEquals(DownloadErrorKind.Network, ErrorClassifier.classify(
+            "ERROR: [youtube] x: Unable to download webpage: HTTP Error 400: Bad Request", fetch = true))
+        // NeedsLogin still wins over a 404 page.
+        assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(
+            "ERROR: [instagram] x: Unable to download webpage: HTTP Error 404: Not Found. login required", fetch = true))
+    }
 }

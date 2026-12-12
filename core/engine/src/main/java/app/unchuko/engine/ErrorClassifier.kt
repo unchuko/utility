@@ -31,9 +31,16 @@ object ErrorClassifier {
             return DownloadErrorKind.NoSpace
         }
 
-        // 1b. DRM: yt-dlp's KnownDRMIE ("[DRM] The requested site is known to use DRM protection") and
-        // InfoExtractor.report_drm ("This video is DRM protected"). Final: nothing else (sign-in, update) helps.
-        if (DRM.any { lowerStderr.contains(it) }) {
+        // yt-dlp's own error lines ("ERROR: …"). WARNING lines don't decide final kinds: YouTube warns
+        // "Some tv client https formats have been skipped as they are DRM protected" on ordinary videos, and
+        // retried fragments / subtitles / thumbnails warn "HTTP Error 404" before an unrelated final error.
+        val errorLines = lowerStderr.lineSequence().map { it.trim() }.filter { it.startsWith("error:") }.toList()
+
+        // 1b. DRM, from the ERROR line only (texts from the bundled yt-dlp 2025.11.12 source):
+        // KnownDRMIE "ERROR: [DRM] The requested site is known to use DRM protection. …" and
+        // InfoExtractor.report_drm / YoutubeDL "ERROR: [site] id: This video is DRM protected".
+        // Final: nothing else (sign-in, update) helps.
+        if (errorLines.any { line -> DRM.any { line.contains(it) } }) {
             return DownloadErrorKind.DrmProtected
         }
 
@@ -62,10 +69,12 @@ object ErrorClassifier {
             return DownloadErrorKind.NeedsLogin
         }
 
-        // 5b. An HTTP 4xx means the host answered: the page is gone (404 Tidal, 410 Gaana), not a network
-        // problem. 403 stays ExtractorOutdated; 401/407 (auth), 408 (timeout) and 429 (rate limit) fall through.
-        HTTP_4XX.find(lowerStderr)?.groupValues?.get(1)?.toInt()?.let { code ->
-            if (code !in TRANSIENT_OR_AUTH_4XX && code != 403) return DownloadErrorKind.Unavailable
+        // 5b. The page itself answered 404/410 (Tidal, Gaana): it's gone, not a network problem. Only the final
+        // ERROR line, only the webpage (a JSON/API 404 can be a site change: update helps), and never when
+        // yt-dlp hints at an extractor problem. Other 4xx (400, 401, 429…) keep their old kinds.
+        val finalError = errorLines.lastOrNull()
+        if (finalError != null && PAGE_GONE.containsMatchIn(finalError) && OUTDATED_HINTS.none { lowerStderr.contains(it) }) {
+            return DownloadErrorKind.Unavailable
         }
 
         // 4. Unsupported
@@ -99,14 +108,13 @@ object ErrorClassifier {
     }
 
     private val DRM = listOf(
-        "[drm]",
+        "error: [drm]",
         "known to use drm protection",
-        "drm protected",
-        "drm-protected",
+        "this video is drm protected",
     )
 
-    private val HTTP_4XX = Regex("""http error (4\d\d)""")
-    private val TRANSIENT_OR_AUTH_4XX = setOf(401, 407, 408, 429)
+    private val PAGE_GONE = Regex("""unable to download webpage: http error (404|410)\b""")
+    private val OUTDATED_HINTS = listOf("please report this issue", "unable to extract", "nsig extraction failed")
 
     private val UNAVAILABLE = listOf(
         "video unavailable",
