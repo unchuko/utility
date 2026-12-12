@@ -8,6 +8,10 @@ import app.unchuko.engine.model.PlaylistEntry
  * formats, so size = Σ duration × a typical bitrate for the preset. MP3 is exact (we encode at 320 kbps); every
  * other rate below is a rough average of what sites serve, and real files can be well off (codec, motion, the
  * site's own encodes). All the tiers live here so they're tuned in one place.
+ *
+ * Units: kbps are 1000 bit/s, so bytes = seconds × kbps × 1000 / 8 exactly. The line shows them with
+ * formatFree, binary units like the free space beside it (and the rest of the app), so "≈ 1.7 GB" is
+ * 1.75 GiB = 1.875 billion bytes: same units on both sides, the over-free check compares raw bytes.
  */
 object PlaylistSizeEstimate {
     /** Best on a music site (audio-only listings): ~160 kbps m4a/opus. */
@@ -55,15 +59,17 @@ object PlaylistSizeEstimate {
     /**
      * The action bar's detail and whether it's a warning: "≈ 1.2 GB · 41 GB free", "≈ 300 MB +2 unknown · 41 GB
      * free", "Size unknown · 41 GB free", or (warning, not a block: it's an estimate) "Not enough space — needs
-     * ≈ 52 GB, 41 GB free". Nothing selected: just "41 GB free".
+     * ≈ 52 GB, 41 GB free". Nothing selected: just "41 GB free". [free] null (couldn't be read): the free part
+     * is left out and there is no warning.
      */
-    fun line(estimate: Estimate, count: Int, free: Long): Pair<String, Boolean> {
-        val freeText = "${FormatSheetViewModel.formatFree(free)} free"
-        if (count == 0) return freeText to false
-        if (estimate.bytes == 0L && estimate.unknown > 0) return "Size unknown · $freeText" to false
+    fun line(estimate: Estimate, count: Int, free: Long?): Pair<String, Boolean> {
+        val freeText = free?.let { "${FormatSheetViewModel.formatFree(it)} free" }
+        fun withFree(text: String) = listOfNotNull(text, freeText).joinToString(" · ")
+        if (count == 0) return (freeText ?: "") to false
+        if (estimate.bytes == 0L && estimate.unknown > 0) return withFree("Size unknown") to false
         val size = "≈ ${FormatSheetViewModel.formatFree(estimate.bytes)}" +
             if (estimate.unknown > 0) " +${estimate.unknown} unknown" else ""
-        return if (estimate.bytes > free) "Not enough space — needs $size, $freeText" to true
-        else "$size · $freeText" to false
+        return if (free != null && estimate.bytes > free) "Not enough space — needs $size, $freeText" to true
+        else withFree(size) to false
     }
 }

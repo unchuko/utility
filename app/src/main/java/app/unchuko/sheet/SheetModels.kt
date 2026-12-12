@@ -27,8 +27,10 @@ data class PlaylistState(
     val count: Int = 0,
     /** Tallest height this phone decodes (videoCap), read once at load; null = uncapped. Feeds the estimate. */
     val maxHeight: Int? = null,
-    /** Free bytes, read once at load (not per toggle). */
-    val freeBytes: Long = Long.MAX_VALUE,
+    /** Free bytes, read once at load (not per toggle); null = unknown (the line then leaves free space out). */
+    val freeBytes: Long? = null,
+    /** The library check is still running: Download is held, the detail says "Checking library…". */
+    val checkingLibrary: Boolean = false,
     /** Derived: "≈ 1.2 GB · 41 GB free" ([PlaylistSizeEstimate.line]). */
     val sizeLine: String? = null,
     /** Derived: the estimate is more than [freeBytes] (warning only; it's an estimate). */

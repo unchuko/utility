@@ -31,6 +31,7 @@ class FormatSheetDuplicatesTest {
     private var activeTasks = listOf<String>()
     private val missing = mutableSetOf<Long>()
     private val existenceChecks = mutableListOf<Long>()
+    private var existenceCalls = 0
 
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
@@ -38,7 +39,11 @@ class FormatSheetDuplicatesTest {
     private val matcher = LibraryMatcher(
         library = library,
         activeTaskUrls = { activeTasks },
-        fileExists = { existenceChecks += it.id; it.id !in missing },
+        filesExist = { items ->
+            existenceCalls++
+            existenceChecks += items.map { it.id }
+            items.map { it.id }.filterNot { it in missing }.toSet()
+        },
     )
 
     private fun vm() = FormatSheetViewModel(engine, presets, queue, freeSpace = { 41 * GIB }, io = dispatcher, matcher = matcher)
@@ -241,11 +246,140 @@ class FormatSheetDuplicatesTest {
 
     @Test
     fun aFailingLookupJustMeansNoDuplicates() = runTest {
-        val broken = LibraryMatcher(library, activeTaskUrls = { error("db closed") }, fileExists = { true })
+        val broken = LibraryMatcher(library, activeTaskUrls = { error("db closed") }, filesExist = { emptySet() })
         val url = "https://www.youtube.com/playlist?list=PL1"
         engine.setInfoFor(url, ytPlaylist(url, 2))
         val vm = FormatSheetViewModel(engine, presets, queue, freeSpace = { 41 * GIB }, io = dispatcher, matcher = broken)
         vm.load(url)
         assertEquals(setOf(0, 1), vm.state.value.playlist!!.selected)
+    }
+
+    @Test
+    fun existenceIsOneBatchedCallForAllMatches() = runTest {
+        (1..300).forEach { library.insert(owned(0, ytId(it))) }
+
+        val vm = loaded(ytPlaylist("https://www.youtube.com/playlist?list=PL1", 500))
+
+        assertEquals(1, existenceCalls)
+        assertEquals(300, existenceChecks.size)
+        assertEquals(200, vm.state.value.playlist!!.count)
+    }
+
+    @Test
+    fun theListShowsBeforeTheLookupEndsAndDownloadWaitsForIt() = runTest {
+        library.insert(owned(0, ytId(2)))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = LibraryMatcher(library, activeTaskUrls = { gate.await(); emptyList() }, filesExist = { it.map { i -> i.id }.toSet() })
+        val url = "https://www.youtube.com/playlist?list=PL1"
+        engine.setInfoFor(url, ytPlaylist(url, 3))
+        val vm = FormatSheetViewModel(engine, presets, queue, freeSpace = { 41 * GIB }, io = dispatcher, matcher = slow)
+        vm.load(url)
+
+        val shown = vm.state.value
+        assertFalse(shown.loading)
+        assertEquals(setOf(0, 1, 2), shown.playlist!!.selected)
+        assertTrue(shown.playlist!!.checkingLibrary)
+        assertEquals(FormatSheetViewModel.CHECKING_LIBRARY, shown.playlist!!.sizeLine)
+        assertTrue(vm.confirmPlaylist().isEmpty()) // held until the check ends
+
+        gate.complete(Unit)
+
+        val p = vm.state.value.playlist!!
+        assertFalse(p.checkingLibrary)
+        assertEquals(setOf(0, 2), p.selected)
+        assertEquals(2, vm.confirmPlaylist().size)
+    }
+
+    @Test
+    fun aSlowLookupGivesUpAfterTheTimeoutWithEverythingSelected() = runTest {
+        library.insert(owned(0, ytId(2)))
+        val never = LibraryMatcher(library, activeTaskUrls = { kotlinx.coroutines.awaitCancellation() }, filesExist = { it.map { i -> i.id }.toSet() })
+        val url = "https://www.youtube.com/playlist?list=PL1"
+        engine.setInfoFor(url, ytPlaylist(url, 3))
+        val vm = FormatSheetViewModel(engine, presets, queue, freeSpace = { 41 * GIB }, io = dispatcher, matcher = never)
+        vm.load(url)
+        assertTrue(vm.state.value.playlist!!.checkingLibrary)
+
+        dispatcher.scheduler.advanceTimeBy(1_499)
+        dispatcher.scheduler.runCurrent()
+        assertTrue(vm.state.value.playlist!!.checkingLibrary)
+        dispatcher.scheduler.advanceTimeBy(2)
+        dispatcher.scheduler.runCurrent()
+
+        val p = vm.state.value.playlist!!
+        assertFalse(p.checkingLibrary)
+        assertEquals(setOf(0, 1, 2), p.selected)
+        assertTrue(p.duplicates.isEmpty())
+    }
+
+    @Test
+    fun aShortLinkShareMatchesTheSameVideoSharedCanonically() = runTest {
+        // First shared as vm.tiktok.com (stored site = that host), now shared again via the canonical page.
+        library.insert(
+            owned(0, "7300000000000000001").copy(site = "vm.tiktok.com", sourceUrl = "https://vm.tiktok.com/ZMabc/")
+        )
+        val canonical = "https://www.tiktok.com/@a/video/7300000000000000001"
+        engine.setInfoFor(canonical, sampleInfo(canonical).copy(id = "7300000000000000001", url = canonical))
+        val vm = vm()
+        vm.load(canonical)
+        assertEquals(AlreadyHave.Downloaded, vm.state.value.alreadyHave)
+    }
+
+    @Test
+    fun aShortLinkStillDownloadingMatchesByTheSharedUrl() = runTest {
+        activeTasks = listOf("https://vm.tiktok.com/ZMabc/")
+        val short = "https://vm.tiktok.com/ZMabc/"
+        val canonical = "https://www.tiktok.com/@a/video/7300000000000000001"
+        engine.setInfoFor(short, sampleInfo(short).copy(id = "7300000000000000001", url = canonical))
+        val vm = vm()
+        vm.load(short)
+        assertEquals(AlreadyHave.Downloading, vm.state.value.alreadyHave)
+    }
+
+    @Test
+    fun aGenericSiteNeedsBothIdAndUrl() = runTest {
+        // Generic extractor ids are file names: "video" on two different pages is not the same media.
+        library.insert(owned(0, "video").copy(site = "example.com", sourceUrl = "https://example.com/page-a"))
+        val url = "https://example.com/list"
+        val info = ytPlaylist(url, 1).copy(
+            entries = listOf(
+                PlaylistEntry("https://example.com/page-b", "B", 60, id = "video"),
+                PlaylistEntry("https://example.com/page-a", "A", 60, id = "video"),
+            ),
+        )
+        val vm = loaded(info)
+        assertEquals(mapOf(1 to AlreadyHave.Downloaded), vm.state.value.playlist!!.duplicates)
+    }
+
+    @Test
+    fun theDuplicatesLineCountsOnlyVisibleEntries() = runTest {
+        library.insert(owned(0, ytId(1)))
+        library.insert(owned(0, ytId(2)))
+        val url = "https://www.youtube.com/playlist?list=PL1"
+        val info = ytPlaylist(url, 3).let { i -> i.copy(entries = i.entries.mapIndexed { n, e -> e.copy(durationSec = if (n == 0) 60 else 900) }) }
+        val vm = loaded(info)
+        assertEquals("2 already in your library — unchecked", vm.state.value.playlist!!.duplicatesLine)
+        vm.setPlaylistFilter(PlaylistFilter.Short)
+        assertEquals("1 already in your library — unchecked", vm.state.value.playlist!!.duplicatesLine)
+    }
+
+    @Test
+    fun existenceBatchesGroupMediaStoreRowsByCollection() {
+        fun item(id: Long, uri: String) = owned(id, "m$id").copy(contentUri = uri)
+        val b = LibraryMatcher.batches(
+            listOf(
+                item(1, "content://media/external/video/media/11"),
+                item(2, "content://media/external/video/media/12"),
+                item(3, "content://media/external/audio/media/13"),
+                item(4, "content://com.android.externalstorage.documents/document/primary%3Aa.mp4"),
+                item(5, "/data/user/0/app.unchuko/files/hidden/a.mp4"),
+            ),
+        )
+        assertEquals(
+            mapOf("content://media/external/video/media" to listOf(1L to 11L, 2L to 12L), "content://media/external/audio/media" to listOf(3L to 13L)),
+            b.byCollection.mapValues { (_, rows) -> rows.map { it.first.id to it.second } },
+        )
+        assertEquals(listOf(4L), b.otherContent.map { it.id })
+        assertEquals(listOf(5L), b.files.map { it.id })
     }
 }

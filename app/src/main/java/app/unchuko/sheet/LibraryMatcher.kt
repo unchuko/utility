@@ -1,11 +1,13 @@
 package app.unchuko.sheet
 
 import android.content.Context
-import android.net.Uri
 import android.provider.BaseColumns
+import androidx.core.net.toUri
 import app.unchuko.data.dao.LibraryDao
+import app.unchuko.data.dao.SQL_IN_CHUNK
 import app.unchuko.data.dao.findByMediaIdsChunked
 import app.unchuko.data.entities.LibraryItem
+import app.unchuko.engine.isKnownMediaGroup
 import app.unchuko.engine.mediaSiteGroup
 import app.unchuko.engine.normalizedMediaUrl
 import app.unchuko.engine.siteKey
@@ -23,12 +25,14 @@ enum class AlreadyHave(val rowLabel: String) {
 data class MediaRef(val url: String, val id: String)
 
 /**
- * "Already in your library" for the share sheet. Same media = same (site group, media id), every YouTube host
- * being one group ([mediaSiteGroup]); without an id, the same [normalizedMediaUrl]. Never the title.
+ * "Already in your library" for the share sheet. Same media = same (site group, media id), short hosts and
+ * every YouTube host joining their site's group ([mediaSiteGroup]); or the same [normalizedMediaUrl]. On a site
+ * outside the known media sites ([isKnownMediaGroup], e.g. a generic page whose "id" is a file name) both must
+ * agree, and tasks (URL only) don't count. Never the title.
  *
- * Counts: library items, hidden ones included, whose file still exists ([fileExists], asked only for matched
- * rows), and tasks still Queued / Running / Paused. Returns indexes into the refs only: nothing about a matched
- * item (a hidden item's title above all) leaves this class.
+ * Counts: library items, hidden ones included, whose file still exists ([filesExist]: ONE batched call with
+ * every matched row, never the unmatched ones), and tasks still Queued / Running / Paused. Returns indexes
+ * into the refs only: nothing about a matched item (a hidden item's title above all) leaves this class.
  *
  * One chunked DB lookup ([findByMediaIdsChunked]) plus one task query per call. Blocking (DB, file checks):
  * call it off the main thread.
@@ -36,7 +40,8 @@ data class MediaRef(val url: String, val id: String)
 class LibraryMatcher(
     private val library: LibraryDao,
     private val activeTaskUrls: suspend () -> List<String>,
-    private val fileExists: (LibraryItem) -> Boolean,
+    /** Ids of the given items whose files still exist. Called once per [match], only with matched items. */
+    private val filesExist: (List<LibraryItem>) -> Set<Long>,
 ) {
     suspend fun match(refs: List<MediaRef>, fallbackSiteKey: String?): Map<Int, AlreadyHave> {
         if (refs.isEmpty()) return emptyMap()
@@ -58,9 +63,13 @@ class LibraryMatcher(
                 itemsByUrl.getOrPut(it) { mutableListOf() } += item
             }
         }
-        val exists = HashMap<Long, Boolean>()
-        fun anyExists(candidates: List<LibraryItem>?) =
-            candidates?.any { exists.getOrPut(it.id) { runCatching { fileExists(it) }.getOrDefault(false) } } == true
+        val candidates = keys.map { k ->
+            val byId = k.id?.let { itemsById[k.group to it] }.orEmpty()
+            val byUrl = k.url?.let { itemsByUrl[it] }.orEmpty()
+            if (isKnownMediaGroup(k.group)) (byId + byUrl).distinctBy { it.id } else byId.filter { it in byUrl }
+        }
+        val matched = candidates.flatten().distinctBy { it.id }
+        val existing = if (matched.isEmpty()) emptySet() else runCatching { filesExist(matched) }.getOrDefault(emptySet())
 
         val taskIds = HashSet<Pair<String, String>>()
         val taskUrls = HashSet<String>()
@@ -72,9 +81,9 @@ class LibraryMatcher(
 
         val result = HashMap<Int, AlreadyHave>()
         keys.forEachIndexed { i, k ->
-            val inLibrary = (k.id != null && anyExists(itemsById[k.group to k.id])) ||
-                (k.url != null && anyExists(itemsByUrl[k.url]))
-            val downloading = (k.id != null && (k.group to k.id) in taskIds) || (k.url != null && k.url in taskUrls)
+            val inLibrary = candidates[i].any { it.id in existing }
+            val downloading = isKnownMediaGroup(k.group) &&
+                ((k.id != null && (k.group to k.id) in taskIds) || (k.url != null && k.url in taskUrls))
             when {
                 inLibrary -> result[i] = AlreadyHave.Downloaded
                 downloading -> result[i] = AlreadyHave.Downloading
@@ -92,21 +101,64 @@ class LibraryMatcher(
         return Key(group, mediaId, normalizedMediaUrl(url))
     }
 
+    /** Items split for a batched existence check: MediaStore rows by collection, other content://, plain files. */
+    data class Batches(
+        /** `content://media/external/video/media` → (item, MediaStore row id). */
+        val byCollection: Map<String, List<Pair<LibraryItem, Long>>>,
+        /** Other content:// (imported documents): one-row query each. */
+        val otherContent: List<LibraryItem>,
+        /** Hidden items' private paths: File.exists. */
+        val files: List<LibraryItem>,
+    )
+
     companion object {
         private const val YOUTUBE = "youtube"
+        private val MEDIA_STORE_ROW = Regex("^(content://media/[^?#]+)/(\\d+)$")
+
+        fun batches(items: List<LibraryItem>): Batches {
+            val byCollection = LinkedHashMap<String, MutableList<Pair<LibraryItem, Long>>>()
+            val other = mutableListOf<LibraryItem>()
+            val files = mutableListOf<LibraryItem>()
+            for (item in items) {
+                val m = MEDIA_STORE_ROW.find(item.contentUri)
+                when {
+                    m != null -> byCollection.getOrPut(m.groupValues[1]) { mutableListOf() } += item to m.groupValues[2].toLong()
+                    item.contentUri.startsWith("content://") -> other += item
+                    else -> files += item
+                }
+            }
+            return Batches(byCollection, other, files)
+        }
 
         /**
-         * Does [item]'s file still exist? content:// (MediaStore row, imported document): a one-column query;
-         * a hidden item's private path: File.exists. Any failure counts as gone (the entry stays checked).
+         * Which items' files still exist, batched: one `_id IN (…)` query per MediaStore collection (at most
+         * [SQL_IN_CHUNK] ids each), File.exists for hidden private paths, a one-row query only for other
+         * content:// (imported documents). Any failure counts as gone (the entry stays checked).
          */
-        fun androidFileExists(context: Context): (LibraryItem) -> Boolean = { item ->
-            val uri = Uri.parse(item.contentUri)
-            if (uri.scheme == "content") {
-                context.contentResolver.query(uri, arrayOf(BaseColumns._ID), null, null, null)
-                    ?.use { it.moveToFirst() } ?: false
-            } else {
-                File(uri.path ?: item.contentUri).exists()
+        fun androidFilesExist(context: Context): (List<LibraryItem>) -> Set<Long> = { items ->
+            val resolver = context.contentResolver
+            val found = HashSet<Long>()
+            val b = batches(items)
+            b.files.forEach { if (File(it.contentUri.toUri().path ?: it.contentUri).exists()) found += it.id }
+            b.byCollection.forEach { (collection, rows) ->
+                rows.chunked(SQL_IN_CHUNK).forEach { chunk ->
+                    val byRow = chunk.groupBy({ it.second }, { it.first.id })
+                    val selection = "${BaseColumns._ID} IN (${chunk.joinToString(",") { "?" }})"
+                    val args = chunk.map { it.second.toString() }.toTypedArray()
+                    runCatching {
+                        resolver.query(collection.toUri(), arrayOf(BaseColumns._ID), selection, args, null)
+                            ?.use { c -> while (c.moveToNext()) byRow[c.getLong(0)]?.let { found += it } }
+                    }
+                }
             }
+            b.otherContent.forEach { item ->
+                val exists = runCatching {
+                    resolver.query(item.contentUri.toUri(), arrayOf(BaseColumns._ID), null, null, null)
+                        ?.use { it.moveToFirst() } ?: false
+                }.getOrDefault(false)
+                if (exists) found += item.id
+            }
+            found
         }
     }
 }

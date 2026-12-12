@@ -138,7 +138,7 @@ val appModule = module {
             matcher = app.unchuko.sheet.LibraryMatcher(
                 library = get(),
                 activeTaskUrls = get<TaskDao>()::activeUrls,
-                fileExists = app.unchuko.sheet.LibraryMatcher.androidFileExists(context),
+                filesExist = app.unchuko.sheet.LibraryMatcher.androidFilesExist(context),
             ),
         )
     }

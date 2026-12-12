@@ -25,6 +25,9 @@ import app.unchuko.engine.model.VideoFormat
 import app.unchuko.engine.siteDisplayName
 import app.unchuko.engine.siteKey
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +69,8 @@ class FormatSheetViewModel(
     private val videoCap: () -> DeviceVideoCap? = { null },
     /** "Already in your library" lookup (null = none, e.g. tests that don't care). Called on [io]. */
     private val matcher: LibraryMatcher? = null,
+    /** The library check never holds the playlist's Download longer than this; then nothing is marked. */
+    private val libraryCheckTimeoutMs: Long = 1_500,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SheetState())
     val state: StateFlow<SheetState> = _state.asStateFlow()
@@ -163,7 +168,6 @@ class FormatSheetViewModel(
         } catch (e: Exception) {
             emptySet()
         }
-        val have = alreadyHave(info, link, key)
         val base = SheetState(
             loading = false,
             info = info,
@@ -173,40 +177,54 @@ class FormatSheetViewModel(
             siteName = name,
             subtitlesLang = subs,
             unplayable = unplayable,
-            alreadyHave = if (info.isPlaylist) null else have[0],
         )
-        _state.value = if (info.isPlaylist) {
-            // Entries already downloaded (or downloading) start unchecked; the user can check them again.
-            // Read once here, off the main thread: toggles then only redo the O(n) sum.
-            val (maxHeight, free) = withContext(io) {
-                runCatching { videoCap() }.getOrNull()?.maxHeight to runCatching { freeSpace() }.getOrDefault(Long.MAX_VALUE)
+        if (info.isPlaylist) {
+            // The list shows right away, everything checked; Download waits (briefly) for the library check.
+            val all = PlaylistState(selected = info.entries.indices.toSet(), checkingLibrary = true)
+            _state.value = derivePlaylist(base.copy(playlist = all))
+            // In parallel, off the main thread: the library check (capped at [libraryCheckTimeoutMs]) and the
+            // two device reads the estimate needs, read once here so toggles only redo the O(n) sum.
+            val refs = info.entries.map { MediaRef(it.url, it.id) }
+            val (have, maxHeight, free) = coroutineScope {
+                val have = async { checkLibrary(refs, key) }
+                val cap = async(io) { runCatching { videoCap() }.getOrNull()?.maxHeight }
+                val free = async(io) { runCatching { freeSpace() }.getOrNull() }
+                Triple(have.await(), cap.await(), free.await())
             }
-            val p = PlaylistState(
-                selected = info.entries.indices.toSet() - have.keys,
-                duplicates = have,
-                maxHeight = maxHeight,
-                freeBytes = free,
-            )
-            derivePlaylist(base.copy(playlist = p))
+            // Entries already downloaded (or downloading) go unchecked; the user can check them again.
+            _state.update { s ->
+                val p = s.playlist ?: return@update s
+                derivePlaylist(
+                    s.copy(
+                        playlist = p.copy(
+                            selected = p.selected - have.keys, duplicates = have, maxHeight = maxHeight,
+                            freeBytes = free, checkingLibrary = false,
+                        ),
+                    ),
+                )
+            }
         } else {
-            recompute(base.copy(selected = rowsFor(chip.selection, info, playable(unplayable))))
+            _state.value = recompute(base.copy(selected = rowsFor(chip.selection, info, playable(unplayable))))
+            // A short link (vm.tiktok.com/…) is stored as shared, a later share may be canonical: check both.
+            val refs = listOf(MediaRef(link, info.id)) + listOfNotNull(info.url.takeIf { it.isNotBlank() && it != link }?.let { MediaRef(it, info.id) })
+            val have = checkLibrary(refs, key).values
+            val note = if (AlreadyHave.Downloaded in have) AlreadyHave.Downloaded else have.firstOrNull()
+            if (note != null) _state.update { it.copy(alreadyHave = note) }
         }
     }
 
     /**
-     * Which of this link's media (each playlist entry, or the single video at index 0) is already in the
-     * library or being downloaded. One lookup, off the main thread; any failure just means "none".
+     * Which [refs] are already in the library or being downloaded. Runs on [io] beside the sheet, never blocks
+     * it: a failure, or no answer within [libraryCheckTimeoutMs], means "none" (the blocking work is left to
+     * finish in the background and dropped).
      */
-    private suspend fun alreadyHave(info: MediaInfo, link: String, key: String): Map<Int, AlreadyHave> {
+    private suspend fun checkLibrary(refs: List<MediaRef>, key: String): Map<Int, AlreadyHave> {
         val m = matcher ?: return emptyMap()
-        val refs = if (info.isPlaylist) info.entries.map { MediaRef(it.url, it.id) }
-        else listOf(MediaRef(info.url.ifBlank { link }, info.id))
+        val lookup = viewModelScope.async(io) { runCatching { m.match(refs, key) }.getOrNull() }
         return try {
-            withContext(io) { m.match(refs, key) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emptyMap()
+            withTimeoutOrNull(libraryCheckTimeoutMs) { lookup.await() }.orEmpty()
+        } finally {
+            if (!lookup.isCompleted) lookup.cancel()
         }
     }
 
@@ -295,7 +313,7 @@ class FormatSheetViewModel(
         val s = _state.value
         val info = s.info ?: return emptyList()
         val p = s.playlist ?: return emptyList()
-        if (s.submitting) return emptyList()
+        if (s.submitting || p.checkingLibrary) return emptyList()
         val selection = playlistSelection(s.activeChip?.selection)
         val chosen = visibleEntries().filter { it.index in p.selected }.map { it.value }
         _state.update { it.copy(submitting = true) }
@@ -347,14 +365,16 @@ class FormatSheetViewModel(
     private fun derivePlaylist(s: SheetState): SheetState {
         val p = s.playlist ?: return s
         val entries = s.info?.entries.orEmpty()
-        val chosen = p.selected.filter { it in entries.indices && matches(entries[it], p.filter) }
+        fun visible(i: Int) = i in entries.indices && matches(entries[i], p.filter)
+        val chosen = p.selected.filter(::visible)
         val selection = playlistSelection(s.activeChip?.selection)
         val kbps = PlaylistSizeEstimate.kbpsFor(selection, p.maxHeight, isMusicSite(s.siteKey))
-        val (sizeLine, warning) = PlaylistSizeEstimate.line(PlaylistSizeEstimate.estimate(entries, chosen, kbps), chosen.size, p.freeBytes)
+        val (sizeLine, warning) = if (p.checkingLibrary) CHECKING_LIBRARY to false
+        else PlaylistSizeEstimate.line(PlaylistSizeEstimate.estimate(entries, chosen, kbps), chosen.size, p.freeBytes)
         return s.copy(
             playlist = p.copy(
                 count = chosen.size,
-                duplicatesLine = duplicatesLine(p.duplicates, p.selected),
+                duplicatesLine = duplicatesLine(p.duplicates.filterKeys(::visible), p.selected),
                 sizeLine = sizeLine,
                 sizeIsWarning = warning,
                 downloadLabel = playlistButton(chosen.size, playlistKind(selection, s.siteKey), s.siteName),
@@ -388,6 +408,9 @@ class FormatSheetViewModel(
 
     companion object {
         const val MP3_KBPS = 320
+
+        /** The playlist action bar's detail while the library check runs (Download is held until it ends). */
+        const val CHECKING_LIBRARY = "Checking library…"
 
         /**
          * The "Select all" rule with duplicates (entries already downloaded or downloading) among [visible]:

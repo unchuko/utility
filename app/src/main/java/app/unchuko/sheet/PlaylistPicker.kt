@@ -97,7 +97,7 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
         detail = playlist.sizeLine,
         detailIsWarning = playlist.sizeIsWarning,
         button = playlist.downloadLabel,
-        enabled = count > 0 && !state.submitting,
+        enabled = count > 0 && !state.submitting && !playlist.checkingLibrary,
         onClick = { scope.launch { if (vm.confirmPlaylist().isNotEmpty()) actions.onQueued() } },
     )
 }

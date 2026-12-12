@@ -117,4 +117,21 @@ class PlaylistSizeEstimateTest {
         assertTrue(p.sizeLine!!, p.sizeLine!!.startsWith("Not enough space — needs ≈ 83 GB"))
         assertEquals(10, p.count) // a warning, not a block
     }
+
+    @Test
+    fun unknownFreeSpaceIsLeftOutAndNeverWarns() {
+        assertEquals("≈ 1.2 GB" to false, PlaylistSizeEstimate.line(PlaylistSizeEstimate.Estimate(1229 * MIB, 0), 10, null))
+        assertEquals("≈ 52 GB" to false, PlaylistSizeEstimate.line(PlaylistSizeEstimate.Estimate(52 * GIB, 0), 10, null))
+        assertEquals("Size unknown" to false, PlaylistSizeEstimate.line(PlaylistSizeEstimate.Estimate(0, 1), 1, null))
+        assertEquals("" to false, PlaylistSizeEstimate.line(PlaylistSizeEstimate.Estimate(0, 0), 0, null))
+    }
+
+    @Test
+    fun theSheetLeavesFreeSpaceOutWhenItCantBeRead() = runTest {
+        val url = "https://www.youtube.com/playlist?list=PL"
+        engine.setInfoFor(url, playlist(url, listOf(1000)))
+        val vm = FormatSheetViewModel(engine, presets, RecordingEnqueuer(), freeSpace = { error("no StatFs") }, io = dispatcher)
+        vm.load(url)
+        assertEquals("≈ 2.3 GB", vm.state.value.playlist!!.sizeLine) // 1000 s × 20 Mbps (uncapped)
+    }
 }
