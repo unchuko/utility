@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performSemanticsAction
 import app.unchuko.design.components.ItemState
 import app.unchuko.design.components.SelectionTags
 import app.unchuko.design.components.UDownloadItem
@@ -58,5 +60,40 @@ class DownloadItemSelectionTest {
             .assertIsOff()
         selected = true
         rule.onNodeWithText("Clip").assertIsOn()
+    }
+
+    @Test
+    fun aLongPressOnlyRowHasNoTapAction() {
+        var longPresses = 0
+        rule.setContent {
+            UnchukoTheme {
+                UDownloadItem(
+                    title = "Running", status = "40%", state = ItemState.Downloading, progress = 0.4f,
+                    thumbnail = null, onAction = {}, onLongClick = { longPresses++ }, onLongClickLabel = "Select",
+                )
+            }
+        }
+        val row = rule.onNodeWithText("Running")
+        row.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        assertEquals("Select", row.fetchSemanticsNode().config[SemanticsActions.OnLongClick].label)
+        row.performTouchInput { longClick() }
+        assertEquals(1, longPresses)
+        row.performSemanticsAction(SemanticsActions.OnLongClick)
+        assertEquals(2, longPresses)
+    }
+
+    @Test
+    fun whileSelectingTheRowOffersOneToggleAction() {
+        rule.setContent {
+            UnchukoTheme {
+                UDownloadItem(
+                    title = "Clip", status = "", state = ItemState.Downloading, progress = null, thumbnail = null,
+                    onAction = {}, onClick = {}, onLongClick = null, selectionMode = true, selected = false,
+                )
+            }
+        }
+        val row = rule.onNodeWithText("Clip")
+        row.assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
+        assertEquals("Select", row.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
     }
 }
