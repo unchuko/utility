@@ -236,6 +236,26 @@ class DownloadWorkerTest {
         assertTrue(publisher.publishCalls.isEmpty())
     }
 
+    /** A playlist entry that turns out DRM-protected: final failure, no retry, nothing in the Library. */
+    @Test
+    fun drmEntryFailsForGoodWithoutRetryOrLibraryItem() = runTest {
+        val taskId = insertTask("https://example.com/embed/1", "example.com", title = "Song")
+        engine.enqueueDownloadResult(
+            Result.failure(EngineFailure(DownloadErrorKind.DrmProtected, "ERROR: [generic] 1: This video is DRM protected"))
+        )
+
+        val result = createWorker(taskId).doWork()
+
+        assertEquals(ListenableWorker.Result.failure(), result)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Failed, task.state)
+        assertEquals("DrmProtected", task.errorKind)
+        assertEquals("DRM-protected — can't be downloaded", task.statusLine)
+        assertNull(task.libraryItemId)
+        assertTrue(publisher.publishCalls.isEmpty())
+        assertFalse(ErrorCopy.canRetry(DownloadErrorKind.valueOf(assertNotNull(task.errorKind))))
+    }
+
     @Test
     fun networkErrorRetries() = runTest {
         val taskId = insertTask("https://youtube.com/watch?v=xyz", "youtube.com")

@@ -11,6 +11,8 @@ enum class DownloadErrorKind {
     NoMedia,
     /** Removed or taken down (not a region block: that's [GeoBlocked]). Retrying won't help. */
     Unavailable,
+    /** DRM-protected (Spotify, Netflix…): can never be downloaded, so no Retry. See [DrmHosts]. */
+    DrmProtected,
     Unknown
 }
 
@@ -27,6 +29,12 @@ object ErrorClassifier {
         if (lowerStderr.contains("no space left on device") ||
             lowerStderr.contains("enospc")) {
             return DownloadErrorKind.NoSpace
+        }
+
+        // 1b. DRM: yt-dlp's KnownDRMIE ("[DRM] The requested site is known to use DRM protection") and
+        // InfoExtractor.report_drm ("This video is DRM protected"). Final: nothing else (sign-in, update) helps.
+        if (DRM.any { lowerStderr.contains(it) }) {
+            return DownloadErrorKind.DrmProtected
         }
 
         // 2. Private video: signing in helps if the video was shared with the account.
@@ -52,6 +60,12 @@ object ErrorClassifier {
             lowerStderr.contains("this content isn't available") ||
             lowerStderr.contains("rate-limit reached or login required")) {
             return DownloadErrorKind.NeedsLogin
+        }
+
+        // 5b. An HTTP 4xx means the host answered: the page is gone (404 Tidal, 410 Gaana), not a network
+        // problem. 403 stays ExtractorOutdated; 401/407 (auth), 408 (timeout) and 429 (rate limit) fall through.
+        HTTP_4XX.find(lowerStderr)?.groupValues?.get(1)?.toInt()?.let { code ->
+            if (code !in TRANSIENT_OR_AUTH_4XX && code != 403) return DownloadErrorKind.Unavailable
         }
 
         // 4. Unsupported
@@ -83,6 +97,16 @@ object ErrorClassifier {
         // 8. Unknown
         return DownloadErrorKind.Unknown
     }
+
+    private val DRM = listOf(
+        "[drm]",
+        "known to use drm protection",
+        "drm protected",
+        "drm-protected",
+    )
+
+    private val HTTP_4XX = Regex("""http error (4\d\d)""")
+    private val TRANSIENT_OR_AUTH_4XX = setOf(401, 407, 408, 429)
 
     private val UNAVAILABLE = listOf(
         "video unavailable",

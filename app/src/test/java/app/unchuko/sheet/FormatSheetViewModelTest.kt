@@ -502,4 +502,38 @@ class FormatSheetViewModelTest {
         assertNotNull(gvm.state.value.info)
         assertFalse(ffmpegGate.isCompleted)
     }
+
+    @Test
+    fun drmHostIsRejectedWithoutRunningTheEngine() = runTest {
+        val vm = vm()
+        vm.load("Listen on Spotify: https://open.spotify.com/track/3ozViqdm0ifg6K11IFujNS?si=abc")
+        val s = vm.state.value
+        assertFalse(s.loading)
+        assertEquals(DownloadErrorKind.DrmProtected, s.error)
+        assertEquals("Spotify", s.siteName)
+        assertTrue(engine.fetchInfoCalls.isEmpty())
+        assertEquals("Spotify is DRM-protected", ErrorCopy.sheetTitle(s.error!!, s.siteName, s.siteKey))
+        assertEquals("Close", ErrorCopy.sheetPrimary(s.error!!, s.siteName))
+    }
+
+    @Test
+    fun netflixTitlePageStopsBeforeTheTrailerPlaylist() = runTest {
+        val vm = vm()
+        vm.load("https://www.netflix.com/title/80057281")
+        assertEquals(DownloadErrorKind.DrmProtected, vm.state.value.error)
+        assertEquals("Netflix", vm.state.value.siteName)
+        assertTrue(engine.fetchInfoCalls.isEmpty())
+    }
+
+    @Test
+    fun drmFromYtDlpOnOtherSitesShowsDrmSheet() = runTest {
+        val failing = object : MediaEngine by engine {
+            override suspend fun fetchInfo(url: String, cookiesPath: String?): MediaInfo =
+                throw EngineFailure(DownloadErrorKind.DrmProtected, "ERROR: [youtube] abc: This video is DRM protected")
+        }
+        val vm = vm(eng = failing)
+        vm.load("https://www.youtube.com/watch?v=abc")
+        assertEquals(DownloadErrorKind.DrmProtected, vm.state.value.error)
+        assertEquals("This is DRM-protected", ErrorCopy.sheetTitle(DownloadErrorKind.DrmProtected, "YouTube", "youtube.com"))
+    }
 }

@@ -39,9 +39,10 @@ class ErrorCopyUnavailableTest {
     }
 
     @Test
-    fun onlyUnavailableCannotRetry() {
-        assertFalse(ErrorCopy.canRetry(DownloadErrorKind.Unavailable))
-        (DownloadErrorKind.entries - DownloadErrorKind.Unavailable).forEach { assertTrue(it.name, ErrorCopy.canRetry(it)) }
+    fun onlyUnavailableAndDrmCannotRetry() {
+        val final = setOf(DownloadErrorKind.Unavailable, DownloadErrorKind.DrmProtected)
+        final.forEach { assertFalse(it.name, ErrorCopy.canRetry(it)) }
+        (DownloadErrorKind.entries - final).forEach { assertTrue(it.name, ErrorCopy.canRetry(it)) }
         assertTrue(ErrorCopy.canRetry(null))
     }
 

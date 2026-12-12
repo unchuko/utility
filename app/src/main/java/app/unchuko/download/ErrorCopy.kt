@@ -1,6 +1,7 @@
 package app.unchuko.download
 
 import app.unchuko.engine.DownloadErrorKind
+import app.unchuko.engine.DrmHosts
 
 /** User-facing copy per error kind (Task 8 brief table). `site` is the site display name. */
 object ErrorCopy {
@@ -17,14 +18,21 @@ object ErrorCopy {
         DownloadErrorKind.NoSpace -> "Not enough storage"
         DownloadErrorKind.NoMedia -> NO_MEDIA_TITLE
         DownloadErrorKind.Unavailable -> unavailableTitle(site)
+        DownloadErrorKind.DrmProtected -> DRM_STATUS
         DownloadErrorKind.Unknown -> "Something went wrong — tap for details"
     }
+
+    const val DRM_STATUS = "DRM-protected — can't be downloaded"
 
     fun unavailableTitle(site: String) = "Not available on $site"
     const val UNAVAILABLE_BODY = "This item was removed or blocked. Retrying won't help."
 
-    /** Can Retry succeed for this kind? An unavailable (removed) item never comes back, so no Retry. */
-    fun canRetry(kind: DownloadErrorKind?): Boolean = kind != DownloadErrorKind.Unavailable
+    /**
+     * Can Retry succeed for this kind? An unavailable (removed) item never comes back, and DRM-protected media
+     * can never be downloaded, so no Retry for either.
+     */
+    fun canRetry(kind: DownloadErrorKind?): Boolean =
+        kind != DownloadErrorKind.Unavailable && kind != DownloadErrorKind.DrmProtected
 
     const val NETWORK_FINAL = "Connection lost — tap for details"
     const val NO_MEDIA_TITLE = "No video or audio here"
@@ -37,8 +45,11 @@ object ErrorCopy {
      * Format-sheet error title (Ruling R17). Sheet-specific: queue-row copy like "will retry" would promise
      * something the sheet doesn't do.
      */
-    fun sheetTitle(kind: DownloadErrorKind, site: String): String = when (kind) {
+    fun sheetTitle(kind: DownloadErrorKind, site: String, siteKey: String? = null): String = when (kind) {
         DownloadErrorKind.NeedsLogin -> "$site needs you to sign in"
+        // Only name the site when the whole service is DRM (Spotify); a DRM title on YouTube is just that title.
+        DownloadErrorKind.DrmProtected ->
+            DrmHosts.forHost(siteKey.orEmpty())?.let { "${it.name} is DRM-protected" } ?: "This is DRM-protected"
         DownloadErrorKind.Network -> "Couldn't reach $site"
         DownloadErrorKind.Unknown -> "Something went wrong"
         DownloadErrorKind.Unavailable -> unavailableTitle(site)
@@ -56,6 +67,11 @@ object ErrorCopy {
         DownloadErrorKind.NoMedia -> "Only videos and music can be downloaded. " +
             if (siteKey == "instagram.com") "Choose a video, reel or audio post." else "Choose a link to a video or song."
         DownloadErrorKind.Unavailable -> UNAVAILABLE_BODY
+        DownloadErrorKind.DrmProtected -> when (DrmHosts.forHost(siteKey.orEmpty())?.music) {
+            true -> "Its songs can't be downloaded."
+            false -> "Its videos can't be downloaded."
+            null -> "DRM-protected media can't be downloaded."
+        }
         else -> null
     }
 
@@ -72,7 +88,7 @@ object ErrorCopy {
         DownloadErrorKind.NeedsLogin -> "Sign in to $site"
         DownloadErrorKind.ExtractorOutdated -> "Update & retry"
         DownloadErrorKind.Network, DownloadErrorKind.Unknown -> "Try again"
-        DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable -> "Close"
+        DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.DrmProtected -> "Close"
         else -> null
     }
 

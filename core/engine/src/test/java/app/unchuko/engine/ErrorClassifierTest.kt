@@ -122,4 +122,43 @@ class ErrorClassifierTest {
         val stderr = "ERROR: [youtube] 8d3Fz2kQmLs: Video unavailable. This content isn't available, try again later."
         assertEquals(DownloadErrorKind.NeedsLogin, ErrorClassifier.classify(stderr))
     }
+
+    @Test
+    fun knownDrmSitesAreDrmProtected() {
+        // Real bundled yt-dlp 2025.11.12 output for open.spotify.com/track/… (KnownDRMIE).
+        val spotify = "ERROR: [DRM] The requested site is known to use DRM protection. It will NOT be supported.\n" +
+            "       Please DO NOT open an issue, unless you have evidence that the video is not DRM protected"
+        assertEquals(DownloadErrorKind.DrmProtected, ErrorClassifier.classify(spotify, fetch = true))
+        assertEquals(DownloadErrorKind.DrmProtected, ErrorClassifier.classify(spotify))
+    }
+
+    @Test
+    fun inExtractorDrmIsDrmProtected() {
+        // InfoExtractor.report_drm via raise_no_formats: must not read as NoMedia on a fetch.
+        val stderr = "ERROR: [youtube] abc123: This video is DRM protected"
+        assertEquals(DownloadErrorKind.DrmProtected, ErrorClassifier.classify(stderr, fetch = true))
+        assertEquals(DownloadErrorKind.DrmProtected, ErrorClassifier.classify(stderr))
+    }
+
+    @Test
+    fun http4xxIsUnavailableNotNetwork() {
+        val tidal = "ERROR: [generic] Unable to download webpage: HTTP Error 404: Not Found (caused by <HTTPError 404: Not Found>)"
+        assertEquals(DownloadErrorKind.Unavailable, ErrorClassifier.classify(tidal, fetch = true))
+        val gaana = "ERROR: [generic] Unable to download webpage: HTTP Error 410: Gone (caused by <HTTPError 410: Gone>)"
+        assertEquals(DownloadErrorKind.Unavailable, ErrorClassifier.classify(gaana, fetch = true))
+    }
+
+    @Test
+    fun transientHttpErrorsStayNetwork() {
+        assertEquals(DownloadErrorKind.Network,
+            ErrorClassifier.classify("ERROR: [generic] Unable to download webpage: HTTP Error 429: Too Many Requests"))
+        assertEquals(DownloadErrorKind.Network,
+            ErrorClassifier.classify("ERROR: [generic] Unable to download webpage: HTTP Error 503: Service Unavailable"))
+        assertEquals(DownloadErrorKind.Network,
+            ErrorClassifier.classify("ERROR: [generic] Unable to download webpage: HTTP Error 408: Request Timeout"))
+        assertEquals(DownloadErrorKind.Network,
+            ErrorClassifier.classify("ERROR: Unable to download webpage: <urlopen error timed out>"))
+        assertEquals(DownloadErrorKind.ExtractorOutdated,
+            ErrorClassifier.classify("ERROR: unable to download video data: HTTP Error 403: Forbidden"))
+    }
 }

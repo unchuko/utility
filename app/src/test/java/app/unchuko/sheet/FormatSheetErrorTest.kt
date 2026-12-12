@@ -71,4 +71,21 @@ class FormatSheetErrorTest {
         show(SheetState(loading = false, error = DownloadErrorKind.Unsupported))
         compose.onNodeWithText("Technical details").assertDoesNotExist()
     }
+
+    @Test
+    fun drmSheetHasCloseOnly() {
+        var closed = 0
+        compose.setContent {
+            UnchukoTheme {
+                val state = SheetState(loading = false, error = DownloadErrorKind.DrmProtected, siteKey = "open.spotify.com", siteName = "Spotify")
+                ErrorContent(state.error!!, state, vm, SheetActions(onClose = { closed++ }, onQueued = {}, onSignIn = {}, onImportCookies = {}))
+            }
+        }
+        compose.onNodeWithText("Spotify is DRM-protected").assertIsDisplayed()
+        compose.onNodeWithText("Its songs can't be downloaded.").assertIsDisplayed()
+        compose.onNodeWithText("Try again").assertDoesNotExist()
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+        compose.onNodeWithText("Close").assertIsDisplayed().performClick()
+        assertEquals(1, closed)
+    }
 }

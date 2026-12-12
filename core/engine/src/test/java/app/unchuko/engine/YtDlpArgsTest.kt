@@ -587,4 +587,12 @@ class YtDlpArgsTest {
         assertTrue(spec, spec.contains("bv*[height=1080][vcodec^=avc1]+ba"))
         assertFalse(spec, spec.contains("[ext=mp4]+ba"))
     }
+
+    @Test
+    fun shouldNotRetryFullOnDrm() {
+        val result = Result.failure<app.unchuko.engine.model.MediaInfo>(
+            EngineFailure(DownloadErrorKind.DrmProtected, "[DRM] known to use DRM protection")
+        )
+        assertFalse(YtDlpArgs.shouldRetryFull(result))
+    }
 }
