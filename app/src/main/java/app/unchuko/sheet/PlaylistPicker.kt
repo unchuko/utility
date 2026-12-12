@@ -37,7 +37,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /**
- * Playlist / channel links: pick entries, then "Download N videos". Nothing is queued before that tap.
+ * Playlist / channel links: pick entries, then "Download N songs from YouTube Music" (videos / items). Nothing is queued before that tap.
  * Empty listings (e.g. YouTube Music artist pages) never get here: the sheet shows an error instead.
  */
 @Composable
@@ -96,7 +96,7 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
         title = if (count == 1) "1 item selected" else "$count items selected",
         detail = playlist.sizeLine,
         detailIsWarning = playlist.sizeIsWarning,
-        button = if (count == 1) "Download 1 video" else "Download $count videos",
+        button = playlist.downloadLabel,
         enabled = count > 0 && !state.submitting,
         onClick = { scope.launch { if (vm.confirmPlaylist().isNotEmpty()) actions.onQueued() } },
     )

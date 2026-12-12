@@ -15,6 +15,7 @@ import app.unchuko.library.selection.LibrarySelection
 import app.unchuko.library.selection.SelectionPlayTarget
 import app.unchuko.library.selection.bulkDeleteMessage
 import app.unchuko.library.selection.bulkHideMessage
+import app.unchuko.library.selection.countNoun
 import app.unchuko.library.selection.queuedMessage
 import app.unchuko.library.selection.selectionPlayTarget
 import app.unchuko.player.QueueAddResult
@@ -282,12 +283,7 @@ class LibraryViewModel(
     private fun kindOf(segment: Int) = if (segment == 1) MediaKind.Audio else MediaKind.Video
 
     private fun countLine(items: List<LibraryItem>, kind: MediaKind): String {
-        val n = items.size
-        val noun = when (kind) {
-            MediaKind.Video -> if (n == 1) "video" else "videos"
-            MediaKind.Audio -> if (n == 1) "song" else "songs"
-        }
         val size = displaySize(items.sumOf { it.sizeBytes })
-        return "$n $noun · $size · sorted by Recently added"
+        return "${countNoun(items.size, kind)} · $size · sorted by Recently added"
     }
 }

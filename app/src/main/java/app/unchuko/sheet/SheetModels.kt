@@ -33,6 +33,8 @@ data class PlaylistState(
     val sizeLine: String? = null,
     /** Derived: the estimate is more than [freeBytes] (warning only; it's an estimate). */
     val sizeIsWarning: Boolean = false,
+    /** Derived: "Download 20 songs from YouTube Music" ([FormatSheetViewModel.playlistButton]). */
+    val downloadLabel: String = "",
 )
 
 data class SheetState(

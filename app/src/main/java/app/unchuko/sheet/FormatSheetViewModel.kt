@@ -3,7 +3,10 @@ package app.unchuko.sheet
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.unchuko.data.vault.CookieVault
+import app.unchuko.data.entities.MediaKind
 import app.unchuko.download.Enqueuer
+import app.unchuko.download.LibraryMapping
+import app.unchuko.library.selection.countNoun
 import app.unchuko.download.ErrorCopy
 import app.unchuko.engine.DeviceVideoCap
 import app.unchuko.engine.DownloadErrorKind
@@ -284,7 +287,7 @@ class FormatSheetViewModel(
         }
     }
 
-    /** Number of selected entries that pass the current filter ("Download N videos"). */
+    /** Number of selected entries that pass the current filter ("Download N songs from …"). */
     fun playlistCount(): Int = _state.value.playlist?.count ?: 0
 
     /** Queues one task per selected (and visible) entry with the current preset; nothing is queued before this. */
@@ -354,6 +357,7 @@ class FormatSheetViewModel(
                 duplicatesLine = duplicatesLine(p.duplicates, p.selected),
                 sizeLine = sizeLine,
                 sizeIsWarning = warning,
+                downloadLabel = playlistButton(chosen.size, playlistKind(selection, s.siteKey), s.siteName),
             ),
         )
     }
@@ -417,6 +421,20 @@ class FormatSheetViewModel(
             val unchecked = duplicates.keys.none { it in selected }
             return if (unchecked) "$parts — unchecked" else parts
         }
+
+        /**
+         * What a playlist's entries are, for copy: songs when the preset is audio or the site is a music site
+         * ([isMusicSite]: Best there is still the audio), videos on other known sites, null (items) when unknown.
+         */
+        fun playlistKind(selection: Selection, siteKey: String?): MediaKind? = when {
+            isMusicSite(siteKey) -> MediaKind.Audio
+            siteKey.isNullOrBlank() -> null
+            else -> LibraryMapping.kindOf(selection)
+        }
+
+        /** "Download 20 songs from YouTube Music", "Download 1 video from YouTube", "Download 3 items". */
+        fun playlistButton(count: Int, kind: MediaKind?, siteName: String): String =
+            "Download ${countNoun(count, kind)}" + if (siteName.isBlank()) "" else " from $siteName"
 
         /** Header note for a single link that's already covered; downloading it again is still allowed. */
         fun alreadyHaveNote(have: AlreadyHave?): String? = when (have) {
