@@ -146,13 +146,48 @@ fun youtubeVideoId(url: String): String? {
 }
 
 /**
+ * Short-link and alternate hosts → their site's group, in one table. A share is stored under the host it was
+ * shared with (vm.tiktok.com), a later share of the same video may be canonical (tiktok.com). Only hosts whose
+ * links keep the media id or redirect to the same page; t.co (any URL) is left out.
+ */
+private val HOST_GROUPS = mapOf(
+    "youtu.be" to "youtube",
+    "youtube.com" to "youtube",
+    "youtube-nocookie.com" to "youtube",
+    "vm.tiktok.com" to "tiktok.com",
+    "vt.tiktok.com" to "tiktok.com",
+    "instagr.am" to "instagram.com",
+    "redd.it" to "reddit.com",
+    "old.reddit.com" to "reddit.com",
+    "new.reddit.com" to "reddit.com",
+    "fb.watch" to "facebook.com",
+    "fb.com" to "facebook.com",
+    "web.facebook.com" to "facebook.com",
+    "twitter.com" to "x.com",
+    "mobile.twitter.com" to "x.com",
+    "on.soundcloud.com" to "soundcloud.com",
+)
+
+/**
  * The site part of a "same media" key: every YouTube host (youtube.com, music.youtube.com, youtu.be) is
- * "youtube", because a video and its YouTube Music track share one id. Other site keys stay as they are.
+ * "youtube", because a video and its YouTube Music track share one id; short hosts join their site
+ * ([HOST_GROUPS]). Other site keys stay as they are.
  */
 fun mediaSiteGroup(siteKey: String): String {
-    val key = siteKey.lowercase()
-    return if (key == "youtube.com" || key.endsWith(".youtube.com") || key == "youtu.be") "youtube" else key
+    val key = siteKey.lowercase().removePrefix("www.").removePrefix("m.")
+    HOST_GROUPS[key]?.let { return it }
+    return if (key.endsWith(".youtube.com")) "youtube" else key
 }
+
+/** Site groups whose ids and page URLs name one media each. Elsewhere (generic pages) a match needs both. */
+private val KNOWN_MEDIA_GROUPS = setOf(
+    "youtube", "tiktok.com", "instagram.com", "facebook.com", "x.com", "reddit.com", "vimeo.com",
+    "dailymotion.com", "twitch.tv", "soundcloud.com", "bandcamp.com", "jiosaavn.com", "audiomack.com",
+)
+
+/** Is [group] (a [mediaSiteGroup]) a known media site? `artist.bandcamp.com` counts as bandcamp.com. */
+fun isKnownMediaGroup(group: String): Boolean =
+    group in KNOWN_MEDIA_GROUPS || KNOWN_MEDIA_GROUPS.any { group.endsWith(".$it") }
 
 /** Share/tracking query params that never change which media a link opens (plus any `utm_*`). */
 private val TRACKING_PARAMS = setOf("si", "feature", "pp", "fbclid", "gclid", "igsh", "igshid")

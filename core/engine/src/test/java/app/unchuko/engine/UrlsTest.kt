@@ -135,4 +135,29 @@ class UrlsTest {
         listOf("youtube.com", "vimeo.com", "notbandcamp.com", "", null).forEach { assertFalse("$it", isMusicSite(it)) }
         assertTrue(isMusicSite(siteKey("https://www.soundcloud.com/a/sets/b")))
     }
+
+    @Test
+    fun shortHostsJoinTheirSiteGroup() {
+        mapOf(
+            "https://vm.tiktok.com/ZMabc/" to "tiktok.com",
+            "https://vt.tiktok.com/ZSabc/" to "tiktok.com",
+            "https://www.tiktok.com/@a/video/1" to "tiktok.com",
+            "https://instagr.am/p/x" to "instagram.com",
+            "https://www.instagram.com/p/x" to "instagram.com",
+            "https://redd.it/abc" to "reddit.com",
+            "https://old.reddit.com/r/a/comments/abc" to "reddit.com",
+            "https://fb.watch/abc" to "facebook.com",
+            "https://twitter.com/a/status/1" to "x.com",
+            "https://on.soundcloud.com/abc" to "soundcloud.com",
+            "https://youtu.be/abc" to "youtube",
+        ).forEach { (url, group) -> assertEquals(url, group, mediaSiteGroup(siteKey(url))) }
+        assertEquals("tiktok.com", mediaSiteGroup("vm.tiktok.com"))
+        assertEquals("t.co", mediaSiteGroup("t.co")) // any URL: not aliased
+    }
+
+    @Test
+    fun knownMediaGroups() {
+        listOf("youtube", "tiktok.com", "soundcloud.com", "artist.bandcamp.com", "vimeo.com").forEach { assertTrue(it, isKnownMediaGroup(it)) }
+        listOf("example.com", "myblog.net", "notvimeo.com").forEach { assertFalse(it, isKnownMediaGroup(it)) }
+    }
 }
