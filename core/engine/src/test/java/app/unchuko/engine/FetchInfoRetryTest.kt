@@ -207,4 +207,20 @@ class FetchInfoRetryTest {
         }.exceptionOrNull()
         assertEquals(DownloadErrorKind.NoMedia, (e as EngineFailure).kind)
     }
+
+    @Test
+    fun drmFailureIsNotFetchedTwice() = runTest {
+        var calls = 0
+        val e = try {
+            fetchInfoWithRetry("https://open.spotify.com/track/x", null, "/cache") {
+                calls++
+                throw RuntimeException("ERROR: [DRM] The requested site is known to use DRM protection.")
+            }
+            null
+        } catch (e: EngineFailure) {
+            e
+        }
+        assertEquals(1, calls)
+        assertEquals(DownloadErrorKind.DrmProtected, e?.kind)
+    }
 }

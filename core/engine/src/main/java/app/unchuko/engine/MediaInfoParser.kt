@@ -156,29 +156,26 @@ object MediaInfoParser {
         val videoFormats = mutableListOf<ParsedVideoFormat>()
 
         for (format in formats) {
-            val vcodec = format["vcodec"].str() ?: "none"
-            val acodec = format["acodec"].str() ?: "none"
+            // yt-dlp semantics: an explicit "none" codec means the stream is absent; a missing/null codec
+            // means unknown (JioSaavn sends vcodec "none" and no acodec at all on its audio formats).
+            val vcodecRaw = format["vcodec"].str()
+            val acodecRaw = format["acodec"].str()
+            val vcodec = vcodecRaw ?: "none"
+            val acodec = acodecRaw ?: "none"
             val ext = format["ext"].str() ?: ""
 
             // Skip storyboards
             if (ext == "mhtml") continue
 
-            // Skip video-only without audio codec (acodec == none AND vcodec != none)
-            // No wait, we NEED video-only formats. Let me re-read...
-            // "Drop formats where vcodec != none and acodec == none" - NO this is wrong
-            // We need video-only formats. The brief says "Video rows include combined formats but prefer video-only for merges"
-            // Let me re-read: "Drop formats where `vcodec != none` and `acodec == none`, and storyboards"
-            // Actually I think this means: drop formats where BOTH are none (not useful), and drop storyboards
-            // Wait no, let me check the logic again...
-
-            // Actually, looking at the fixtures and brief more carefully:
-            // - We want video-only formats (vcodec != none, acodec == none) for video rows
-            // - We want audio-only formats (vcodec == none, acodec != none) for audio rows
-            // - We want combined formats (both != none) for video rows too
-            // - We DON'T want formats with no video and no audio
-
-            val isVideoCapable = vcodec != "none"
-            val isAudioOnly = vcodec == "none" && acodec != "none"
+            // Video rows: video-only (merged with audio later) and combined formats, vcodec known and not
+            // "none". Audio rows: no video stream and audio not explicitly absent. No video stream means
+            // vcodec / video_ext "none", or vcodec missing with a known acodec (as before), or both codecs
+            // missing on an audio-only extension. Formats with neither (both "none", storyboards) are dropped.
+            val noVideo = vcodecRaw == "none" || format["video_ext"].str() == "none" ||
+                (vcodecRaw == null && acodecRaw != null && acodecRaw != "none") ||
+                (vcodecRaw == null && acodecRaw == null && ext.lowercase() in AUDIO_ONLY_EXT)
+            val isVideoCapable = vcodecRaw != null && !noVideo
+            val isAudioOnly = noVideo && acodecRaw != "none"
 
             if (isAudioOnly) {
                 // Audio format
@@ -187,7 +184,7 @@ object MediaInfoParser {
                     AudioFormat(
                         formatId = format["format_id"].str() ?: "",
                         abrKbps = format["abr"].num()?.roundToLong()?.toInt(),
-                        codec = mapAudioCodec(acodec),
+                        codec = acodecRaw?.let(::mapAudioCodec) ?: ext.uppercase(),
                         ext = ext,
                         sizeBytes = sizeBytes,
                         sizeIsEstimate = sizeIsEstimate
@@ -314,6 +311,9 @@ object MediaInfoParser {
             else -> vcodec
         }
     }
+
+    /** Extensions that only ever hold audio (a format with no codec info on one of these is audio). */
+    private val AUDIO_ONLY_EXT = setOf("m4a", "m4b", "mp3", "opus", "oga", "flac", "wav", "aac", "mka", "weba", "aiff")
 
     private fun mapAudioCodec(acodec: String): String {
         return when {

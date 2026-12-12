@@ -45,6 +45,11 @@ class DownloadDeps(
     val onDeferred: suspend (UnmetRules) -> Unit = {},
     /** [RulesWakeupWorker] once the rules are met again ([DownloadQueue.reconcileQueued]). */
     val reconcileQueued: suspend () -> Unit = {},
+    /**
+     * Does a finished webm/mp4/mkv/ogg have a video track? Decides Movies vs Music for a Best/Video download
+     * ([LibraryMapping.kindOf]); null = can't tell (keep the selection's kind). Blocking: called on IO.
+     */
+    val hasVideoTrack: (File) -> Boolean? = { null },
 )
 
 const val MAX_CONCURRENT_DOWNLOADS = 2

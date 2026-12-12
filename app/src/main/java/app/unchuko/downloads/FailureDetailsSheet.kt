@@ -48,8 +48,8 @@ fun FailureDetailsSheet(row: DownloadRow, onRetry: () -> Unit, onRemove: () -> U
                 Icon(UIcons.Info, contentDescription = null, tint = colors.accent, modifier = Modifier.size(28.dp))
             }
             Spacer(Modifier.height(Spacing.lg))
-            Text(ErrorCopy.sheetTitle(kind, site), style = UnchukoTheme.type.title3, color = colors.label, textAlign = TextAlign.Center)
-            ErrorCopy.sheetBody(kind, row.loginSite.takeUnless { row.isHidden })?.let {
+            Text(ErrorCopy.sheetTitle(kind, site, row.loginSite.takeUnless { row.isHidden }), style = UnchukoTheme.type.title3, color = colors.label, textAlign = TextAlign.Center)
+            ErrorCopy.sheetBody(kind, row.loginSite.takeUnless { row.isHidden }, site)?.let {
                 Spacer(Modifier.height(Spacing.sm))
                 Text(it, style = UnchukoTheme.type.subhead, color = colors.label2, textAlign = TextAlign.Center)
             }

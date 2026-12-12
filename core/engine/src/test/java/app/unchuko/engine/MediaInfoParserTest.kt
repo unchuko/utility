@@ -225,6 +225,68 @@ class MediaInfoParserTest {
         assertEquals(emptyList<String>(), info.subtitleLangs)
     }
 
+    /** Real JioSaavn song shape: vcodec "none", no acodec key. A missing acodec is unknown, not absent. */
+    @Test
+    fun audioFormatsWithoutAcodecAreKept() {
+        val info = MediaInfoParser.parse(loadFixture("jiosaavn_song.json"))
+
+        assertEquals(listOf("320", "128"), info.audioFormats.map { it.formatId })
+        assertTrue(info.videoFormats.isEmpty())
+        assertEquals("M4A", info.audioFormats.first().codec)
+        assertTrue(info.audioFormats.none { it.codec == "none" })
+        assertEquals("m4a", info.audioFormats.first().ext)
+    }
+
+    @Test
+    fun formatWithVideoExtNoneAndNoCodecsIsAudio() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a","duration":10,
+            "formats":[{"format_id":"x","ext":"mp3","video_ext":"none","abr":96}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertEquals(listOf("x"), info.audioFormats.map { it.formatId })
+        assertEquals("MP3", info.audioFormats.single().codec)
+    }
+
+    /** Missing vcodec with a known acodec is audio-only, as before this branch (vcodec missing meant "none"). */
+    @Test
+    fun missingVcodecWithKnownAcodecIsAudio() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a","duration":10,
+            "formats":[{"format_id":"m","ext":"mp3","acodec":"mp3","video_ext":"mp3","abr":128},
+                       {"format_id":"o","ext":"webm","vcodec":null,"acodec":"opus","abr":160}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertEquals(listOf("o", "m"), info.audioFormats.map { it.formatId })
+        assertEquals(listOf("Opus", "mp3"), info.audioFormats.map { it.codec })
+        assertTrue(info.videoFormats.isEmpty())
+    }
+
+    /** Both codecs missing: unknown. An audio-only extension is kept as audio; anything else needs a height. */
+    @Test
+    fun bothCodecsMissingIsUnknown() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a","duration":10,
+            "formats":[{"format_id":"a","ext":"m4a","abr":128},
+                       {"format_id":"v","ext":"mp4"}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertEquals(listOf("a"), info.audioFormats.map { it.formatId })
+        assertTrue(info.videoFormats.isEmpty())
+    }
+
+    @Test
+    fun instagramFixturesUnchanged() {
+        val nulls = MediaInfoParser.parse(loadFixture("ig_reel_nulls.json"))
+        assertEquals(listOf("dash-1707195894354463a"), nulls.audioFormats.map { it.formatId })
+        assertEquals(listOf(1350, 900, 450), nulls.videoFormats.map { it.height })
+        val reel = MediaInfoParser.parse(loadFixture("ig_reel.json"))
+        assertTrue(reel.videoFormats.isNotEmpty())
+    }
+
+    @Test
+    fun explicitNoneCodecsAreStillDropped() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a",
+            "formats":[{"format_id":"sb","ext":"mp4","vcodec":"none","acodec":"none"}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertTrue(info.audioFormats.isEmpty())
+        assertTrue(info.videoFormats.isEmpty())
+    }
+
     @Test
     fun playlistEntryWithFractionalOrNullDuration() {
         val json = """{"_type":"playlist","id":"p","title":"P","webpage_url":"https://www.youtube.com/playlist?list=p",

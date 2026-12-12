@@ -85,7 +85,9 @@ fun siteDisplayName(key: String): String {
         "tiktok.com" -> "TikTok"
         "reddit.com" -> "Reddit"
         "vimeo.com" -> "Vimeo"
-        else -> {
+        "jiosaavn.com" -> "JioSaavn"
+        "soundcloud.com" -> "SoundCloud"
+        else -> DrmHosts.forHost(key)?.name ?: run {
             // Capitalize first letter
             if (key.isNotEmpty()) {
                 key[0].uppercase() + key.substring(1)
@@ -93,6 +95,93 @@ fun siteDisplayName(key: String): String {
                 key
             }
         }
+    }
+}
+
+/** A DRM-protected service: [name] for copy ("Spotify"), [music] = songs (else videos). */
+data class DrmSite(val name: String, val music: Boolean)
+
+/**
+ * The one list of services whose media is DRM-protected, checked before yt-dlp runs (no fetch, instant error).
+ * Per-host yt-dlp results (2025.11 and 2026.12): Spotify, Deezer, Amazon Music, Prime Video, Disney+, Hulu, Max,
+ * Peacock, Paramount+, Apple TV are yt-dlp's own KnownDRM list; Apple Music and JioCinema are "Unsupported URL";
+ * Tidal is a 404; Netflix title pages "succeed" with the page's background trailers. Hotstar, Zee5 and SonyLIV
+ * are left out on purpose: their free titles download (with sign-in), so yt-dlp's own message decides there.
+ *
+ * Matching is by host label suffix (`open.spotify.com` matches `spotify.com`; `notspotify.com` does not):
+ * one hash lookup per label, so constant time for any real host.
+ */
+object DrmHosts {
+    private const val AMAZON = "amazon"
+
+    private val HOSTS: Map<String, DrmSite> = buildMap {
+        fun music(name: String, vararg hosts: String) = hosts.forEach { put(it, DrmSite(name, music = true)) }
+        fun video(name: String, vararg hosts: String) = hosts.forEach { put(it, DrmSite(name, music = false)) }
+        music("Spotify", "spotify.com", "spotify.link", "spoti.fi")
+        music("Deezer", "deezer.com", "deezer.page.link")
+        // Not itunes.apple.com: its legacy podcast links download fine.
+        music("Apple Music", "music.apple.com")
+        music("Tidal", "tidal.com")
+        video("Apple TV", "tv.apple.com")
+        video("Netflix", "netflix.com")
+        video("Prime Video", "primevideo.com")
+        video("Disney+", "disneyplus.com")
+        video("Hulu", "hulu.com")
+        video("Max", "max.com", "hbomax.com")
+        video("Peacock", "peacocktv.com")
+        video("Paramount+", "paramountplus.com")
+        video("JioCinema", "jiocinema.com")
+    }
+
+    private val AMAZON_MUSIC = DrmSite("Amazon Music", music = true)
+    private val PRIME_VIDEO = DrmSite("Prime Video", music = false)
+
+    /** The DRM service with this display [name] ("Prime Video"), or null. For copy where only the name is known. */
+    fun named(name: String?): DrmSite? =
+        if (name == null) null else (HOSTS.values.asSequence() + AMAZON_MUSIC + PRIME_VIDEO).firstOrNull { it.name == name }
+
+    /** The DRM service [url] belongs to, or null. Pure and cheap: safe on the main thread. */
+    fun match(url: String): DrmSite? {
+        val uri = try {
+            URI(url.trim())
+        } catch (e: Exception) {
+            return null
+        }
+        val host = uri.host ?: return null
+        return forHost(host, uri.rawPath.orEmpty())
+    }
+
+    /**
+     * [host] is a bare host or a [siteKey]. [path] tells Amazon's Prime Video pages (`amazon.<tld>/gp/video/…`)
+     * from its shop; without a path only `music.amazon.<tld>` matches there.
+     */
+    fun forHost(host: String, path: String = ""): DrmSite? {
+        val h = host.lowercase().trimEnd('.')
+        var suffix = h
+        while (true) {
+            HOSTS[suffix]?.let { return it }
+            val dot = suffix.indexOf('.')
+            if (dot < 0) break
+            suffix = suffix.substring(dot + 1)
+        }
+        return amazon(h, path)
+    }
+
+    /** `music.amazon.com`, `music.amazon.co.uk` …; `amazon.in/gp/video/…`, `www.amazon.de/-/en/gp/video/…`. */
+    private fun amazon(host: String, path: String): DrmSite? {
+        val labels = host.split('.')
+        val i = labels.indexOf(AMAZON)
+        // amazon.<tld> or amazon.co.uk / amazon.com.au: never amazon.<anything>.com.
+        val tld = labels.drop(i + 1)
+        val shopTld = when (tld.size) {
+            1 -> true
+            2 -> tld[0] == "co" || tld[0] == "com"
+            else -> false
+        }
+        if (i < 0 || !shopTld) return null
+        if (labels.getOrNull(i - 1) == "music") return AMAZON_MUSIC
+        if (i <= 1 && (path.startsWith("/gp/video") || path.contains("/gp/video/"))) return PRIME_VIDEO
+        return null
     }
 }
 

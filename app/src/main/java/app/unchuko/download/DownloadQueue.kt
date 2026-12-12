@@ -72,6 +72,9 @@ class DownloadQueue(
     suspend fun retry(taskId: Long) {
         val task = taskDao.byId(taskId) ?: return
         if (task.state != TaskState.Failed) return
+        // Final kinds (removed, DRM) can't succeed: refuse here too, not only in the UI.
+        val kind = task.errorKind?.let { name -> runCatching { app.unchuko.engine.DownloadErrorKind.valueOf(name) }.getOrNull() }
+        if (!ErrorCopy.canRetry(kind)) return
         taskDao.update(task.copy(state = TaskState.Queued, errorKind = null, errorDetail = null, statusLine = ""))
         schedule(taskId)
     }

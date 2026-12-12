@@ -363,15 +363,18 @@ internal fun ActionBar(
     }
 }
 
+/** Error kinds whose sheet has a single "Close" (nothing to retry or fix). */
+private val CLOSE_ONLY_KINDS = setOf(DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.DrmProtected)
+
 /** Figma "11 Error · Needs sign-in"; other kinds use [ErrorCopy]. */
 @Composable
 internal fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: FormatSheetViewModel, actions: SheetActions) {
     val colors = UnchukoTheme.colors
     val site = state.siteName.ifBlank { "This site" }
     val key = state.siteKey
-    val title = ErrorCopy.sheetTitle(kind, site)
+    val title = ErrorCopy.sheetTitle(kind, site, key)
     val primary = ErrorCopy.sheetPrimary(kind, site)
-    val body = state.errorBody ?: ErrorCopy.sheetBody(kind, key)
+    val body = state.errorBody ?: ErrorCopy.sheetBody(kind, key, site)
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.xxl, vertical = Spacing.xxl),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -401,7 +404,7 @@ internal fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: Format
             DownloadErrorKind.NeedsLogin -> key?.let { k -> { actions.onSignIn(k) } }
             DownloadErrorKind.ExtractorOutdated -> vm::updateAndRetry
             DownloadErrorKind.Network, DownloadErrorKind.Unknown -> vm::retry
-            DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable -> actions.onClose
+            DownloadErrorKind.NoMedia, DownloadErrorKind.Unavailable, DownloadErrorKind.DrmProtected -> actions.onClose
             else -> null
         }
         if (primary != null && onPrimary != null) {
@@ -413,7 +416,7 @@ internal fun ErrorContent(kind: DownloadErrorKind, state: SheetState, vm: Format
             Spacer(Modifier.height(Spacing.sm))
         }
         // These kinds' primary is already "Close"; a second dismiss button would be noise.
-        if (kind != DownloadErrorKind.NoMedia && kind != DownloadErrorKind.Unavailable) {
+        if (kind !in CLOSE_ONLY_KINDS) {
             UButton("Not now", onClick = actions.onClose, style = UButtonStyle.Plain, modifier = full)
         }
     }

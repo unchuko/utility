@@ -154,6 +154,42 @@ class DownloadWorkerTest {
         assertEquals(File(stagingRoot, taskId.toString()).absolutePath, engine.downloadCalls.single().request.outputDir)
     }
 
+    /** JioSaavn album entry: Best falls back to the site's only (audio) format. Music, not Movies. */
+    @Test
+    fun bestThatProducedAnM4aIsPublishedAsAudio() = runTest {
+        val taskId = insertTask("https://www.jiosaavn.com/song/leja-re/OQsEfQFVUXk", "jiosaavn.com")
+        val staged = stagedFile(taskId, "Leja Re [IcoLuefJ].m4a")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        val item = assertNotNull(libraryDao.byId(assertNotNull(task.libraryItemId)))
+        assertEquals(MediaKind.Audio, item.kind)
+        assertEquals("M4A", item.formatLabel)
+        assertEquals(listOf(PublishCall(staged, MediaKind.Audio, false)), publisher.publishCalls)
+    }
+
+    @Test
+    fun bestThatProducedAnAudioOnlyWebmIsAudioAndProbedOnce() = runTest {
+        val probed = mutableListOf<File>()
+        deps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            hasVideoTrack = { probed += it; false },
+        )
+        val taskId = insertTask("https://soundcloud.com/a/b", "soundcloud.com")
+        val staged = stagedFile(taskId, "B [123].webm")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val item = assertNotNull(libraryDao.byId(assertNotNull(assertNotNull(taskDao.byId(taskId)).libraryItemId)))
+        assertEquals(MediaKind.Audio, item.kind)
+        assertEquals(listOf(staged), probed)
+        assertEquals(MediaKind.Audio, publisher.publishCalls.single().kind)
+    }
+
     @Test
     fun subtitleSidecarMovedAndServed() = runTest {
         val subsDir = File(root, "subs")
@@ -198,6 +234,26 @@ class DownloadWorkerTest {
         assertEquals("NeedsLogin", task.errorKind)
         assertEquals("Instagram needs sign-in — tap to fix", task.statusLine)
         assertTrue(publisher.publishCalls.isEmpty())
+    }
+
+    /** A playlist entry that turns out DRM-protected: final failure, no retry, nothing in the Library. */
+    @Test
+    fun drmEntryFailsForGoodWithoutRetryOrLibraryItem() = runTest {
+        val taskId = insertTask("https://example.com/embed/1", "example.com", title = "Song")
+        engine.enqueueDownloadResult(
+            Result.failure(EngineFailure(DownloadErrorKind.DrmProtected, "ERROR: [generic] 1: This video is DRM protected"))
+        )
+
+        val result = createWorker(taskId).doWork()
+
+        assertEquals(ListenableWorker.Result.failure(), result)
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Failed, task.state)
+        assertEquals("DrmProtected", task.errorKind)
+        assertEquals("DRM-protected — can't be downloaded", task.statusLine)
+        assertNull(task.libraryItemId)
+        assertTrue(publisher.publishCalls.isEmpty())
+        assertFalse(ErrorCopy.canRetry(DownloadErrorKind.valueOf(assertNotNull(task.errorKind))))
     }
 
     @Test
@@ -610,6 +666,22 @@ class DownloadWorkerTest {
         assertEquals(TaskState.Queued, task.state)
         assertNull(task.errorKind)
         assertNull(task.errorDetail)
+    }
+
+    @Test
+    fun queueRetryRefusesFinalKinds() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        for (kind in listOf("DrmProtected", "Unavailable")) {
+            val taskId = insertTask("https://example.com/$kind", "example.com")
+            taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(state = TaskState.Failed, errorKind = kind, errorDetail = "x"))
+
+            queue.retry(taskId)
+
+            val task = assertNotNull(taskDao.byId(taskId))
+            assertEquals(TaskState.Failed, task.state, kind)
+            assertEquals(kind, task.errorKind)
+        }
     }
 
     @Test

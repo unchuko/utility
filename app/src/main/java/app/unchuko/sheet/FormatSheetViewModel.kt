@@ -8,6 +8,7 @@ import app.unchuko.download.ErrorCopy
 import app.unchuko.engine.DeviceVideoCap
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.DownloadRequest
+import app.unchuko.engine.DrmHosts
 import app.unchuko.engine.EngineFailure
 import app.unchuko.engine.ErrorDetail
 import app.unchuko.engine.MediaEngine
@@ -117,6 +118,13 @@ class FormatSheetViewModel(
         }
         url = link
         val key = siteKey(link)
+        // DRM services (Spotify, Netflix…): say so at once, without running yt-dlp. A Netflix title page would
+        // otherwise "succeed" with the page's background trailers.
+        DrmHosts.match(link)?.let { drm ->
+            runCatching { android.util.Log.i("Unchuko/Fetch", "site=$key kind=DrmProtected: known DRM host, not fetched") }
+            _state.value = SheetState(loading = false, siteKey = key, siteName = drm.name, error = DownloadErrorKind.DrmProtected)
+            return
+        }
         val name = siteDisplayName(key)
         _state.value = SheetState(loading = true, siteKey = key, siteName = name)
         usedCookies = false

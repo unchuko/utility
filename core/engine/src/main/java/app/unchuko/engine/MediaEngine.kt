@@ -170,6 +170,13 @@ internal suspend fun fetchInfoWithRetry(
     // Rethrow CancellationException immediately to stop retry
     fastResult.exceptionOrNull()?.let { ex ->
         if (ex is CancellationException) throw ex
+        // DRM is final: a second (full) yt-dlp run can't change it, so don't spend one.
+        if (ex !is EngineFailure) {
+            val stderr = ex.message ?: ""
+            if (ErrorClassifier.classify(stderr, fetch = true) == DownloadErrorKind.DrmProtected) {
+                throw EngineFailure(DownloadErrorKind.DrmProtected, stderr)
+            }
+        }
     }
 
     // Retry without player_skip if fast fetch failed or returned empty formats
