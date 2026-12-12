@@ -154,6 +154,7 @@ val appModule = module {
                 app.unchuko.download.RulesWakeup.arm(androidx.work.WorkManager.getInstance(androidContext()), unmet)
             },
             reconcileQueued = { get<DownloadQueue>().reconcileQueued() },
+            hasVideoTrack = app.unchuko.download.MediaTracks::hasVideoTrack,
         )
     }
 

@@ -154,6 +154,42 @@ class DownloadWorkerTest {
         assertEquals(File(stagingRoot, taskId.toString()).absolutePath, engine.downloadCalls.single().request.outputDir)
     }
 
+    /** JioSaavn album entry: Best falls back to the site's only (audio) format. Music, not Movies. */
+    @Test
+    fun bestThatProducedAnM4aIsPublishedAsAudio() = runTest {
+        val taskId = insertTask("https://www.jiosaavn.com/song/leja-re/OQsEfQFVUXk", "jiosaavn.com")
+        val staged = stagedFile(taskId, "Leja Re [IcoLuefJ].m4a")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val task = assertNotNull(taskDao.byId(taskId))
+        assertEquals(TaskState.Done, task.state)
+        val item = assertNotNull(libraryDao.byId(assertNotNull(task.libraryItemId)))
+        assertEquals(MediaKind.Audio, item.kind)
+        assertEquals("M4A", item.formatLabel)
+        assertEquals(listOf(PublishCall(staged, MediaKind.Audio, false)), publisher.publishCalls)
+    }
+
+    @Test
+    fun bestThatProducedAnAudioOnlyWebmIsAudioAndProbedOnce() = runTest {
+        val probed = mutableListOf<File>()
+        deps = DownloadDeps(
+            taskDao, libraryDao, engine, EngineInitializer(engine), vault, publisher, stagingRoot, cookiesTmpDir,
+            hasVideoTrack = { probed += it; false },
+        )
+        val taskId = insertTask("https://soundcloud.com/a/b", "soundcloud.com")
+        val staged = stagedFile(taskId, "B [123].webm")
+        engine.enqueueDownloadResult(Result.success(staged.absolutePath))
+
+        assertEquals(ListenableWorker.Result.success(), createWorker(taskId).doWork())
+
+        val item = assertNotNull(libraryDao.byId(assertNotNull(assertNotNull(taskDao.byId(taskId)).libraryItemId)))
+        assertEquals(MediaKind.Audio, item.kind)
+        assertEquals(listOf(staged), probed)
+        assertEquals(MediaKind.Audio, publisher.publishCalls.single().kind)
+    }
+
     @Test
     fun subtitleSidecarMovedAndServed() = runTest {
         val subsDir = File(root, "subs")

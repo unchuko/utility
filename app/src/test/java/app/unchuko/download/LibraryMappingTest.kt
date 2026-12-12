@@ -7,6 +7,7 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LibraryMappingTest {
     @Test
@@ -57,6 +58,66 @@ class LibraryMappingTest {
         assertEquals("audio/aac", MediaStorePublisher.mimeFor("aac", MediaKind.Audio, guessed = null))
         assertEquals("audio/flac", MediaStorePublisher.mimeFor("flac", MediaKind.Audio, guessed = null))
         assertEquals("audio/wav", MediaStorePublisher.mimeFor("wav", MediaKind.Audio, guessed = null))
+    }
+
+    @Test
+    fun kindComesFromTheProducedFile() {
+        // Best / Video on an audio-only site (JioSaavn, SoundCloud, Bandcamp): yt-dlp falls back to an audio file.
+        for (ext in listOf("m4a", "mp3", "opus", "oga", "flac", "wav", "aac", "mka", "weba")) {
+            assertEquals(MediaKind.Audio, LibraryMapping.kindOf(Selection.Best, File("x [id].$ext")) { error("no probe for $ext") }, ext)
+            assertEquals(MediaKind.Audio, LibraryMapping.kindOf(Selection.Video("1", 720, "mp4"), File("x.$ext")) { true }, ext)
+        }
+        // Ambiguous containers: the track probe decides.
+        for (ext in listOf("webm", "mp4", "mkv", "m4v", "ogg", "mov", "3gp")) {
+            assertEquals(MediaKind.Audio, LibraryMapping.kindOf(Selection.Best, File("x.$ext")) { false }, ext)
+            assertEquals(MediaKind.Video, LibraryMapping.kindOf(Selection.Best, File("x.$ext")) { true }, ext)
+            // Probe failed: keep the selection's kind.
+            assertEquals(MediaKind.Video, LibraryMapping.kindOf(Selection.Best, File("x.$ext")) { null }, ext)
+        }
+        // Video-only extensions never need a probe.
+        assertEquals(MediaKind.Video, LibraryMapping.kindOf(Selection.Best, File("x.ts")) { error("probed") })
+        // Explicit audio selections stay audio, without a probe (an audio-only webm or mp4 is still audio).
+        assertEquals(MediaKind.Audio, LibraryMapping.kindOf(Selection.Audio("251", "webm"), File("x.webm")) { error("probed") })
+        assertEquals(MediaKind.Audio, LibraryMapping.kindOf(Selection.AudioMp3(), File("x.mp3")) { error("probed") })
+    }
+
+    @Test
+    fun audioFromBestIsLabelledAsAudio() {
+        assertEquals("M4A", LibraryMapping.formatLabel(Selection.Best, File("a [x].m4a"), MediaKind.Audio))
+        assertEquals("WEBM", LibraryMapping.formatLabel(Selection.Video("1", 720, "webm"), File("a [x].webm"), MediaKind.Audio))
+        assertEquals("Best · MP4", LibraryMapping.formatLabel(Selection.Best, File("a [x].mp4"), MediaKind.Video))
+    }
+
+    @Test
+    fun mimeNeverPairsVideoWithAnAudioExtension() {
+        val audioExts = listOf("m4a", "mp3", "opus", "oga", "flac", "wav", "aac", "mka", "weba")
+        for (ext in audioExts) for (guess in listOf(null, "audio/x-$ext", "video/mp4")) {
+            val mime = MediaStorePublisher.mimeFor(ext, MediaKind.Video, guess)
+            assertTrue(mime.startsWith("audio/"), "$ext -> $mime")
+        }
+    }
+
+    /** Every extension the app can produce, both kinds: a MIME MediaProvider knows (MimeTypeMap has an extension). */
+    @Test
+    fun mimeTable() {
+        val audio = mapOf(
+            "m4a" to "audio/mp4", "mp4" to "audio/mp4", "m4v" to "audio/mp4", "mov" to "audio/mp4",
+            "mp3" to "audio/mpeg", "opus" to "audio/ogg", "ogg" to "audio/ogg", "oga" to "audio/ogg",
+            "flac" to "audio/flac", "wav" to "audio/wav", "aac" to "audio/aac",
+            "mka" to "audio/x-matroska", "mkv" to "audio/x-matroska", "webm" to "audio/webm", "weba" to "audio/webm",
+            "3gp" to "audio/3gpp", "" to "audio/mpeg", "xyz" to "audio/mpeg",
+        )
+        val video = mapOf(
+            "mp4" to "video/mp4", "m4v" to "video/mp4", "" to "video/mp4", "xyz" to "video/mp4",
+            "webm" to "video/webm", "mkv" to "video/x-matroska", "mov" to "video/quicktime",
+            "ts" to "video/mp2t", "m2ts" to "video/mp2t", "flv" to "video/x-flv", "3gp" to "video/3gpp",
+            "avi" to "video/avi", "ogg" to "video/ogg", "ogv" to "video/ogg",
+            // Audio extensions: the audio MIME, never video/<ext>.
+            "m4a" to "audio/mp4", "mp3" to "audio/mpeg", "opus" to "audio/ogg", "flac" to "audio/flac",
+            "wav" to "audio/wav", "aac" to "audio/aac", "mka" to "audio/x-matroska",
+        )
+        audio.forEach { (ext, mime) -> assertEquals(mime, MediaStorePublisher.mimeFor(ext, MediaKind.Audio, null), "audio $ext") }
+        video.forEach { (ext, mime) -> assertEquals(mime, MediaStorePublisher.mimeFor(ext, MediaKind.Video, null), "video $ext") }
     }
 
     @Test

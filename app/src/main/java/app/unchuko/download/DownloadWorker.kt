@@ -15,6 +15,7 @@ import app.unchuko.engine.Selection
 import app.unchuko.engine.siteDisplayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -194,9 +195,10 @@ class DownloadWorker(
         val current = deps.taskDao.byId(taskId) ?: return cleanupRemoved(taskId)
         if (current.state == TaskState.Paused) return Result.success()
 
-        val kind = LibraryMapping.kindOf(selection)
+        // From the produced file, not the selection: Best on an audio-only site gives an .m4a (Music, audio MIME).
+        val kind = withContext(Dispatchers.IO) { LibraryMapping.kindOf(selection, file, deps.hasVideoTrack) }
         val sizeBytes = file.length()
-        val formatLabel = LibraryMapping.formatLabel(selection, file)
+        val formatLabel = LibraryMapping.formatLabel(selection, file, kind)
         val mediaId = LibraryMapping.mediaId(file) ?: current.url
         val contentUri = deps.publisher.publish(file, kind, hidden = false)
 
