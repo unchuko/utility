@@ -246,6 +246,38 @@ class MediaInfoParserTest {
         assertEquals("MP3", info.audioFormats.single().codec)
     }
 
+    /** Missing vcodec with a known acodec is audio-only, as before this branch (vcodec missing meant "none"). */
+    @Test
+    fun missingVcodecWithKnownAcodecIsAudio() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a","duration":10,
+            "formats":[{"format_id":"m","ext":"mp3","acodec":"mp3","video_ext":"mp3","abr":128},
+                       {"format_id":"o","ext":"webm","vcodec":null,"acodec":"opus","abr":160}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertEquals(listOf("o", "m"), info.audioFormats.map { it.formatId })
+        assertEquals(listOf("Opus", "mp3"), info.audioFormats.map { it.codec })
+        assertTrue(info.videoFormats.isEmpty())
+    }
+
+    /** Both codecs missing: unknown. An audio-only extension is kept as audio; anything else needs a height. */
+    @Test
+    fun bothCodecsMissingIsUnknown() {
+        val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a","duration":10,
+            "formats":[{"format_id":"a","ext":"m4a","abr":128},
+                       {"format_id":"v","ext":"mp4"}]}"""
+        val info = MediaInfoParser.parse(json)
+        assertEquals(listOf("a"), info.audioFormats.map { it.formatId })
+        assertTrue(info.videoFormats.isEmpty())
+    }
+
+    @Test
+    fun instagramFixturesUnchanged() {
+        val nulls = MediaInfoParser.parse(loadFixture("ig_reel_nulls.json"))
+        assertEquals(listOf("dash-1707195894354463a"), nulls.audioFormats.map { it.formatId })
+        assertEquals(listOf(1350, 900, 450), nulls.videoFormats.map { it.height })
+        val reel = MediaInfoParser.parse(loadFixture("ig_reel.json"))
+        assertTrue(reel.videoFormats.isNotEmpty())
+    }
+
     @Test
     fun explicitNoneCodecsAreStillDropped() {
         val json = """{"_type":"video","id":"a","title":"A","webpage_url":"https://example.com/a",

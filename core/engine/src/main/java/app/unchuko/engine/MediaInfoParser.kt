@@ -167,9 +167,13 @@ object MediaInfoParser {
             // Skip storyboards
             if (ext == "mhtml") continue
 
-            // Video rows: video-only (merged with audio later) and combined formats. Audio rows: no video
-            // stream and audio not explicitly absent. Formats with neither are dropped.
-            val noVideo = vcodecRaw == "none" || format["video_ext"].str() == "none"
+            // Video rows: video-only (merged with audio later) and combined formats, vcodec known and not
+            // "none". Audio rows: no video stream and audio not explicitly absent. No video stream means
+            // vcodec / video_ext "none", or vcodec missing with a known acodec (as before), or both codecs
+            // missing on an audio-only extension. Formats with neither (both "none", storyboards) are dropped.
+            val noVideo = vcodecRaw == "none" || format["video_ext"].str() == "none" ||
+                (vcodecRaw == null && acodecRaw != null && acodecRaw != "none") ||
+                (vcodecRaw == null && acodecRaw == null && ext.lowercase() in AUDIO_ONLY_EXT)
             val isVideoCapable = vcodecRaw != null && !noVideo
             val isAudioOnly = noVideo && acodecRaw != "none"
 
@@ -307,6 +311,9 @@ object MediaInfoParser {
             else -> vcodec
         }
     }
+
+    /** Extensions that only ever hold audio (a format with no codec info on one of these is audio). */
+    private val AUDIO_ONLY_EXT = setOf("m4a", "m4b", "mp3", "opus", "oga", "flac", "wav", "aac", "mka", "weba", "aiff")
 
     private fun mapAudioCodec(acodec: String): String {
         return when {
