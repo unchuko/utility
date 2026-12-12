@@ -26,3 +26,11 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE download_tasks ADD COLUMN uploader TEXT")
     }
 }
+
+/** Indexes library_items.mediaId and .sourceUrl for the share sheet's "already in your library" lookup. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_library_items_mediaId` ON `library_items` (`mediaId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_library_items_sourceUrl` ON `library_items` (`sourceUrl`)")
+    }
+}

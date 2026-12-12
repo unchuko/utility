@@ -32,11 +32,12 @@ import app.unchuko.design.Spacing
 import app.unchuko.design.UnchukoTheme
 import app.unchuko.design.components.UChip
 import app.unchuko.engine.model.MediaInfo
+import app.unchuko.engine.model.PlaylistEntry
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /**
- * Playlist / channel links: pick entries, then "Download N videos". Nothing is queued before that tap.
+ * Playlist / channel links: pick entries, then "Download N songs from YouTube Music" (videos / items). Nothing is queued before that tap.
  * Empty listings (e.g. YouTube Music artist pages) never get here: the sheet shows an error instead.
  */
 @Composable
@@ -44,8 +45,10 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
     val colors = UnchukoTheme.colors
     val scope = rememberCoroutineScope()
     val playlist = state.playlist ?: return
-    val visible = vm.visibleEntries()
-    val count = visible.count { it.index in playlist.selected }
+    // Recomputed only when the filter changes, not on every toggle; count and lines come derived from the VM.
+    val visible = remember(info.entries, playlist.filter) { vm.visibleEntries() }
+    val count = playlist.count
+    val onToggle: (Int) -> Unit = remember(vm) { { vm.togglePlaylistEntry(it) } }
     val showThumbs = remember(info.entries) { info.entries.any { it.thumbnailUrl != null } }
 
     LazyColumn(Modifier.weight(1f, fill = false)) {
@@ -63,8 +66,12 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.md),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.md, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                playlist.duplicatesLine?.let {
+                    Text(it, style = UnchukoTheme.type.footnote, color = colors.label2, modifier = Modifier.weight(1f))
+                }
                 Text(
                     "Select all",
                     style = UnchukoTheme.type.subheadEmphasized,
@@ -74,47 +81,72 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
             }
         }
         items(visible, key = { it.index }) { (index, entry) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { vm.togglePlaylistEntry(index) }
-                    .padding(horizontal = Spacing.sm, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = index in playlist.selected,
-                    onCheckedChange = { vm.togglePlaylistEntry(index) },
-                    colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.label3),
-                )
-                if (showThumbs) {
-                    // Same slot on every row (a plain box when this entry has no art) so titles line up.
-                    AsyncImage(
-                        model = entry.thumbnailUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .padding(end = Spacing.md)
-                            .size(width = 64.dp, height = 36.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.fill),
-                    )
-                }
-                Column(Modifier.weight(1f).padding(end = Spacing.lg)) {
-                    Text(entry.title, style = UnchukoTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    entry.durationSec?.let {
-                        Text(FormatSheetViewModel.mss(it), style = UnchukoTheme.type.footnote, color = colors.label2)
-                    }
-                }
-            }
+            PlaylistRow(
+                index = index,
+                entry = entry,
+                checked = index in playlist.selected,
+                note = playlist.duplicates[index]?.rowLabel,
+                showThumb = showThumbs,
+                onToggle = onToggle,
+            )
         }
         item { Spacer(Modifier.height(Spacing.lg)) }
     }
     ActionBar(
         title = if (count == 1) "1 item selected" else "$count items selected",
-        detail = null,
-        detailIsWarning = false,
-        button = if (count == 1) "Download 1 video" else "Download $count videos",
-        enabled = count > 0 && !state.submitting,
+        detail = playlist.sizeLine,
+        detailIsWarning = playlist.sizeIsWarning,
+        button = playlist.downloadLabel,
+        enabled = count > 0 && !state.submitting && !playlist.checkingLibrary,
         onClick = { scope.launch { if (vm.confirmPlaylist().isNotEmpty()) actions.onQueued() } },
     )
+}
+
+/**
+ * One entry. Only plain values and a remembered callback come in, so toggling one entry recomposes that row
+ * alone (PlaylistEntry is listed in compose-stability.conf). [note]: "Already downloaded" / "Downloading".
+ */
+@Composable
+private fun PlaylistRow(
+    index: Int,
+    entry: PlaylistEntry,
+    checked: Boolean,
+    note: String?,
+    showThumb: Boolean,
+    onToggle: (Int) -> Unit,
+) {
+    val colors = UnchukoTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onToggle(index) }
+            .padding(horizontal = Spacing.sm, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = { onToggle(index) },
+            colors = CheckboxDefaults.colors(checkedColor = colors.accent, uncheckedColor = colors.label3),
+        )
+        if (showThumb) {
+            // Same slot on every row (a plain box when this entry has no art) so titles line up.
+            AsyncImage(
+                model = entry.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .padding(end = Spacing.md)
+                    .size(width = 64.dp, height = 36.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(colors.fill),
+            )
+        }
+        Column(Modifier.weight(1f).padding(end = Spacing.lg)) {
+            Text(entry.title, style = UnchukoTheme.type.body, color = colors.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val meta = listOfNotNull(entry.durationSec?.let { FormatSheetViewModel.mss(it) }, note).joinToString(" · ")
+            if (meta.isNotEmpty()) {
+                Text(meta, style = UnchukoTheme.type.footnote, color = colors.label2)
+            }
+        }
+    }
 }

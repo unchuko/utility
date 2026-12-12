@@ -31,6 +31,14 @@ interface LibraryDao {
     @Query("SELECT * FROM library_items WHERE id = :id")
     suspend fun byId(id: Long): LibraryItem?
 
+    /**
+     * Items (visible and hidden) whose mediaId is one of [ids] or whose sourceUrl is one of [urls]: the share
+     * sheet's "already in your library" lookup (indexed, v5). Callers keep [ids] + [urls] within SQLite's
+     * bound-variable limit: use [findByMediaIdsChunked].
+     */
+    @Query("SELECT * FROM library_items WHERE mediaId IN (:ids) OR sourceUrl IN (:urls)")
+    suspend fun findByMediaIds(ids: List<String>, urls: List<String>): List<LibraryItem>
+
     @Insert
     suspend fun insert(item: LibraryItem): Long
 
@@ -77,4 +85,19 @@ interface LibraryDao {
 
     @Query("UPDATE library_items SET resumePositionMs = :positionMs WHERE id = :id")
     suspend fun setResume(id: Long, positionMs: Long)
+}
+
+/** Bound variables per [LibraryDao.findByMediaIds] call: below SQLite's old 999 default limit. */
+const val SQL_IN_CHUNK = 900
+
+/**
+ * [LibraryDao.findByMediaIds] for any number of keys, [SQL_IN_CHUNK] bound variables per query (one query for
+ * up to 900 keys). Duplicates are dropped first; an item matching keys in two chunks is returned once.
+ */
+suspend fun LibraryDao.findByMediaIdsChunked(ids: Collection<String>, urls: Collection<String> = emptyList()): List<LibraryItem> {
+    val keys = ids.distinct().map { it to true } + urls.distinct().map { it to false }
+    if (keys.isEmpty()) return emptyList()
+    return keys.chunked(SQL_IN_CHUNK).flatMap { chunk ->
+        findByMediaIds(chunk.filter { it.second }.map { it.first }, chunk.filterNot { it.second }.map { it.first })
+    }.distinctBy { it.id }
 }

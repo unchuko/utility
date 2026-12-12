@@ -50,14 +50,18 @@ fun queuedMessage(count: Int): String = "Added $count to the queue"
 const val ALREADY_QUEUED_MESSAGE = "Already in queue"
 const val MIXED_QUEUE_MESSAGE = "Can't mix videos and music in one queue"
 
-/** Title of the bulk delete confirmation: "Delete 3 videos?", "Delete 1 song?". */
-fun bulkDeleteTitle(count: Int, kind: MediaKind): String {
+/** "1 video", "3 songs"; [kind] null (unknown or mixed) → "2 items". */
+fun countNoun(count: Int, kind: MediaKind?): String {
     val noun = when (kind) {
         MediaKind.Video -> if (count == 1) "video" else "videos"
         MediaKind.Audio -> if (count == 1) "song" else "songs"
+        null -> if (count == 1) "item" else "items"
     }
-    return "Delete $count $noun?"
+    return "$count $noun"
 }
+
+/** Title of the bulk delete confirmation: "Delete 3 videos?", "Delete 1 song?". */
+fun bulkDeleteTitle(count: Int, kind: MediaKind): String = "Delete ${countNoun(count, kind)}?"
 
 private fun bulkMessage(done: Int, failed: Int, past: String, verb: String, participle: String): String = when {
     done == 0 && failed == 1 -> "Couldn't $verb this file"

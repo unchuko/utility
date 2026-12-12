@@ -78,9 +78,6 @@ object MediaInfoParser {
     /** Widest thumbnail no wider than this is preferred: big enough for the Library, not a 4K download. */
     private const val MAX_THUMB_WIDTH = 720
     private val YOUTUBE_ID = Regex("^[A-Za-z0-9_-]{11}$")
-    private val WATCH_ID = Regex("[?&]v=([A-Za-z0-9_-]{11})")
-    private val SHORT_ID = Regex("youtu\\.be/([A-Za-z0-9_-]{11})")
-    private val SHORTS_ID = Regex("/shorts/([A-Za-z0-9_-]{11})")
 
     /**
      * Flat-playlist entries (and playlist roots) carry a `thumbnails` array rather than `thumbnail`. Picks the
@@ -110,14 +107,8 @@ object MediaInfoParser {
         return if (isVideo) "https://i.ytimg.com/vi/$id/hqdefault.jpg" else null
     }
 
-    private fun isYoutubeUrl(url: String): Boolean =
-        url.contains("://") && siteKey(url).let { it == "youtube.com" || it.endsWith(".youtube.com") }
-
-    /** "…watch?v=ID…", "youtu.be/ID" or "…/shorts/ID" → ID. */
-    private fun youtubeIdFromUrl(url: String): String? {
-        if (!isYoutubeUrl(url)) return null
-        return (WATCH_ID.find(url) ?: SHORT_ID.find(url) ?: SHORTS_ID.find(url))?.groupValues?.get(1)
-    }
+    /** "…watch?v=ID…", "youtu.be/ID", "…/shorts/ID" (and /live/, /embed/) → ID; see [youtubeVideoId]. */
+    private fun youtubeIdFromUrl(url: String): String? = youtubeVideoId(url)
 
     private fun parseVideo(root: Map<String, JsonElement>, playability: VideoPlayability): MediaInfo {
         val webpageUrl = root["webpage_url"].str() ?: ""

@@ -107,6 +107,41 @@ class MigrationTest {
         db.close()
     }
 
+    @Test
+    fun migrate4To5IndexesMediaIdAndSourceUrlAndKeepsRows() {
+        helper.createDatabase(DB, 4).use { db ->
+            db.execSQL(libraryItemSql(id = 1, hidden = 1))
+            db.execSQL(libraryItemSql(id = 2, hidden = 0))
+        }
+
+        // Validates against Room's v5 schema, indexes included.
+        val db = helper.runMigrationsAndValidate(DB, 5, true, MIGRATION_4_5)
+
+        val indexes = mutableSetOf<String>()
+        db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'library_items'").use { c ->
+            while (c.moveToNext()) indexes += c.getString(0)
+        }
+        assertEquals(true, "index_library_items_mediaId" in indexes)
+        assertEquals(true, "index_library_items_sourceUrl" in indexes)
+        db.query("SELECT id, mediaId, isHidden FROM library_items WHERE mediaId IN ('m1', 'm2') ORDER BY id").use { c ->
+            assertEquals(true, c.moveToFirst())
+            assertEquals("m1", c.getString(1))
+            assertEquals(1, c.getInt(2))
+            assertEquals(true, c.moveToNext())
+            assertEquals("m2", c.getString(1))
+        }
+        db.close()
+    }
+
+    @Test
+    fun migrate1To5RunsAllSteps() {
+        helper.createDatabase(DB, 1).use { db ->
+            db.execSQL(libraryItemSql(id = 1, hidden = 0))
+            db.execSQL(taskSql(id = 1, libraryItemId = "1"))
+        }
+        helper.runMigrationsAndValidate(DB, 5, true, MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).close()
+    }
+
     private fun libraryItemSql(id: Long, hidden: Int) =
         "INSERT INTO library_items (id, sourceUrl, mediaId, title, uploader, site, kind, contentUri, " +
             "thumbnailUri, durationSec, sizeBytes, formatLabel, addedAt, isHidden, resumePositionMs) " +

@@ -73,4 +73,91 @@ class UrlsTest {
             "not a url",
         ).forEach { assertFalse(it, isYoutubeMusicArtistUrl(it)) }
     }
+
+    @Test
+    fun youtubeVideoIdIsTheSameOnYoutubeMusicAndShortLinks() {
+        val id = "dQw4w9WgXcQ"
+        listOf(
+            "https://www.youtube.com/watch?v=$id",
+            "https://youtube.com/watch?feature=share&v=$id&list=PL1",
+            "https://m.youtube.com/watch?v=$id",
+            "https://music.youtube.com/watch?v=$id&si=abc",
+            "https://youtu.be/$id",
+            "https://youtu.be/$id?si=XyZ&t=3",
+            "https://www.youtu.be/$id",
+            "https://www.youtube.com/shorts/$id",
+            "https://www.youtube.com/live/$id?feature=share",
+            "https://www.youtube.com/embed/$id",
+        ).forEach { assertEquals(it, id, youtubeVideoId(it)) }
+    }
+
+    @Test
+    fun youtubeVideoIdRejectsOtherSitesAndNonVideoPages() {
+        listOf(
+            "https://www.youtube.com/playlist?list=PL1",
+            "https://www.youtube.com/@someone",
+            "https://youtu.be/",
+            "https://vimeo.com/watch?v=dQw4w9WgXcQ",
+            "https://example.com/youtu.be/dQw4w9WgXcQ",
+            "not a url",
+        ).forEach { assertNull(it, youtubeVideoId(it)) }
+    }
+
+    @Test
+    fun mediaSiteGroupJoinsEveryYoutubeHost() {
+        assertEquals("youtube", mediaSiteGroup("youtube.com"))
+        assertEquals("youtube", mediaSiteGroup("music.youtube.com"))
+        assertEquals("youtube", mediaSiteGroup("youtu.be"))
+        assertEquals("youtube", mediaSiteGroup(siteKey("https://youtu.be/x")))
+        assertEquals("vimeo.com", mediaSiteGroup("vimeo.com"))
+        assertEquals("soundcloud.com", mediaSiteGroup("SoundCloud.com"))
+    }
+
+    @Test
+    fun normalizedMediaUrlDropsHostPrefixesAndTrackingParams() {
+        val expected = "soundcloud.com/artist/track"
+        listOf(
+            "https://soundcloud.com/artist/track",
+            "http://www.SoundCloud.com/artist/track/",
+            "https://m.soundcloud.com/artist/track?si=abc&utm_source=clipboard&utm_medium=text",
+            "https://soundcloud.com/artist/track?feature=share&pp=x#t=10",
+        ).forEach { assertEquals(it, expected, normalizedMediaUrl(it)) }
+        assertEquals("youtube.com/watch?v=abc", normalizedMediaUrl("https://music.youtube.com/watch?v=abc&si=1"))
+        // Remaining params are kept, in a stable order: they can name the media.
+        assertEquals("vimeo.com/1?a=1&b=2", normalizedMediaUrl("https://vimeo.com/1?b=2&fbclid=z&a=1"))
+        assertNull(normalizedMediaUrl("not a url"))
+    }
+
+    @Test
+    fun musicSites() {
+        listOf("music.youtube.com", "soundcloud.com", "on.soundcloud.com", "bandcamp.com", "artist.bandcamp.com", "jiosaavn.com", "audiomack.com")
+            .forEach { assertTrue(it, isMusicSite(it)) }
+        listOf("youtube.com", "vimeo.com", "notbandcamp.com", "", null).forEach { assertFalse("$it", isMusicSite(it)) }
+        assertTrue(isMusicSite(siteKey("https://www.soundcloud.com/a/sets/b")))
+    }
+
+    @Test
+    fun shortHostsJoinTheirSiteGroup() {
+        mapOf(
+            "https://vm.tiktok.com/ZMabc/" to "tiktok.com",
+            "https://vt.tiktok.com/ZSabc/" to "tiktok.com",
+            "https://www.tiktok.com/@a/video/1" to "tiktok.com",
+            "https://instagr.am/p/x" to "instagram.com",
+            "https://www.instagram.com/p/x" to "instagram.com",
+            "https://redd.it/abc" to "reddit.com",
+            "https://old.reddit.com/r/a/comments/abc" to "reddit.com",
+            "https://fb.watch/abc" to "facebook.com",
+            "https://twitter.com/a/status/1" to "x.com",
+            "https://on.soundcloud.com/abc" to "soundcloud.com",
+            "https://youtu.be/abc" to "youtube",
+        ).forEach { (url, group) -> assertEquals(url, group, mediaSiteGroup(siteKey(url))) }
+        assertEquals("tiktok.com", mediaSiteGroup("vm.tiktok.com"))
+        assertEquals("t.co", mediaSiteGroup("t.co")) // any URL: not aliased
+    }
+
+    @Test
+    fun knownMediaGroups() {
+        listOf("youtube", "tiktok.com", "soundcloud.com", "artist.bandcamp.com", "vimeo.com").forEach { assertTrue(it, isKnownMediaGroup(it)) }
+        listOf("example.com", "myblog.net", "notvimeo.com").forEach { assertFalse(it, isKnownMediaGroup(it)) }
+    }
 }
