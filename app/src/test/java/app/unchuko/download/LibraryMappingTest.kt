@@ -82,6 +82,14 @@ class LibraryMappingTest {
     }
 
     @Test
+    fun collectionKindFollowsAudioExtensions() {
+        assertEquals(MediaKind.Audio, LibraryMapping.collectionKind(File("a.m4a"), MediaKind.Video))
+        assertEquals(MediaKind.Audio, LibraryMapping.collectionKind(File("a.OPUS"), MediaKind.Video))
+        assertEquals(MediaKind.Video, LibraryMapping.collectionKind(File("a.mp4"), MediaKind.Video))
+        assertEquals(MediaKind.Audio, LibraryMapping.collectionKind(File("a.webm"), MediaKind.Audio))
+    }
+
+    @Test
     fun audioFromBestIsLabelledAsAudio() {
         assertEquals("M4A", LibraryMapping.formatLabel(Selection.Best, File("a [x].m4a"), MediaKind.Audio))
         assertEquals("WEBM", LibraryMapping.formatLabel(Selection.Video("1", 720, "webm"), File("a [x].webm"), MediaKind.Audio))
@@ -118,6 +126,27 @@ class LibraryMappingTest {
         )
         audio.forEach { (ext, mime) -> assertEquals(mime, MediaStorePublisher.mimeFor(ext, MediaKind.Audio, null), "audio $ext") }
         video.forEach { (ext, mime) -> assertEquals(mime, MediaStorePublisher.mimeFor(ext, MediaKind.Video, null), "video $ext") }
+    }
+
+    /** The DISPLAY_NAME passed to MediaStore and its MIME pair up, so MediaProvider adds no second extension. */
+    @Test
+    fun publishedNamePairsWithItsMime() {
+        val audio = mapOf(
+            "Song [id].mp4" to "Song [id].m4a", "Song [id].M4V" to "Song [id].m4a", "Song [id].mov" to "Song [id].m4a",
+            "Song [id].mkv" to "Song [id].mka",
+            "Song [id].m4a" to "Song [id].m4a", "Song [id].mka" to "Song [id].mka", "Song [id].opus" to "Song [id].opus",
+            "Song [id].ogg" to "Song [id].ogg", "Song [id].weba" to "Song [id].weba", "Song [id].webm" to "Song [id].webm",
+            "Song [id].mp3" to "Song [id].mp3", "Song [id].flac" to "Song [id].flac", "noext" to "noext",
+        )
+        audio.forEach { (input, expected) -> assertEquals(expected, MediaStorePublisher.publishedName(input, MediaKind.Audio), input) }
+        // Never a double extension.
+        audio.values.forEach { assertTrue(it.count { c -> c == '.' } <= 1, it) }
+        // Video names are untouched.
+        listOf("Clip [id].mp4", "Clip [id].mkv", "Clip [id].webm").forEach {
+            assertEquals(it, MediaStorePublisher.publishedName(it, MediaKind.Video))
+        }
+        assertEquals("audio/mp4", MediaStorePublisher.mimeFor("m4a", MediaKind.Audio, null))
+        assertEquals("audio/x-matroska", MediaStorePublisher.mimeFor("mka", MediaKind.Audio, null))
     }
 
     @Test

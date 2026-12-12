@@ -99,6 +99,22 @@ class HiddenItemsViewModelTest {
         assertEquals(listOf("publish:1", "update:content://media/1:false", "deletePrivate:1"), files.log)
     }
 
+    /** A Video-kind audio file hidden before kinds came from the file: unhide puts it in Music, so the row says Audio. */
+    @Test
+    fun unhideLegacyVideoKindAudioFileBecomesAudio() = runTest(dispatcher) {
+        val legacy = libraryItem(3, "jiosaavn.com", kind = app.unchuko.data.entities.MediaKind.Video, hidden = true)
+            .copy(contentUri = "/data/hidden/Leja Re [IcoLuefJ].m4a")
+        val video = libraryItem(4, "youtube.com", hidden = true).copy(contentUri = "/data/hidden/Clip [abc].mp4")
+        val updated = mutableListOf<LibraryItem>()
+        val unhider = ItemUnhider(FakeFiles()) { updated += it }
+        unhider.unhide(legacy)
+        unhider.unhide(video)
+        assertEquals(
+            listOf(app.unchuko.data.entities.MediaKind.Audio, app.unchuko.data.entities.MediaKind.Video),
+            updated.map { it.kind },
+        )
+    }
+
     @Test
     fun unhideDoubleTapPublishesOnce() = runTest(dispatcher) {
         val secret = libraryItem(1, "youtube.com", hidden = true)

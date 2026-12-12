@@ -100,7 +100,9 @@ class ItemUnhider(private val files: UnhideFiles, private val update: suspend (L
     suspend fun unhide(item: LibraryItem) {
         val uri = files.publishCopy(item) // throws → nothing changed
         try {
-            update(item.copy(contentUri = uri, isHidden = false))
+            // Same rule as the publisher: a Video-kind .m4a saved before 1.1.2 lands in Music, so the row follows.
+            val kind = app.unchuko.download.LibraryMapping.collectionKind(java.io.File(item.contentUri), item.kind)
+            update(item.copy(contentUri = uri, isHidden = false, kind = kind))
         } catch (e: CancellationException) {
             withContext(NonCancellable) { files.deletePublished(uri) }
             throw e

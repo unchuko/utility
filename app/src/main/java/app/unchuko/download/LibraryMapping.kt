@@ -32,6 +32,14 @@ internal object LibraryMapping {
         }
     }
 
+    /**
+     * The collection (and Library kind) a file is published to: an audio-only extension is always Audio, whatever
+     * kind was asked for (MediaProvider rejects audio in the Video collection). [MediaStorePublisher] and unhide
+     * both use this, so the Library row always matches where the file lives.
+     */
+    fun collectionKind(file: File, kind: MediaKind): MediaKind =
+        if (file.extension.lowercase() in AUDIO_EXT) MediaKind.Audio else kind
+
     /** Extensions that only ever hold audio. */
     val AUDIO_EXT = setOf("m4a", "m4b", "mp3", "opus", "oga", "flac", "wav", "aac", "mka", "weba", "aiff")
 
