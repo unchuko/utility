@@ -176,3 +176,12 @@ fun normalizedMediaUrl(url: String): String? {
         .sorted()
     return host + path + if (params.isEmpty()) "" else params.joinToString("&", prefix = "?")
 }
+
+/** Sites whose links are music (tracks, albums): copy says "songs" and a playlist's Best is audio-sized. */
+private val MUSIC_SITES = setOf("music.youtube.com", "soundcloud.com", "bandcamp.com", "jiosaavn.com", "audiomack.com")
+
+/** Is [siteKey] a music site ([MUSIC_SITES], subdomains included: `artist.bandcamp.com`)? */
+fun isMusicSite(siteKey: String?): Boolean {
+    val key = siteKey?.lowercase() ?: return false
+    return MUSIC_SITES.any { key == it || key.endsWith(".$it") }
+}

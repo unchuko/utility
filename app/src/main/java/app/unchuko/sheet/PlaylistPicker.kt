@@ -94,8 +94,8 @@ fun ColumnScope.PlaylistPicker(vm: FormatSheetViewModel, state: SheetState, info
     }
     ActionBar(
         title = if (count == 1) "1 item selected" else "$count items selected",
-        detail = null,
-        detailIsWarning = false,
+        detail = playlist.sizeLine,
+        detailIsWarning = playlist.sizeIsWarning,
         button = if (count == 1) "Download 1 video" else "Download $count videos",
         enabled = count > 0 && !state.submitting,
         onClick = { scope.launch { if (vm.confirmPlaylist().isNotEmpty()) actions.onQueued() } },

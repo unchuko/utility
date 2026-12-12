@@ -15,6 +15,7 @@ import app.unchuko.engine.Selection
 import app.unchuko.engine.TrimRange
 import app.unchuko.engine.extractFirstUrl
 import app.unchuko.engine.formatSize
+import app.unchuko.engine.isMusicSite
 import app.unchuko.engine.model.MediaInfo
 import app.unchuko.engine.model.PlaylistEntry
 import app.unchuko.engine.model.VideoFormat
@@ -173,7 +174,16 @@ class FormatSheetViewModel(
         )
         _state.value = if (info.isPlaylist) {
             // Entries already downloaded (or downloading) start unchecked; the user can check them again.
-            val p = PlaylistState(selected = info.entries.indices.toSet() - have.keys, duplicates = have)
+            // Read once here, off the main thread: toggles then only redo the O(n) sum.
+            val (maxHeight, free) = withContext(io) {
+                runCatching { videoCap() }.getOrNull()?.maxHeight to runCatching { freeSpace() }.getOrDefault(Long.MAX_VALUE)
+            }
+            val p = PlaylistState(
+                selected = info.entries.indices.toSet() - have.keys,
+                duplicates = have,
+                maxHeight = maxHeight,
+                freeBytes = free,
+            )
             derivePlaylist(base.copy(playlist = p))
         } else {
             recompute(base.copy(selected = rowsFor(chip.selection, info, playable(unplayable))))
@@ -334,8 +344,18 @@ class FormatSheetViewModel(
     private fun derivePlaylist(s: SheetState): SheetState {
         val p = s.playlist ?: return s
         val entries = s.info?.entries.orEmpty()
-        val count = p.selected.count { it in entries.indices && matches(entries[it], p.filter) }
-        return s.copy(playlist = p.copy(count = count, duplicatesLine = duplicatesLine(p.duplicates, p.selected)))
+        val chosen = p.selected.filter { it in entries.indices && matches(entries[it], p.filter) }
+        val selection = playlistSelection(s.activeChip?.selection)
+        val kbps = PlaylistSizeEstimate.kbpsFor(selection, p.maxHeight, isMusicSite(s.siteKey))
+        val (sizeLine, warning) = PlaylistSizeEstimate.line(PlaylistSizeEstimate.estimate(entries, chosen, kbps), chosen.size, p.freeBytes)
+        return s.copy(
+            playlist = p.copy(
+                count = chosen.size,
+                duplicatesLine = duplicatesLine(p.duplicates, p.selected),
+                sizeLine = sizeLine,
+                sizeIsWarning = warning,
+            ),
+        )
     }
 
     private fun recompute(s: SheetState): SheetState {

@@ -127,4 +127,12 @@ class UrlsTest {
         assertEquals("vimeo.com/1?a=1&b=2", normalizedMediaUrl("https://vimeo.com/1?b=2&fbclid=z&a=1"))
         assertNull(normalizedMediaUrl("not a url"))
     }
+
+    @Test
+    fun musicSites() {
+        listOf("music.youtube.com", "soundcloud.com", "on.soundcloud.com", "bandcamp.com", "artist.bandcamp.com", "jiosaavn.com", "audiomack.com")
+            .forEach { assertTrue(it, isMusicSite(it)) }
+        listOf("youtube.com", "vimeo.com", "notbandcamp.com", "", null).forEach { assertFalse("$it", isMusicSite(it)) }
+        assertTrue(isMusicSite(siteKey("https://www.soundcloud.com/a/sets/b")))
+    }
 }

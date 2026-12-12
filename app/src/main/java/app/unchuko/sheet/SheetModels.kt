@@ -25,6 +25,14 @@ data class PlaylistState(
     val duplicatesLine: String? = null,
     /** Derived: selected entries that pass [filter] (what Download queues). */
     val count: Int = 0,
+    /** Tallest height this phone decodes (videoCap), read once at load; null = uncapped. Feeds the estimate. */
+    val maxHeight: Int? = null,
+    /** Free bytes, read once at load (not per toggle). */
+    val freeBytes: Long = Long.MAX_VALUE,
+    /** Derived: "≈ 1.2 GB · 41 GB free" ([PlaylistSizeEstimate.line]). */
+    val sizeLine: String? = null,
+    /** Derived: the estimate is more than [freeBytes] (warning only; it's an estimate). */
+    val sizeIsWarning: Boolean = false,
 )
 
 data class SheetState(
