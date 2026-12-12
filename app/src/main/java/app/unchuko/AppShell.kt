@@ -237,6 +237,8 @@ fun AppShell(
                                         vm = koinViewModel(),
                                         onOpenLogin = { site, taskId -> nav.navigate(Login(site, retryTaskId = taskId)) },
                                         onPlay = { nav.navigate(Player(it)) },
+                                        // Settling on another tab ends a selection (an abandoned swipe doesn't).
+                                        isCurrentTab = pager.settledPage == page,
                                     )
                                 }
                                 Tab.Settings -> {

@@ -2,6 +2,7 @@ package app.unchuko.library.selection
 
 import app.unchuko.data.entities.MediaKind
 import app.unchuko.library.libraryItem
+import app.unchuko.ui.selection.ItemSelection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -36,13 +37,13 @@ class BulkActionsTest {
 
     @Test
     fun selectionPruneAndAllSelected() {
-        val s = LibrarySelection()
+        val s = ItemSelection()
         s.selectAll(listOf(1, 2, 3))
         s.prune(listOf(2, 3, 4))
         assertEquals(setOf(2L, 3L), s.selected.value)
-        assertTrue(LibrarySelection.allSelected(s.selected.value, listOf(3, 2)))
-        assertFalse(LibrarySelection.allSelected(s.selected.value, listOf(2, 3, 4)))
-        assertFalse(LibrarySelection.allSelected(emptySet(), emptyList()))
+        assertTrue(ItemSelection.allSelected(s.selected.value, listOf(3, 2)))
+        assertFalse(ItemSelection.allSelected(s.selected.value, listOf(2, 3, 4)))
+        assertFalse(ItemSelection.allSelected(emptySet(), emptyList()))
         s.prune(emptyList())
         assertFalse(s.active.value)
     }
