@@ -49,7 +49,7 @@ object ErrorCopy {
         DownloadErrorKind.NeedsLogin -> "$site needs you to sign in"
         // Only name the site when the whole service is DRM (Spotify); a DRM title on YouTube is just that title.
         DownloadErrorKind.DrmProtected ->
-            DrmHosts.forHost(siteKey.orEmpty())?.let { "${it.name} is DRM-protected" } ?: "This is DRM-protected"
+            drmSite(siteKey, site)?.let { "${it.name} is DRM-protected" } ?: "This is DRM-protected"
         DownloadErrorKind.Network -> "Couldn't reach $site"
         DownloadErrorKind.Unknown -> "Something went wrong"
         DownloadErrorKind.Unavailable -> unavailableTitle(site)
@@ -61,19 +61,25 @@ object ErrorCopy {
     }
 
     /** Format-sheet body under the title; null = none. [siteKey] is "instagram.com" etc. */
-    fun sheetBody(kind: DownloadErrorKind, siteKey: String?): String? = when (kind) {
+    fun sheetBody(kind: DownloadErrorKind, siteKey: String?, site: String? = null): String? = when (kind) {
         DownloadErrorKind.NeedsLogin ->
             "This content is only visible when signed in. Sign in once — your session is encrypted and never leaves this phone."
         DownloadErrorKind.NoMedia -> "Only videos and music can be downloaded. " +
             if (siteKey == "instagram.com") "Choose a video, reel or audio post." else "Choose a link to a video or song."
         DownloadErrorKind.Unavailable -> UNAVAILABLE_BODY
-        DownloadErrorKind.DrmProtected -> when (DrmHosts.forHost(siteKey.orEmpty())?.music) {
+        DownloadErrorKind.DrmProtected -> when (drmSite(siteKey, site)?.music) {
             true -> "Its songs can't be downloaded."
             false -> "Its videos can't be downloaded."
             null -> "DRM-protected media can't be downloaded."
         }
         else -> null
     }
+
+    /**
+     * The DRM service for the copy: by site key, else by the display name the sheet already resolved from the
+     * full URL (Prime Video on `amazon.<tld>/gp/video`, whose key is just "amazon.com").
+     */
+    private fun drmSite(siteKey: String?, site: String?) = DrmHosts.forHost(siteKey.orEmpty()) ?: DrmHosts.named(site)
 
     const val EMPTY_ARTIST_BODY = "YouTube Music artist pages can't be downloaded as a whole. " +
         "Open one of the artist's albums or playlists and share that instead."

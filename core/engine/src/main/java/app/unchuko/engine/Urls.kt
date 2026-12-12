@@ -119,7 +119,8 @@ object DrmHosts {
         fun video(name: String, vararg hosts: String) = hosts.forEach { put(it, DrmSite(name, music = false)) }
         music("Spotify", "spotify.com", "spotify.link", "spoti.fi")
         music("Deezer", "deezer.com", "deezer.page.link")
-        music("Apple Music", "music.apple.com", "itunes.apple.com")
+        // Not itunes.apple.com: its legacy podcast links download fine.
+        music("Apple Music", "music.apple.com")
         music("Tidal", "tidal.com")
         video("Apple TV", "tv.apple.com")
         video("Netflix", "netflix.com")
@@ -134,6 +135,10 @@ object DrmHosts {
 
     private val AMAZON_MUSIC = DrmSite("Amazon Music", music = true)
     private val PRIME_VIDEO = DrmSite("Prime Video", music = false)
+
+    /** The DRM service with this display [name] ("Prime Video"), or null. For copy where only the name is known. */
+    fun named(name: String?): DrmSite? =
+        if (name == null) null else (HOSTS.values.asSequence() + AMAZON_MUSIC + PRIME_VIDEO).firstOrNull { it.name == name }
 
     /** The DRM service [url] belongs to, or null. Pure and cheap: safe on the main thread. */
     fun match(url: String): DrmSite? {

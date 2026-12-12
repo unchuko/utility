@@ -36,4 +36,11 @@ class ErrorCopyDrmTest {
         assertEquals("DRM-protected — can't be downloaded", ErrorCopy.statusLine(k, "Spotify"))
         assertEquals("DRM-protected — can't be downloaded", ErrorCopy.finalStatusLine(k, "Spotify"))
     }
+
+    @Test
+    fun primeVideoOnAmazonGetsItsOwnCopy() {
+        // amazon.<tld>/gp/video: the key is "amazon.com", the sheet's name is "Prime Video".
+        assertEquals("Prime Video is DRM-protected", ErrorCopy.sheetTitle(k, "Prime Video", "amazon.com"))
+        assertEquals("Its videos can't be downloaded.", ErrorCopy.sheetBody(k, "amazon.com", "Prime Video"))
+    }
 }

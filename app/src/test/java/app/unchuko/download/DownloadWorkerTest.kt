@@ -669,6 +669,22 @@ class DownloadWorkerTest {
     }
 
     @Test
+    fun queueRetryRefusesFinalKinds() = runTest {
+        initTestWorkManager()
+        val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }
+        for (kind in listOf("DrmProtected", "Unavailable")) {
+            val taskId = insertTask("https://example.com/$kind", "example.com")
+            taskDao.update(assertNotNull(taskDao.byId(taskId)).copy(state = TaskState.Failed, errorKind = kind, errorDetail = "x"))
+
+            queue.retry(taskId)
+
+            val task = assertNotNull(taskDao.byId(taskId))
+            assertEquals(TaskState.Failed, task.state, kind)
+            assertEquals(kind, task.errorKind)
+        }
+    }
+
+    @Test
     fun downloadsNeedsLoginRetriesAfterSignIn() = runTest {
         initTestWorkManager()
         val queue = DownloadQueue(context, taskDao, settingsFlow, engine) { WorkManager.getInstance(context) }

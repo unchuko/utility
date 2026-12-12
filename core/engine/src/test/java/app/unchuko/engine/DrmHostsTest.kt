@@ -14,7 +14,6 @@ class DrmHostsTest {
         assertEquals("Spotify", name("https://spotify.link/AbCd"))
         assertEquals("Deezer", name("https://www.deezer.com/en/track/1"))
         assertEquals("Apple Music", name("https://music.apple.com/in/album/x/1?i=2"))
-        assertEquals("Apple Music", name("https://itunes.apple.com/us/album/x/1"))
         assertEquals("Tidal", name("https://tidal.com/browse/track/1"))
         assertEquals("Tidal", name("https://listen.tidal.com/track/1"))
         assertEquals("Amazon Music", name("https://music.amazon.com/albums/B0"))
@@ -51,6 +50,7 @@ class DrmHostsTest {
             "https://open-spotify.com/track/1",
             "https://mynetflix.com/title/1",
             "https://www.apple.com/music/",
+            "https://itunes.apple.com/us/podcast/x/id123?i=456",
             "https://www.amazon.com/dp/B0",
             "https://music.amazon.evil.com/albums/1",
             "https://www.hotstar.com/in/movies/x/1",
@@ -70,5 +70,13 @@ class DrmHostsTest {
         assertEquals("JioSaavn", siteDisplayName("jiosaavn.com"))
         assertEquals("Amazon.com", siteDisplayName("amazon.com"))
         assertEquals("Notspotify.com", siteDisplayName("notspotify.com"))
+    }
+
+    @Test
+    fun byName() {
+        assertEquals(false, DrmHosts.named("Prime Video")?.music)
+        assertEquals(true, DrmHosts.named("Spotify")?.music)
+        assertNull(DrmHosts.named("YouTube"))
+        assertNull(DrmHosts.named(null))
     }
 }
