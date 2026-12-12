@@ -7,15 +7,22 @@ import app.unchuko.data.entities.TaskState
 import app.unchuko.data.settings.DownloadSettings
 import app.unchuko.design.components.ItemState
 import app.unchuko.download.DeviceConditions
+import app.unchuko.download.ErrorCopy
 import app.unchuko.download.UnmetRules
 import app.unchuko.engine.DownloadErrorKind
 import app.unchuko.engine.UpdateOutcome
+import app.unchuko.library.selection.bulkDeleteMessage
 import app.unchuko.player.HIDDEN_TITLE
+import app.unchuko.ui.selection.ItemSelection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -25,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Side effects of the Downloads screen (queue, engine update, settings). */
 interface DownloadActions {
@@ -62,11 +70,13 @@ data class DownloadsState(
     val completed: List<DownloadRow> = emptyList(),
     val wifiOnly: Boolean = true,
     val whileCharging: Boolean = false,
-    val editing: Boolean = false,
     val updatingIds: Set<Long> = emptySet(),
     val storage: StorageStats? = null,
     val bulkAction: BulkAction = BulkAction.PauseAll,
-)
+) {
+    /** Every row on the list, in list order (In progress, Needs attention, Completed). */
+    val rows: List<DownloadRow> get() = inProgress + attention + completed
+}
 
 /** The pinned bulk chip: one toggle between pausing and resuming the whole queue. */
 enum class BulkAction { PauseAll, ResumeAll }
@@ -112,11 +122,13 @@ class DownloadsViewModel(
     musicBytes: Flow<Long>,
     private val deviceStorage: () -> DeviceStorage?,
     private val actions: DownloadActions,
-    private val onDeleteLibraryItem: suspend (itemId: Long) -> Unit = {},
+    /** Deletes the Library item (file, subtitles, resume state; its Done task too); false if the file stayed. */
+    private val onDeleteLibraryItem: suspend (itemId: Long) -> Boolean = { true },
     /** Live network/charging state, for "Waiting for Wi-Fi" / "Waiting for charging" on queued rows. */
     conditions: Flow<DeviceConditions> = flowOf(DeviceConditions.Satisfied),
 ) : ViewModel() {
-    private val editing = MutableStateFlow(false)
+    private val selection = ItemSelection()
+    private val _selectionBusy = MutableStateFlow(false)
     private val updating = MutableStateFlow<Set<Long>>(emptySet())
     private val device = MutableStateFlow<DeviceStorage?>(null)
     private val _detailsId = MutableStateFlow<Long?>(null)
@@ -130,16 +142,17 @@ class DownloadsViewModel(
     }
 
     val state: StateFlow<DownloadsState> = combine(
-        tasks.distinctUntilChanged(), combine(settings, conditions, ::Pair), editing, updating, storage,
-    ) { all, (s, cond), edit, upd, store ->
+        tasks.distinctUntilChanged(), combine(settings, conditions, ::Pair), updating, storage,
+    ) { all, (s, cond), upd, store ->
         val rows = all.map { toRow(it, s, cond) }
+        // A row that finished moving, was removed or hidden leaves the selection (it can't be acted on unseen).
+        selection.prune(all.mapTo(HashSet()) { it.id })
         DownloadsState(
             inProgress = rows.filter { it.state in IN_PROGRESS },
             attention = rows.filter { it.state == ItemState.Failed },
             completed = rows.filter { it.state == ItemState.Done },
             wifiOnly = s.wifiOnly,
             whileCharging = s.whileChargingOnly,
-            editing = edit,
             updatingIds = upd,
             storage = store,
             bulkAction = bulkAction(all.map { it.state }),
@@ -154,8 +167,112 @@ class DownloadsViewModel(
         device.value = runCatching { deviceStorage() }.getOrNull()?.let { it }
     }
 
-    fun toggleEditing() {
-        editing.value = !editing.value
+    // --- Selection (long-press a row) ---
+
+    /** Selected task ids. Rows read only their own `id in selected` (see DownloadsScreen), not this whole set. */
+    val selected: StateFlow<Set<Long>> = selection.selected
+
+    /** True while at least one row is selected. */
+    val selectionMode: StateFlow<Boolean> = selection.active
+
+    /** A bulk action is running: the action bar is disabled and further actions are ignored. */
+    val selectionBusy: StateFlow<Boolean> = _selectionBusy.asStateFlow()
+
+    /**
+     * What the selection holds (counts by kind, never titles); null while nothing is selected. Distinct, so a
+     * progress tick of a selected download doesn't re-emit it (the selection bars don't recompose).
+     */
+    val selectionSummary: StateFlow<DownloadSelectionSummary?> =
+        combine(state, selection.selected) { s, sel ->
+            if (sel.isEmpty()) null else DownloadSelectionSummary.of(s.rows, sel)
+        }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Long-press on a row: selection mode with it selected. */
+    fun startSelection(id: Long) = selection.start(id)
+
+    /** Tap on a row while selecting. */
+    fun toggleSelection(id: Long) = selection.toggle(id)
+
+    /** Selects every row on the list. */
+    fun selectAll() = selection.selectAll(state.value.rows.map { it.id })
+
+    fun clearSelection() = selection.clear()
+
+    /** Cancels the selected downloads still in progress (their partial files go; finished files are untouched). */
+    fun cancelSelection() = runSelection { rows ->
+        for (row in rows.filter { it.isActive }) {
+            ensureActive()
+            withContext(NonCancellable) { actions.cancel(row.id) }
+        }
+        null
+    }
+
+    /**
+     * Takes the selection off the list: in-progress rows are cancelled (never a file deleted), the rest removed.
+     * With [deleteFiles], finished rows also delete their Library file first; a row whose file couldn't be deleted
+     * stays on the list (no orphan file without a row) and is counted in the message ("Deleted 3 · 1 couldn't be
+     * deleted").
+     */
+    fun removeSelection(deleteFiles: Boolean) = runSelection { rows ->
+        var deleted = 0
+        var failed = 0
+        for (row in rows) {
+            ensureActive()
+            withContext(NonCancellable) {
+                val itemId = row.libraryItemId
+                when {
+                    row.isActive -> actions.cancel(row.id)
+                    deleteFiles && row.hasFile && itemId != null ->
+                        if (onDeleteLibraryItem(itemId)) {
+                            actions.cancel(row.id)
+                            deleted++
+                        } else {
+                            failed++
+                        }
+                    else -> actions.cancel(row.id)
+                }
+            }
+        }
+        if (deleted + failed > 0) bulkDeleteMessage(deleted, failed) else null
+    }
+
+    /** Retries the selected failed rows a retry can fix. */
+    fun retrySelection() = runSelection { rows ->
+        for (row in rows.filter { it.state == ItemState.Failed && ErrorCopy.canRetry(it.errorKind) }) {
+            ensureActive()
+            withContext(NonCancellable) { actions.retry(row.id) }
+        }
+        null
+    }
+
+    /** "Details" with exactly one failed row selected: its details sheet (and the selection ends). */
+    fun showSelectionDetails() {
+        val id = selection.selected.value.singleOrNull() ?: return
+        if (state.value.attention.none { it.id == id }) return
+        selection.clear()
+        _detailsId.value = id
+    }
+
+    /**
+     * Runs [block] on the selected rows (in list order) and ends the selection. One bulk action at a time: while
+     * one runs, another is ignored. Each row's step runs to completion (NonCancellable); [block]'s message, if any,
+     * is shown when it's done.
+     */
+    private fun runSelection(block: suspend CoroutineScope.(List<DownloadRow>) -> String?) {
+        if (_selectionBusy.value) return
+        val ids = selection.selected.value
+        val rows = state.value.rows.filter { it.id in ids }
+        selection.clear()
+        if (rows.isEmpty()) return
+        _selectionBusy.value = true
+        viewModelScope.launch {
+            val message = try {
+                block(rows)
+            } finally {
+                _selectionBusy.value = false
+            }
+            message?.let { _events.send(DownloadsEvent.Message(it)) }
+        }
     }
 
     // Read the stored value, not state.value: with WhileSubscribed the state may still be the default.
@@ -183,14 +300,6 @@ class DownloadsViewModel(
             }
         }
     }
-    fun remove(id: Long) = launch { actions.cancel(id) }
-
-    /** Remove from Downloads AND delete the library item (file + subtitles + resume state). */
-    fun removeWithDelete(downloadId: Long, libraryItemId: Long) = launch {
-        actions.cancel(downloadId)
-        onDeleteLibraryItem(libraryItemId)
-    }
-
     /** The row's trailing action: pause/resume, open the fix for a failure, or play a finished item. */
     fun onRowAction(row: DownloadRow) = launch {
         when (row.state) {
@@ -218,11 +327,6 @@ class DownloadsViewModel(
             // "Something went wrong — tap for details" etc.: explain first; the sheet offers Try again.
             else -> _detailsId.value = row.id
         }
-    }
-
-    /** Long-press on a failed row: the details sheet for any kind (sign-in / update rows included). */
-    fun showDetails(id: Long) {
-        _detailsId.value = id
     }
 
     /** "Try again" in the details sheet. */

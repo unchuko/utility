@@ -241,28 +241,27 @@ class DownloadsViewModelTest {
     }
 
     @Test
-    fun removeWithDeleteFileTooCallsBothHistoryAndLibraryDelete() = runTest {
-        val cancelled = mutableListOf<Long>()
-        val deleted = mutableListOf<Long>()
+    fun deleteFilesTooDeletesTheLibraryItemThenRemovesTheRow() = runTest {
+        val calls = mutableListOf<String>()
         val actions = object : DownloadActions by NoopActions {
-            override suspend fun cancel(id: Long) { cancelled += id }
+            override suspend fun cancel(id: Long) { calls += "cancel $id" }
         }
-        val onDeleteLibraryItem: suspend (Long) -> Unit = { deleted += it }
         val vm = DownloadsViewModel(
-            tasks = flowOf(emptyList()),
+            tasks = flowOf(listOf(task(10, TaskState.Done).copy(libraryItemId = 20))),
             settings = flowOf(DownloadSettings()),
             videoBytes = flowOf(0L),
             musicBytes = flowOf(0L),
             deviceStorage = { null },
             actions = actions,
-            onDeleteLibraryItem = onDeleteLibraryItem,
+            onDeleteLibraryItem = { calls += "delete $it"; true },
         )
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
 
-        vm.removeWithDelete(downloadId = 10L, libraryItemId = 20L)
+        vm.startSelection(10L)
+        vm.removeSelection(deleteFiles = true)
 
-        assertEquals(listOf(10L), cancelled)
-        assertEquals(listOf(20L), deleted)
+        // File first: a row is only removed once its file is gone.
+        assertEquals(listOf("delete 20", "cancel 10"), calls)
     }
 
     @Test
@@ -273,17 +272,18 @@ class DownloadsViewModelTest {
             override suspend fun cancel(id: Long) { cancelled += id }
         }
         val vm = DownloadsViewModel(
-            tasks = flowOf(emptyList()),
+            tasks = flowOf(listOf(task(10, TaskState.Done).copy(libraryItemId = 20))),
             settings = flowOf(DownloadSettings()),
             videoBytes = flowOf(0L),
             musicBytes = flowOf(0L),
             deviceStorage = { null },
             actions = actions,
-            onDeleteLibraryItem = { deleted += it },
+            onDeleteLibraryItem = { deleted += it; true },
         )
         backgroundScope.launch(dispatcher) { vm.state.collect {} }
 
-        vm.remove(10L)
+        vm.startSelection(10L)
+        vm.removeSelection(deleteFiles = false)
 
         assertEquals(listOf(10L), cancelled)
         assertEquals(emptyList<Long>(), deleted)
