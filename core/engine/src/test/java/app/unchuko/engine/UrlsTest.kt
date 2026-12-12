@@ -73,4 +73,58 @@ class UrlsTest {
             "not a url",
         ).forEach { assertFalse(it, isYoutubeMusicArtistUrl(it)) }
     }
+
+    @Test
+    fun youtubeVideoIdIsTheSameOnYoutubeMusicAndShortLinks() {
+        val id = "dQw4w9WgXcQ"
+        listOf(
+            "https://www.youtube.com/watch?v=$id",
+            "https://youtube.com/watch?feature=share&v=$id&list=PL1",
+            "https://m.youtube.com/watch?v=$id",
+            "https://music.youtube.com/watch?v=$id&si=abc",
+            "https://youtu.be/$id",
+            "https://youtu.be/$id?si=XyZ&t=3",
+            "https://www.youtu.be/$id",
+            "https://www.youtube.com/shorts/$id",
+            "https://www.youtube.com/live/$id?feature=share",
+            "https://www.youtube.com/embed/$id",
+        ).forEach { assertEquals(it, id, youtubeVideoId(it)) }
+    }
+
+    @Test
+    fun youtubeVideoIdRejectsOtherSitesAndNonVideoPages() {
+        listOf(
+            "https://www.youtube.com/playlist?list=PL1",
+            "https://www.youtube.com/@someone",
+            "https://youtu.be/",
+            "https://vimeo.com/watch?v=dQw4w9WgXcQ",
+            "https://example.com/youtu.be/dQw4w9WgXcQ",
+            "not a url",
+        ).forEach { assertNull(it, youtubeVideoId(it)) }
+    }
+
+    @Test
+    fun mediaSiteGroupJoinsEveryYoutubeHost() {
+        assertEquals("youtube", mediaSiteGroup("youtube.com"))
+        assertEquals("youtube", mediaSiteGroup("music.youtube.com"))
+        assertEquals("youtube", mediaSiteGroup("youtu.be"))
+        assertEquals("youtube", mediaSiteGroup(siteKey("https://youtu.be/x")))
+        assertEquals("vimeo.com", mediaSiteGroup("vimeo.com"))
+        assertEquals("soundcloud.com", mediaSiteGroup("SoundCloud.com"))
+    }
+
+    @Test
+    fun normalizedMediaUrlDropsHostPrefixesAndTrackingParams() {
+        val expected = "soundcloud.com/artist/track"
+        listOf(
+            "https://soundcloud.com/artist/track",
+            "http://www.SoundCloud.com/artist/track/",
+            "https://m.soundcloud.com/artist/track?si=abc&utm_source=clipboard&utm_medium=text",
+            "https://soundcloud.com/artist/track?feature=share&pp=x#t=10",
+        ).forEach { assertEquals(it, expected, normalizedMediaUrl(it)) }
+        assertEquals("youtube.com/watch?v=abc", normalizedMediaUrl("https://music.youtube.com/watch?v=abc&si=1"))
+        // Remaining params are kept, in a stable order: they can name the media.
+        assertEquals("vimeo.com/1?a=1&b=2", normalizedMediaUrl("https://vimeo.com/1?b=2&fbclid=z&a=1"))
+        assertNull(normalizedMediaUrl("not a url"))
+    }
 }

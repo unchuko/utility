@@ -339,4 +339,49 @@ class DaoTest {
         }
         assertEquals(listOf("Running", "Queued"), tasks.observeActive().first().map { it.title })
     }
+
+    @Test
+    fun activeUrlsListsQueuedRunningAndPausedTasks() = runTest {
+        val tasks = database.taskDao()
+        TaskState.entries.forEachIndexed { i, state ->
+            tasks.insert(
+                app.unchuko.data.entities.DownloadTask(
+                    url = "u-${state.name}", title = state.name, site = "youtube.com", thumbnailUrl = null,
+                    requestJson = "{}", state = state, libraryItemId = null, createdAt = i.toLong(),
+                )
+            )
+        }
+        assertEquals(setOf("u-Queued", "u-Running", "u-Paused"), tasks.activeUrls().toSet())
+    }
+
+    @Test
+    fun findByMediaIdsMatchesIdsOrSourceUrlsIncludingHidden() = runTest {
+        libraryDao.insert(row("a", 1))
+        libraryDao.insert(row("b", 2, hidden = true))
+        libraryDao.insert(row("c", 3))
+        // "x" matches no id; "https://youtube.com/c" is c's sourceUrl.
+        val found = libraryDao.findByMediaIds(listOf("a", "b", "x"), listOf("https://youtube.com/c"))
+        assertEquals(setOf("a", "b", "c"), found.map { it.mediaId }.toSet())
+        assertEquals(emptyList(), libraryDao.findByMediaIds(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun findByMediaIdsChunkedSplitsPastTheVariableLimit() = runTest {
+        // 2,000 ids (beyond SQLite's 999 bound-variable limit) + 5 urls: every chunk stays at SQL_IN_CHUNK.
+        listOf(5, 950, 1999).forEachIndexed { i, n -> libraryDao.insert(row("id$n", i.toLong())) }
+        libraryDao.insert(row("other", 9, site = "vimeo.com"))
+        val calls = mutableListOf<Int>()
+        val counting = object : LibraryDao by libraryDao {
+            override suspend fun findByMediaIds(ids: List<String>, urls: List<String>): List<LibraryItem> {
+                calls += ids.size + urls.size
+                return libraryDao.findByMediaIds(ids, urls)
+            }
+        }
+        val ids = (0 until 2000).map { "id$it" } + "id5" // a repeat is asked for once
+        val found = counting.findByMediaIdsChunked(ids, (0 until 5).map { "https://vimeo.com/other$it" } + "https://vimeo.com/other")
+        assertEquals(setOf("id5", "id950", "id1999", "other"), found.map { it.mediaId }.toSet())
+        assertEquals(listOf(900, 900, 206), calls)
+        assertTrue(calls.all { it <= SQL_IN_CHUNK })
+        assertEquals(emptyList(), counting.findByMediaIdsChunked(emptyList()))
+    }
 }

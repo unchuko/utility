@@ -16,6 +16,15 @@ data class PlaylistState(
     /** Indexes into `info.entries`. */
     val selected: Set<Int>,
     val filter: PlaylistFilter = PlaylistFilter.All,
+    /**
+     * Entries already in the library (file still there, hidden ones too) or being downloaded, by index. They
+     * start unchecked; the user can check them again. Only the reason is kept, never anything about the item.
+     */
+    val duplicates: Map<Int, AlreadyHave> = emptyMap(),
+    /** Derived: "3 already in your library — unchecked"; null without duplicates. */
+    val duplicatesLine: String? = null,
+    /** Derived: selected entries that pass [filter] (what Download queues). */
+    val count: Int = 0,
 )
 
 data class SheetState(
@@ -51,6 +60,8 @@ data class SheetState(
     val submitting: Boolean = false,
     /** Video row keys this phone can't decode ("Won't play on this phone"); still downloadable. */
     val unplayable: Set<String> = emptySet(),
+    /** A single link already in the library or being downloaded: a soft note in the header, nothing blocked. */
+    val alreadyHave: AlreadyHave? = null,
 )
 
 object RowKeys {

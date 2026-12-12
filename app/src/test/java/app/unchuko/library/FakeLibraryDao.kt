@@ -36,6 +36,16 @@ open class FakeLibraryDao(initial: List<LibraryItem> = emptyList()) : LibraryDao
 
     override suspend fun byId(id: Long): LibraryItem? = items.value.firstOrNull { it.id == id }
 
+    /** Calls to [findByMediaIds] (the sheet does one per load, per chunk). */
+    var findCalls = 0
+
+    override suspend fun findByMediaIds(ids: List<String>, urls: List<String>): List<LibraryItem> {
+        findCalls++
+        val idSet = ids.toSet()
+        val urlSet = urls.toSet()
+        return items.value.filter { it.mediaId in idSet || it.sourceUrl in urlSet }
+    }
+
     override suspend fun insert(item: LibraryItem): Long {
         val id = nextId++
         items.value = items.value + item.copy(id = id)

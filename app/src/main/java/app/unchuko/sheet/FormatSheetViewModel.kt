@@ -60,6 +60,8 @@ class FormatSheetViewModel(
     private val canPlay: (VideoFormat) -> Boolean = { true },
     /** Device decode limits for playlist "Best" (null = uncapped). Blocking: called on [io]. */
     private val videoCap: () -> DeviceVideoCap? = { null },
+    /** "Already in your library" lookup (null = none, e.g. tests that don't care). Called on [io]. */
+    private val matcher: LibraryMatcher? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SheetState())
     val state: StateFlow<SheetState> = _state.asStateFlow()
@@ -157,6 +159,7 @@ class FormatSheetViewModel(
         } catch (e: Exception) {
             emptySet()
         }
+        val have = alreadyHave(info, link, key)
         val base = SheetState(
             loading = false,
             info = info,
@@ -166,11 +169,31 @@ class FormatSheetViewModel(
             siteName = name,
             subtitlesLang = subs,
             unplayable = unplayable,
+            alreadyHave = if (info.isPlaylist) null else have[0],
         )
         _state.value = if (info.isPlaylist) {
-            base.copy(playlist = PlaylistState(selected = info.entries.indices.toSet()))
+            // Entries already downloaded (or downloading) start unchecked; the user can check them again.
+            val p = PlaylistState(selected = info.entries.indices.toSet() - have.keys, duplicates = have)
+            derivePlaylist(base.copy(playlist = p))
         } else {
             recompute(base.copy(selected = rowsFor(chip.selection, info, playable(unplayable))))
+        }
+    }
+
+    /**
+     * Which of this link's media (each playlist entry, or the single video at index 0) is already in the
+     * library or being downloaded. One lookup, off the main thread; any failure just means "none".
+     */
+    private suspend fun alreadyHave(info: MediaInfo, link: String, key: String): Map<Int, AlreadyHave> {
+        val m = matcher ?: return emptyMap()
+        val refs = if (info.isPlaylist) info.entries.map { MediaRef(it.url, it.id) }
+        else listOf(MediaRef(info.url.ifBlank { link }, info.id))
+        return try {
+            withContext(io) { m.match(refs, key) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyMap()
         }
     }
 
@@ -181,7 +204,7 @@ class FormatSheetViewModel(
 
     fun applyPreset(chip: PresetChip) = _state.update { s ->
         val info = s.info ?: return@update s
-        if (info.isPlaylist) s.copy(activeChip = chip)
+        if (info.isPlaylist) derivePlaylist(s.copy(activeChip = chip))
         else recompute(s.copy(selected = rowsFor(chip.selection, info, playable(s.unplayable)), activeChip = chip))
     }
 
@@ -234,29 +257,25 @@ class FormatSheetViewModel(
     }
 
     fun setPlaylistFilter(filter: PlaylistFilter) = _state.update { s ->
-        s.copy(playlist = s.playlist?.copy(filter = filter))
+        derivePlaylist(s.copy(playlist = s.playlist?.copy(filter = filter)))
     }
 
     fun togglePlaylistEntry(index: Int) = _state.update { s ->
         val p = s.playlist ?: return@update s
-        s.copy(playlist = p.copy(selected = if (index in p.selected) p.selected - index else p.selected + index))
+        derivePlaylist(s.copy(playlist = p.copy(selected = if (index in p.selected) p.selected - index else p.selected + index)))
     }
 
-    /** Selects every visible entry, or clears them if all are already selected. */
+    /** "Select all" over the visible entries; see [selectAllStep] for how duplicates are treated. */
     fun selectAllVisible() {
         val visible = visibleEntries().map { it.index }.toSet()
         _state.update { s ->
             val p = s.playlist ?: return@update s
-            val all = p.selected.containsAll(visible)
-            s.copy(playlist = p.copy(selected = if (all) p.selected - visible else p.selected + visible))
+            derivePlaylist(s.copy(playlist = p.copy(selected = selectAllStep(p.selected, visible, p.duplicates.keys))))
         }
     }
 
     /** Number of selected entries that pass the current filter ("Download N videos"). */
-    fun playlistCount(): Int {
-        val selected = _state.value.playlist?.selected ?: return 0
-        return visibleEntries().count { it.index in selected }
-    }
+    fun playlistCount(): Int = _state.value.playlist?.count ?: 0
 
     /** Queues one task per selected (and visible) entry with the current preset; nothing is queued before this. */
     suspend fun confirmPlaylist(): List<Long> {
@@ -308,6 +327,17 @@ class FormatSheetViewModel(
 
     // --- Derivations ---
 
+    /**
+     * Refreshes the playlist picker's derived fields after a selection, filter or preset change: O(entries),
+     * once per change (never per frame), so the picker just reads them.
+     */
+    private fun derivePlaylist(s: SheetState): SheetState {
+        val p = s.playlist ?: return s
+        val entries = s.info?.entries.orEmpty()
+        val count = p.selected.count { it in entries.indices && matches(entries[it], p.filter) }
+        return s.copy(playlist = p.copy(count = count, duplicatesLine = duplicatesLine(p.duplicates, p.selected)))
+    }
+
     private fun recompute(s: SheetState): SheetState {
         val info = s.info ?: return s
         val n = s.selected.size
@@ -334,6 +364,46 @@ class FormatSheetViewModel(
 
     companion object {
         const val MP3_KBPS = 320
+
+        /**
+         * The "Select all" rule with duplicates (entries already downloaded or downloading) among [visible]:
+         * 1. every visible entry is selected → clear the visible entries;
+         * 2. else every visible non-duplicate is selected → also select the visible duplicates (so a second
+         *    tap re-downloads them on purpose);
+         * 3. else → select the visible non-duplicates; duplicates keep whatever the user gave them.
+         * Without duplicates this is the plain toggle: select all, or clear when all are selected.
+         */
+        fun selectAllStep(selected: Set<Int>, visible: Set<Int>, duplicates: Set<Int>): Set<Int> {
+            val others = visible - duplicates
+            return when {
+                selected.containsAll(visible) -> selected - visible
+                selected.containsAll(others) -> selected + visible
+                else -> selected + others
+            }
+        }
+
+        /**
+         * "3 already in your library — unchecked", "2 already in your library, 1 downloading — unchecked";
+         * the "— unchecked" goes once the user checks any of them again. null without duplicates.
+         */
+        fun duplicatesLine(duplicates: Map<Int, AlreadyHave>, selected: Set<Int>): String? {
+            if (duplicates.isEmpty()) return null
+            val inLibrary = duplicates.values.count { it == AlreadyHave.Downloaded }
+            val downloading = duplicates.size - inLibrary
+            val parts = listOfNotNull(
+                inLibrary.takeIf { it > 0 }?.let { "$it already in your library" },
+                downloading.takeIf { it > 0 }?.let { if (inLibrary > 0) "$it downloading" else "$it already downloading" },
+            ).joinToString(", ")
+            val unchecked = duplicates.keys.none { it in selected }
+            return if (unchecked) "$parts — unchecked" else parts
+        }
+
+        /** Header note for a single link that's already covered; downloading it again is still allowed. */
+        fun alreadyHaveNote(have: AlreadyHave?): String? = when (have) {
+            null -> null
+            AlreadyHave.Downloaded -> "Already in your library"
+            AlreadyHave.Downloading -> "Already downloading"
+        }
 
         /** "Technical details" for a failed fetch: was the saved sign-in sent, then the redacted error. */
         fun fetchDetail(sentCookies: Boolean, redacted: String): String =

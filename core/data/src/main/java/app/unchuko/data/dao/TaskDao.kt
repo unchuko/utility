@@ -59,6 +59,10 @@ interface TaskDao {
     @Query("SELECT * FROM download_tasks WHERE id = :id")
     suspend fun byId(id: Long): DownloadTask?
 
+    /** URLs of the tasks still to finish (Queued, Running, Paused): the share sheet marks them "Downloading". */
+    @Query("SELECT url FROM download_tasks WHERE state IN ('Queued', 'Running', 'Paused')")
+    suspend fun activeUrls(): List<String>
+
     @Insert
     suspend fun insert(task: DownloadTask): Long
 

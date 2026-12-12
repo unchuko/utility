@@ -6,6 +6,7 @@ import app.unchuko.data.database.updateItemHidden
 import app.unchuko.data.database.MIGRATION_1_2
 import app.unchuko.data.database.MIGRATION_2_3
 import app.unchuko.data.database.MIGRATION_3_4
+import app.unchuko.data.database.MIGRATION_4_5
 import app.unchuko.data.settings.SettingsStore
 import app.unchuko.data.vault.AndroidKeystoreKeyProvider
 import app.unchuko.data.vault.CookieVault
@@ -73,7 +74,7 @@ val appModule = module {
     // Data
     single {
         Room.databaseBuilder(androidContext(), UnchukoDatabase::class.java, "unchuko.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
     }
     single { get<UnchukoDatabase>().libraryDao() }
@@ -134,6 +135,11 @@ val appModule = module {
             engineInit = get(),
             canPlay = { decoders.canPlay(it) },
             videoCap = decoders::videoCap,
+            matcher = app.unchuko.sheet.LibraryMatcher(
+                library = get(),
+                activeTaskUrls = get<TaskDao>()::activeUrls,
+                fileExists = app.unchuko.sheet.LibraryMatcher.androidFileExists(context),
+            ),
         )
     }
     single {

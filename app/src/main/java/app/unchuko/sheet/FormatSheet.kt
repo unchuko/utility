@@ -152,7 +152,7 @@ private fun Loading() {
 }
 
 @Composable
-internal fun SheetHeader(info: MediaInfo, siteName: String, onClose: () -> Unit) {
+internal fun SheetHeader(info: MediaInfo, siteName: String, onClose: () -> Unit, note: String? = null) {
     val colors = UnchukoTheme.colors
     val meta = listOfNotNull(
         siteName.ifBlank { info.site },
@@ -174,6 +174,11 @@ internal fun SheetHeader(info: MediaInfo, siteName: String, onClose: () -> Unit)
             Text(info.title, style = UnchukoTheme.type.headline, color = colors.label)
             Spacer(Modifier.height(2.dp))
             Text(meta, style = UnchukoTheme.type.footnote, color = colors.label2)
+            // Soft note only ("Already in your library"): downloading it again stays one tap away.
+            note?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(it, style = UnchukoTheme.type.footnote, color = colors.accent)
+            }
         }
         CloseButton(onClose)
     }
@@ -206,7 +211,7 @@ internal fun PresetChips(state: SheetState, onPick: (PresetChip) -> Unit) {
 private fun ColumnScope.Formats(vm: FormatSheetViewModel, state: SheetState, info: MediaInfo, actions: SheetActions) {
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.weight(1f, fill = false)) {
-        item { SheetHeader(info, state.siteName, actions.onClose) }
+        item { SheetHeader(info, state.siteName, actions.onClose, note = FormatSheetViewModel.alreadyHaveNote(state.alreadyHave)) }
         item {
             PresetChips(state, vm::applyPreset)
             Spacer(Modifier.height(Spacing.xl))

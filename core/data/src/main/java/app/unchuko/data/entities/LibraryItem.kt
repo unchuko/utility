@@ -1,11 +1,13 @@
 package app.unchuko.data.entities
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 enum class MediaKind { Video, Audio }
 
-@Entity(tableName = "library_items")
+/** Indexed on mediaId and sourceUrl: the share sheet looks items up by them ("already in your library"). */
+@Entity(tableName = "library_items", indices = [Index("mediaId"), Index("sourceUrl")])
 data class LibraryItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val sourceUrl: String,
