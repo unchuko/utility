@@ -120,7 +120,7 @@ fun LibrarySelectionActionBar(
 }
 
 @Composable
-private fun SelectionAction(icon: ImageVector, label: String, tint: Color, enabled: Boolean, onClick: () -> Unit) {
+internal fun SelectionAction(icon: ImageVector, label: String, tint: Color, enabled: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)

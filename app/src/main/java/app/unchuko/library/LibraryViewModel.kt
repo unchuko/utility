@@ -11,7 +11,7 @@ import app.unchuko.engine.siteDisplayName
 import app.unchuko.library.selection.ALREADY_QUEUED_MESSAGE
 import app.unchuko.library.selection.LibraryPlayback
 import app.unchuko.library.selection.MIXED_QUEUE_MESSAGE
-import app.unchuko.library.selection.LibrarySelection
+import app.unchuko.ui.selection.ItemSelection
 import app.unchuko.library.selection.SelectionPlayTarget
 import app.unchuko.library.selection.bulkDeleteMessage
 import app.unchuko.library.selection.bulkHideMessage
@@ -84,7 +84,7 @@ class LibraryViewModel(
 
     private val filter = MutableStateFlow(Filter())
     private val _messages = Channel<String>(Channel.BUFFERED)
-    private val selection = LibrarySelection()
+    private val selection = ItemSelection()
     private val _selectionBusy = MutableStateFlow(false)
     private val _openPlayer = Channel<SelectionPlayTarget>(Channel.BUFFERED)
 

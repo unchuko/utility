@@ -66,7 +66,7 @@ import app.unchuko.design.components.USearchField
 import app.unchuko.design.components.USearchTrailing
 import app.unchuko.design.components.USegmented
 import app.unchuko.library.selection.BulkDeleteConfirmDialog
-import app.unchuko.library.selection.LibrarySelection
+import app.unchuko.ui.selection.ItemSelection
 import app.unchuko.library.selection.LibrarySelectionActionBar
 import app.unchuko.library.selection.LibrarySelectionTopBar
 import app.unchuko.library.selection.SelectionBackHandler
@@ -156,7 +156,7 @@ fun LibraryScreen(
     val barState = remember { SelectionBarMemory() }
     if (selectionMode) {
         barState.count = selected.size
-        barState.allSelected = LibrarySelection.allSelected(selected, state.items.map { it.id })
+        barState.allSelected = ItemSelection.allSelected(selected, state.items.map { it.id })
     }
 
     Box(Modifier.fillMaxSize()) {

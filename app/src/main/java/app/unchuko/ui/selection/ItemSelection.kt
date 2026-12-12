@@ -1,15 +1,15 @@
-package app.unchuko.library.selection
+package app.unchuko.ui.selection
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Bulk-selection state of the Library grid/list: a set of selected item ids. Selection mode is simply "the set
+ * Bulk-selection state of a list (Library grid/list, Downloads): a set of selected item ids. Selection mode is simply "the set
  * is not empty", so removing the last item (toggle, prune, Deselect all) leaves selection mode. Pure: no scope,
- * no Android; [LibraryViewModel][app.unchuko.library.LibraryViewModel] owns one and feeds it the visible ids.
+ * no Android; the screen's view model (Library, Downloads) owns one and feeds it the visible ids.
  */
-class LibrarySelection {
+class ItemSelection {
     private val _selected = MutableStateFlow<Set<Long>>(emptySet())
     private val _active = MutableStateFlow(false)
 
